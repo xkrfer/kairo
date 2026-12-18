@@ -1,0 +1,446 @@
+package intel
+
+import (
+	"image"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/apptest"
+	"github.com/egoist/mygo/ui"
+	"github.com/xkrfer/kairo/internal/bridge"
+	"github.com/xkrfer/kairo/internal/i18n"
+	"github.com/xkrfer/kairo/internal/intel/ocr"
+	"github.com/xkrfer/kairo/internal/loader"
+)
+
+func TestMain(m *testing.M) { os.Exit(apptest.Run(m)) }
+
+func TestPanelReopenAfterDrag(t *testing.T) {
+	p := newPanelState(i18n.NewManager("zh-CN", nil))
+	p.win = mygo.NewWindow(mygo.WindowOptions{Hidden: true, Frameless: true, Width: 700, Height: 364})
+	defer p.win.Destroy()
+	area := mygo.Screen.PrimaryDisplay().WorkArea
+	assertUpperCenter := func() {
+		t.Helper()
+		b := p.win.Bounds()
+		top := b.Y - area.Y
+		bottom := area.Height - b.Height - top
+		if b.X != area.X+(area.Width-b.Width)/2 || top <= 0 || top >= bottom {
+			t.Fatalf("panel %+v not above center on %+v", b, area)
+		}
+	}
+	p.present(0, false)
+	assertUpperCenter()
+	p.win.SetPosition(120, 145)
+	p.present(0, true)
+	p.present(0, false)
+	if x, y := p.win.Position(); x != 120 || y != 145 {
+		t.Fatal("visible result jumped after update")
+	}
+	p.win.Hide()
+	p.win.SetSize(374, 232)
+	p.present(9999, false) // The display used to grab the selection disconnected.
+	assertUpperCenter()
+	p.noticeMode.Set(true)
+	p.noticeHint.Set("请回到原应用，重新选中文字后按 ⌘⇧D。")
+	p.status.Set(p.textNow(i18n.ErrorSelectionTimedOut))
+	p.noticeActionLbl.Set(p.textNow(i18n.PanelUseScreenshot))
+	started := false
+	p.noticeAction = func() { started = !p.win.IsVisible() }
+	v := ui.NewTester(p.view, 374, 232)
+	defer v.Close()
+	if !v.HasText("⌘⇧D") || !v.HasText("读取选中文本超时") {
+		t.Fatal(v.Texts())
+	}
+	if err := v.Click("改用截图翻译"); err != nil || !started {
+		t.Fatalf("screenshot action must hide notice first: %v", err)
+	}
+}
+
+func TestContinuousOCRSelection(t *testing.T) {
+	p := newPanelState(i18n.NewManager("zh-CN", nil))
+	p.ocrMode.Set(true)
+	p.title.Set("OCR")
+	p.body.Set("first")
+	p.actionText.Set("first")
+	requests := 0
+	p.SetCallbacks(ResultPanelCallbacks{OnContinueOCR: func() { requests++ }})
+	view := ui.NewTester(p.view, 500, 400)
+	defer view.Close()
+	view.Drag(ui.Point{X: 240, Y: 7}, ui.Point{X: 280, Y: 20})
+	if view.WindowDrags() != 1 {
+		t.Fatal("top inset did not begin a window drag")
+	}
+	if err := view.Click("连续识别"); err != nil {
+		t.Fatal(err)
+	}
+	view.Resize(420, 320)
+	view.Frame()
+	if !p.pinned.Peek() || !p.ContinuousOCREnabled() {
+		t.Fatal("continuous OCR did not pin the panel")
+	}
+	if err := view.Click("继续框选"); err != nil || requests != 1 {
+		t.Fatal("could not start a new selection", err)
+	}
+	p.loaderState.Set(loader.StateWorking)
+	view.Frame()
+	_ = view.Click("继续框选")
+	if requests != 1 {
+		t.Fatal("the next selection interrupted recognition")
+	}
+	if err := view.Click("连续识别"); err != nil || p.pinned.Peek() || p.ContinuousOCREnabled() {
+		t.Fatal("could not exit continuous OCR", err)
+	}
+}
+
+func TestVisionActionsSwitchInputAndExport(t *testing.T) {
+	p := newPanelState(i18n.NewManager("zh-CN", nil))
+	p.ocrMode.Set(true)
+	p.mergedText, p.originalText = "A B", "A\nB"
+	p.visionLayout.Set(ocr.Layout{Lines: p.originalText, TSV: "A\tB", Markdown: "| A | B |"})
+	p.showVisionText()
+	var copied string
+	p.SetCallbacks(ResultPanelCallbacks{OnCopy: func(s string) { copied = s }})
+	v := ui.NewTester(p.view, 500, 440)
+	defer v.Close()
+	if err := v.Click("保留原行"); err != nil || p.actionText.Peek() != p.originalText {
+		t.Fatalf("original lines unavailable: %v", err)
+	}
+	v.Frame()
+	if err := v.Click("复制 TSV"); err != nil || copied != "A\tB" {
+		t.Fatalf("wrong TSV: %q %v", copied, err)
+	}
+	if err := v.Click("合并段落"); err != nil || p.body.Peek() != p.mergedText {
+		t.Fatalf("lost paragraphs: %v", err)
+	}
+}
+
+func TestOCRSelectionForCopyAndTranslation(t *testing.T) {
+	p := newPanelState(i18n.NewManager("zh-CN", nil))
+	p.ocrMode.Set(true)
+	p.mergedText = "你好，Kairo world"
+	p.originalText = "你好，Kairo\nworld"
+	p.showVisionText()
+	var copied, draft string
+	p.SetCallbacks(ResultPanelCallbacks{OnCopy: func(text string) { copied = text }, OnEditSource: func(text string) { draft = text }})
+	v := ui.NewTester(p.view, 500, 400)
+	defer v.Close()
+	click := func(s string) {
+		t.Helper()
+		if err := v.Click(s); err != nil {
+			t.Fatal(err, v.Texts())
+		}
+		v.Frame()
+	}
+	click("复制")
+	if copied != p.mergedText {
+		t.Fatal(copied)
+	}
+	r, ok := v.Find(p.mergedText)
+	if !ok {
+		t.Fatal(v.Texts())
+	}
+	v.Drag(ui.Point{X: r.X + 1, Y: r.Y + 10}, ui.Point{X: r.X + 68, Y: r.Y + 10})
+	v.Key(ui.Cmd, ui.KeyC)
+	selection := v.Clipboard()
+	if !strings.HasPrefix(selection, "你好") || selection == p.mergedText {
+		t.Fatal(selection)
+	}
+	click("复制")
+	click("编辑后翻译")
+	if copied != selection || draft != copied {
+		t.Fatal(copied, draft)
+	}
+	p.keepLines.Set(true)
+	p.showVisionText()
+	v.Frame()
+	click("编辑后翻译")
+	if draft != p.originalText {
+		t.Fatal("stale selection", draft)
+	}
+}
+
+func TestCodeReplacesOnlyLatestExcerpt(t *testing.T) {
+	p := newPanelState(i18n.NewManager("zh-CN", nil))
+	p.ocrMode.Set(true)
+	img := image.NewNRGBA(image.Rect(0, 0, 200, 120))
+	p.vision = &visionPage{
+		ocrInput: &ocrInput{image: img, beforeMerged: "前文", beforeLines: "前\n文"}, merged: "error id",
+		layout: ocr.Layout{Lines: "error\nid", TSV: "error\tid"}, codeLines: "  err_ID",
+		code: bridge.OCRResult{Blocks: []bridge.OCRBlock{{Text: "err_ID"}}},
+	}
+	p.displayVision(false)
+	v := ui.NewTester(p.view, 500, 440)
+	defer v.Close()
+	click := func(label string) {
+		t.Helper()
+		if err := v.Click(label); err != nil {
+			t.Fatal(err, v.Texts())
+		}
+		v.Frame()
+	}
+	click("代码重识")
+	if p.body.Peek() != "前文"+OCRSeparator+"  err_ID" || v.HasText("复制 TSV") {
+		t.Fatal(v.Texts())
+	}
+	click("保留原行")
+	click("恢复常规识别")
+	if p.actionText.Peek() != "前\n文"+OCRSeparator+"error\nid" || !v.HasText("复制 TSV") {
+		t.Fatal(v.Texts())
+	}
+	p.clearVision()
+	v.Frame()
+	if p.vision != nil {
+		t.Fatal("source survived dismissal")
+	}
+	if got := ocrStats("中A\nabc", "%d/%d"); got != "2/5" {
+		t.Fatal(got)
+	}
+}
+
+func TestOCRWindowRetryAfterEmptyAndSwitchBackToVision(t *testing.T) {
+	// apptest's window handle is a numeric ID, not an AppKit object.
+	p := newResultWindow(i18n.NewManager("en", nil), func(uintptr, bool) {})
+	t.Cleanup(func() {
+		p.Close()
+		// OnClosed posts a final Cancel update. Drain it before another test
+		// mounts a standalone UI tester on the shared reactive runtime.
+		mygo.RunOnMain(func() {})
+	})
+	first := image.NewNRGBA(image.Rect(0, 0, 180, 100))
+	second := image.NewNRGBA(first.Rect)
+	_, gen := p.StartOCR(t.Context(), "OCR", first, "system", 0)
+	p.SetNoText(gen)
+	p.Finish(gen)
+	mygo.RunOnMain(func() {
+		if !p.noText.Peek() || p.ocrInput.Peek() == nil {
+			t.Error("empty recognition discarded its input")
+		}
+		_, gen = p.RetryOCR(t.Context(), first)
+	})
+	p.SetOCRText(gen, "demo/vision", "first")
+	p.SetPhase(gen, loader.StateDone, "done")
+	p.Finish(gen)
+	mygo.RunOnMain(func() {
+		if p.noText.Peek() || p.body.Peek() != "first" {
+			t.Error("did not recover from empty recognition")
+		}
+		p.continuousOCR.Set(true)
+	})
+	_, gen = p.ContinueOCR(t.Context(), "OCR", second, "demo/vision")
+	p.SetOCRText(gen, "demo/vision", "x^2")
+	p.Finish(gen)
+	mygo.RunOnMain(func() {
+		if ctx, _ := p.RetryOCR(t.Context(), first); ctx != nil {
+			t.Error("old image accepted")
+		}
+		_, gen = p.RetryOCR(t.Context(), second)
+	})
+	p.SetVisionResult(gen, second, bridge.OCRResult{Barcodes: []string{"code"}}, "system")
+	p.Finish(gen)
+	mygo.RunOnMain(func() {
+		if p.body.Peek() != "first"+OCRSeparator+"x^2" || len(p.barcodes.Peek()) != 1 {
+			t.Error("QR-only retry erased previous text")
+		}
+		_, gen = p.RetryOCR(t.Context(), second)
+	})
+	p.SetVisionResult(gen, second, bridge.OCRResult{Blocks: []bridge.OCRBlock{{Text: "last", X: 0.1, Y: 0.5, W: 0.4, H: 0.1}}}, "system")
+	p.Finish(gen)
+	mygo.RunOnMain(func() {
+		if p.vision == nil || p.vision.image != second || p.body.Peek() != "first"+OCRSeparator+"last" {
+			t.Error("wrong Vision replacement", p.body.Peek())
+		}
+	})
+	p.Hide()
+	mygo.RunOnMain(func() {
+		if p.vision != nil || p.ocrInput.Peek() != nil || p.continuousOCR.Peek() {
+			t.Error("dismissed review still active")
+		}
+	})
+}
+
+func TestReviewOriginalAndRetryReplacesOneExcerpt(t *testing.T) {
+	p := newPanelState(i18n.NewManager("zh-CN", nil))
+	p.ocrMode.Set(true)
+	img := image.NewNRGBA(image.Rect(0, 0, 88, 2600))
+	input := &ocrInput{image: img, beforeMerged: "第一段" + OCRSeparator + "  code", beforeLines: "第一\n段" + OCRSeparator + "  code"}
+	p.ocrInput.Set(input)
+	p.vision = &visionPage{ocrInput: input, merged: "old", layout: ocr.Layout{Lines: "old", TSV: "old"}}
+	p.barcodes.Set([]string{"old QR"})
+	p.displayVision(false)
+	var pinned, recognized *image.NRGBA
+	var chosen string
+	var gen uint64
+	engines := []OCREngine{{ID: "system", Label: "Vision", Local: true}, {ID: "demo/vision", Label: "Demo Vision"}}
+	p.SetCallbacks(ResultPanelCallbacks{OnPinImage: func(i *image.NRGBA) { pinned = i }, OCREngines: func() []OCREngine { return engines }, OnRetryOCR: func(i *image.NRGBA, engine string) {
+		recognized, chosen = i, engine
+		_, gen = p.RetryOCR(t.Context(), i)
+	}})
+	v := ui.NewTester(p.view, 650, 560)
+	defer v.Close()
+	click := func(s string) {
+		t.Helper()
+		if err := v.Click(s); err != nil {
+			t.Fatal(s, err, v.Texts())
+		}
+		v.Advance(300 * time.Millisecond)
+	}
+	click("对照原图")
+	click("贴出原图")
+	if pinned != img || !v.HasText("88 × 2600") || recognized != nil {
+		t.Fatal("preview or pin requested OCR or lost original")
+	}
+	click("换引擎重识")
+	click("发送图片至 Demo Vision")
+	if chosen != "demo/vision" || recognized != img || gen == 0 {
+		t.Fatal("unexpected OCR choice", chosen)
+	}
+	p.replaceOCRText(gen, chosen, " ")
+	if p.vision == nil || p.body.Peek() != input.beforeMerged+OCRSeparator+"old" {
+		t.Fatal("empty result replaced local recognition")
+	}
+	_, next := p.RetryOCR(t.Context(), img)
+	p.replaceOCRText(next, chosen, "new")
+	p.replaceOCRText(gen, "late", "stale")
+	v.Frame()
+	if p.body.Peek() != input.beforeMerged+OCRSeparator+"new" || p.originalText != input.beforeLines+OCRSeparator+"new" || p.vision != nil || len(p.barcodes.Peek()) != 0 || v.HasText("复制 TSV") {
+		t.Fatal(v.Texts())
+	}
+	click("收起原图")
+	click("换引擎重识")
+	engines = engines[:1]
+	click("发送图片至 Demo Vision")
+	if gen == p.gen {
+		t.Fatal("stale menu submitted a request")
+	}
+	p.clearVision()
+	v.Frame()
+	if v.HasText("换引擎重识") || p.ocrInput.Peek() != nil {
+		t.Fatal("review retained a dismissed image")
+	}
+}
+
+func TestAppendOCRTextUsesSeparatorAndHandlesEmpty(t *testing.T) {
+	if got := AppendOCRText("", "first"); got != "first" {
+		t.Fatalf("empty existing = %q", got)
+	}
+	if got := AppendOCRText("first", ""); got != "first" {
+		t.Fatalf("empty incoming = %q", got)
+	}
+	if got := AppendOCRText("  first  ", "  second  "); got != "first"+OCRSeparator+"second" {
+		t.Fatalf("append = %q", got)
+	}
+	combined := AppendOCRText("first", "second")
+	if !strings.Contains(combined, OCRSeparator) {
+		t.Fatalf("missing separator in %q", combined)
+	}
+	if got := AppendOCRText("   ", "   "); got != "" {
+		t.Fatalf("whitespace only = %q", got)
+	}
+}
+
+func TestReplaceRefusesStaleSelectionAndKeepsTranslation(t *testing.T) {
+	p := newPanelState(i18n.NewManager("zh-CN", nil))
+	p.showTranslation.Set(true)
+	p.multiMode.Set(true)
+	p.source.Set("My example.")
+	var value string
+	card := TranslationCard{ID: "example", Name: "example", Done: true, Replace: func(s string) bool { value = s; return false }, output: newStreamOutput(ui.NewSignal("示例"))}
+	p.engineCards.Set([]TranslationCard{card})
+	v := ui.NewTester(p.view, 620, 360)
+	defer v.Close()
+	if err := v.Click("回填选区"); err != nil {
+		t.Fatal(err)
+	}
+	v.Frame()
+	if value != "示例" || !v.HasText("示例") || v.HasText("回填选区") || !v.HasText("选区已变更或不可写，请复制译文") {
+		t.Fatalf("unexpected fallback: %v", v.Texts())
+	}
+}
+
+func TestTranslationCardLayoutAndIsolatedRetry(t *testing.T) {
+	p := newPanelState(i18n.NewManager("zh-CN", nil))
+	p.showTranslation.Set(true)
+	p.showSource.Set(true)
+	p.showTarget.Set(true)
+	p.multiMode.Set(true)
+	p.source.Set("An example sentence.")
+	a := TranslationCard{ID: "a/first", Provider: "Provider", Name: strings.Repeat("long-model", 12), Done: true, Status: "英语 → 中文", output: newStreamOutput(ui.NewSignal("第一份译文"))}
+	b := TranslationCard{ID: "b/second", Provider: "Other", Name: "Second", Done: true, Failed: true, Status: "翻译失败", output: newStreamOutput(ui.NewSignal("中断"))}
+	p.engineCards.Set([]TranslationCard{a})
+	v := ui.NewTester(p.view, 600, 364)
+	defer v.Close()
+	assertAligned := func() {
+		t.Helper()
+		left, ok := v.Find(p.source.Peek())
+		right, ok2 := v.Find("第一份译文")
+		if !ok || !ok2 || left.Y != right.Y || left.X >= right.X {
+			t.Fatalf("misaligned %v %v: %v", left, right, v.Texts())
+		}
+	}
+	assertAligned()
+	v.Resize(700, 364)
+	p.engineCards.Set([]TranslationCard{a, b})
+	v.Frame()
+	assertAligned()
+	var spoken, copied string
+	p.SetCallbacks(ResultPanelCallbacks{OnSpeak: func(text string) { spoken = text }, OnCopy: func(text string) { copied = text }})
+	// The card footer is right-aligned with its own status, independently of the source.
+	footer, ok := v.Find(a.Status)
+	answer, _ := v.Find(a.output.value())
+	if !ok {
+		t.Fatal(v.Texts())
+	}
+	v.ClickAt(ui.Point{X: answer.X + 12, Y: footer.Y + footer.H/2})
+	v.ClickAt(ui.Point{X: answer.X + 40, Y: footer.Y + footer.H/2})
+	if spoken != a.output.value() || copied != spoken || p.speaking.Peek() != a.ID {
+		t.Fatalf("wrong card actions: %q %q", spoken, copied)
+	}
+	var retry string
+	p.retryTranslation = func(id string) { retry = id }
+	if err := v.Click("重试"); err != nil {
+		t.Fatal(err)
+	}
+	if retry != b.ID || !v.HasText("第一份译文") || v.HasText("中断") || v.HasText("重试") {
+		t.Fatalf("retry affected other cards: %s %+v", retry, v.Texts())
+	}
+	a.output.text.Set(strings.Repeat("长段落\n", 40))
+	v.Frame()
+	other, _ := v.Find("Second")
+	if other.Y < 364 {
+		t.Fatalf("long answer overlapped next model: %+v", other)
+	}
+	v.Scroll(ui.Point{X: 500, Y: 200}, 0, 160)
+	v.Frame()
+	after, _ := v.Find("Second")
+	left, _ := v.Find(p.source.Peek())
+	if after.Y >= other.Y || left.Y != answer.Y {
+		t.Fatalf("scrolling should move only translations: %+v → %+v, source %+v", other, after, left)
+	}
+}
+
+func TestQRResultPanelDisplaysCopyAndOpenActions(t *testing.T) {
+	p := newPanelState(i18n.NewManager("zh-CN", nil))
+	p.qrMode.Set(true)
+	p.title.Set("二维码识别")
+	p.barcodes.Set([]string{"https://github.com/xkrfer/kairo"})
+	var copied, opened string
+	p.SetCallbacks(ResultPanelCallbacks{
+		OnCopy:    func(s string) { copied = s },
+		OnOpenURL: func(u string) { opened = u },
+	})
+	v := ui.NewTester(p.view, 460, 260)
+	defer v.Close()
+	if !v.HasText("https://github.com/xkrfer/kairo") {
+		t.Fatalf("missing QR payload: %v", v.Texts())
+	}
+	if err := v.Click("复制"); err != nil || copied != "https://github.com/xkrfer/kairo" {
+		t.Fatalf("copy failed: %v %q", err, copied)
+	}
+	if err := v.Click("在浏览器打开"); err != nil || opened != "https://github.com/xkrfer/kairo" {
+		t.Fatalf("open failed: %v %q", err, opened)
+	}
+}

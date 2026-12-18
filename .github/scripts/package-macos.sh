@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+app=build/Kairo.app
+version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
+tag="v$version"
+[[ "$tag" == "${TAG:-$tag}" ]] || { echo "Built $tag but expected $TAG" >&2; exit 1; }
+mkdir -p build/release
+work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/kairo.XXXXXXXX")
+keychain="$work/signing.keychain-db"
+cleanup() {
+  if [[ -f "$keychain" ]]; then
+    security delete-keychain "$keychain" || true
+  fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+identity=''
+if [[ -n "${MACOS_CERTIFICATE:-}" ]]; then
+  password=$(openssl rand -base64 24)
+  security create-keychain -p "$password" "$keychain"
+  security set-keychain-settings -lut 21600 "$keychain"
+  security unlock-keychain -p "$password" "$keychain"
+  printf '%s' "$MACOS_CERTIFICATE" | base64 -D > "$work/signing.p12"
+  security import "$work/signing.p12" -k "$keychain" -P "${MACOS_CERTIFICATE_PASSWORD:-}" -T /usr/bin/codesign
+  rm "$work/signing.p12"
+  security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+  identity=$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application:/ {print $2}')
+  [[ "$identity" =~ ^[[:xdigit:]]{40}$ ]] || { echo 'Expected one Developer ID Application certificate' >&2; exit 1; }
+else
+  echo 'No Developer ID certificate configured; retaining the ad-hoc signature.'
+fi
+
+notarize=false
+if [[ -n "${APPLE_ID:-}${APPLE_TEAM_ID:-}${APPLE_APP_PASSWORD:-}" ]]; then
+  [[ -n "$identity" && -n "${APPLE_ID:-}" && -n "${APPLE_TEAM_ID:-}" && -n "${APPLE_APP_PASSWORD:-}" ]] || {
+    echo 'Notarization requires a signing certificate and all three Apple credentials.' >&2
+    exit 1
+  }
+  xcrun notarytool store-credentials kairo --keychain "$keychain" --apple-id "$APPLE_ID" \
+    --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD"
+  notarize=true
+fi
+
+notarize_and_staple() {
+  xcrun notarytool submit "$1" --keychain "$keychain" --keychain-profile kairo --wait
+  xcrun stapler staple "$2"
+  xcrun stapler validate "$2"
+}
+
+lib="$app/Contents/Frameworks/libkairo_macos.dylib"
+dmg="build/release/Kairo-$tag-macos-arm64.dmg"
+for target in "$lib" "$app/Contents/MacOS/Kairo"; do
+  [[ $(lipo -archs "$target") == arm64 ]] || { echo "Expected arm64: $target" >&2; exit 1; }
+done
+if [[ -n "$identity" ]]; then
+  codesign --force --timestamp --options runtime --keychain "$keychain" --sign "$identity" "$lib"
+  codesign --force --timestamp --options runtime --keychain "$keychain" --sign "$identity" \
+    --entitlements packaging/Kairo.entitlements "$app"
+  codesign -dv --verbose=2 "$app" 2>&1 | grep '^Authority=Developer ID Application:'
+fi
+if $notarize; then
+  ditto -c -k --keepParent "$app" "$work/Kairo.zip"
+  notarize_and_staple "$work/Kairo.zip" "$app"
+fi
+codesign --verify --deep --strict "$app"
+mkdir "$work/image"
+ditto "$app" "$work/image/Kairo.app"
+ln -s /Applications "$work/image/Applications"
+hdiutil create -ov -srcfolder "$work/image" -volname Kairo -format UDZO -fs HFS+ "$dmg"
+if [[ -n "$identity" ]]; then
+  codesign --timestamp --keychain "$keychain" --sign "$identity" "$dmg"
+  codesign --verify --strict "$dmg"
+fi
+if $notarize; then notarize_and_staple "$dmg" "$dmg"; fi
+hdiutil verify "$dmg"
+
+cd build/release
+shasum -a 256 "${dmg##*/}" > checksums-macos.txt
+shasum -a 256 -c checksums-macos.txt

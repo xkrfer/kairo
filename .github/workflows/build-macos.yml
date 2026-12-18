@@ -1,0 +1,65 @@
+name: build-macos
+
+on:
+  push:
+    branches:
+      - main
+      - "feat/**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build, test, ad-hoc sign
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Show toolchain
+        run: |
+          go version
+          swift --version
+
+      - name: Build Swift native bridge
+        run: cd native/macos && swift build -c release
+
+      - name: Swift tests
+        run: cd native/macos && swift test --no-parallel
+
+      - name: Go static check
+        env:
+          CGO_ENABLED: "0"
+        run: go vet ./...
+
+      - name: Go tests with race detector
+        env:
+          CGO_ENABLED: "0"
+        run: go test -race -count=1 ./...
+
+      - name: Build and ad-hoc sign Kairo.app
+        run: make build-app
+
+      - name: Verify ad-hoc signature
+        run: codesign --verify --deep --strict build/Kairo.app
+
+      - name: Zip Kairo.app
+        run: ditto -c -k --keepParent build/Kairo.app build/Kairo.app.zip
+
+      - name: Upload Kairo.app artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kairo-macos-adhoc
+          path: build/Kairo.app.zip
+          if-no-files-found: error

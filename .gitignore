@@ -1,0 +1,16 @@
+/build/
+/.tmp/
+/native/macos/.build/
+.DS_Store
+.env
+.env.*
+!.env.example
+*.kairo
+/.credentials.key
+/config.json
+*.p12
+*.p8
+*.key
+*.pem
+*.mobileprovision
+

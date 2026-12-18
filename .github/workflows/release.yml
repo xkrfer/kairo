@@ -1,0 +1,66 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kairo-release
+  cancel-in-progress: false
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Resolve release tag
+        run: |
+          tag=$(bash packaging/version.sh release)
+          echo "Building Kairo $tag"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Run native tests and Go static checks
+        run: |
+          swift test --no-parallel --package-path native/macos
+          make vet
+      - name: Build Kairo for Apple Silicon
+        run: |
+          [[ $(uname -m) == arm64 ]] || { echo '::error::Apple Silicon runner required'; exit 1; }
+          make build-app KAIRO_TAG="$TAG"
+      - name: Run Go race tests against the packaged native bridge
+        run: KAIRO_NATIVE_LIB="$PWD/build/Kairo.app/Contents/Frameworks/libkairo_macos.dylib" make test
+      - name: Sign, package and verify the disk image
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: bash .github/scripts/package-macos.sh
+      - name: Upload the disk image and checksum to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! git show-ref --verify --quiet "refs/tags/$TAG"; then
+            git tag "$TAG" HEAD
+            git push origin "refs/tags/$TAG"
+          fi
+          files=("build/release/Kairo-$TAG-macos-arm64.dmg" build/release/checksums-macos.txt)
+          if draft=$(gh release view "$TAG" --json isDraft --jq '.isDraft'); then
+            [[ "$draft" == true ]] || { echo '::error::Refusing to replace published assets'; exit 1; }
+            gh release upload "$TAG" --clobber "${files[@]}"
+          else
+            gh release create "$TAG" --verify-tag --draft --title "Kairo $TAG" --generate-notes "${files[@]}"
+          fi
