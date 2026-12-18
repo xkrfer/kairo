@@ -9,7 +9,6 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
@@ -35,10 +34,10 @@ func (w *Window) providerTest(d *providerDraft) {
 		}
 		model.Set(d.models[0].ID)
 	})
-	ui.Column().Style(s.Width(s.Fill), s.Padding(10, 16), s.Gap(8)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(11, tcCardPadX), s.Gap(8)).Children(func() {
 		ui.Show(func() bool { d.modelsRev.Get(); return len(d.models) > 1 }, func() {
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
-				ui.Text(func() string { return w.tr(i18n.SettingsCheckModel) }).Style(s.Width(68), s.FontSize(12.5), s.TextColor(theme.TokensOf().TextSecondary))
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(16)).Children(func() {
+				ui.Text(func() string { return w.tr(i18n.SettingsCheckModel) }).Style(s.Width(tcFormLabelWidth), s.NoShrink(true), s.FontSize(13), s.FontWeight(500), s.TextColor(theme.TokensOf().Text))
 				ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Basis(0)).Children(func() {
 					w.compactSelect(model, func() []field.SelectOption {
 						d.modelsRev.Get()
@@ -183,25 +182,22 @@ func (w *Window) checkRow(speech bool, dependencies func(), hint func() string, 
 			}
 			return hint()
 		}).Style(s.Grow(1), s.MinWidth(0), s.Basis(0), s.FontSize(11.5), s.LineHeight(1.4), s.TextColor(func() s.Color {
-			if message.Get() == "" || busy.Get() {
+			if message.Get() == "" || busy.Get() || failed.Get() {
 				return tk.TextSecondary
 			}
-			if failed.Get() {
-				return tk.Error
-			}
-			return tk.Success
+			return tk.Primary
 		}))
-		ui.Show(busy, func() { w.iconButton(lucide.SquareStop(), i18n.PanelStop, action.Default, reset) }, func() {
+		ui.Show(busy, func() { w.ghostAction(lucide.SquareStop(), i18n.PanelStop, false, tcActionBtnWidth, reset) }, func() {
 			if speech {
-				w.iconButton(lucide.CirclePlay(), i18n.SettingsTestSpeech, action.Default, start)
+				w.ghostAction(lucide.CirclePlay(), i18n.SettingsTestSpeech, true, tcActionBtnWidth, start)
 			} else {
-				w.iconButton(lucide.PlugZap(), i18n.SettingsTestAI, action.Default, start)
+				w.ghostAction(lucide.PlugZap(), i18n.SettingsTestAI, true, tcActionBtnWidth, start)
 			}
 		})
 	})
 }
 
-// Never display an arbitrary provider response, URL, script or secret.
+// Never display an arbitrary provider response, URL, script, HTTP status code, or secret.
 func (w *Window) checkError(err error, speech bool) string {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return w.trNow(i18n.SettingsCheckTimeout)
@@ -209,12 +205,8 @@ func (w *Window) checkError(err error, speech bool) string {
 	if errors.Is(err, tts.ErrAudioFormat) {
 		return w.trNow(i18n.SettingsCheckAudio)
 	}
-	msg := w.trNow(i18n.SettingsCheckFailed)
 	if speech {
-		msg = w.trNow(i18n.SettingsSpeechFailed)
+		return w.trNow(i18n.SettingsSpeechFailed)
 	}
-	if _, code, ok := strings.Cut(err.Error(), "HTTP "); ok && len(code) == 3 && strings.Trim(code, "0123456789") == "" {
-		return "HTTP " + code + " · " + msg
-	}
-	return msg
+	return w.trNow(i18n.SettingsCheckFailed)
 }

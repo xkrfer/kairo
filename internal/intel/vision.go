@@ -88,7 +88,7 @@ func (p *ResultPanel) toggleCode() {
 			if err == nil {
 				key = i18n.PanelNoText
 			}
-			p.SetPhase(gen, loader.StateError, p.textNow(key))
+			p.SetPhase(gen, loader.StateIdle, p.textNow(key))
 			return
 		}
 		p.win.Update(func() {

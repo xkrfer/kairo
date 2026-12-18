@@ -168,17 +168,20 @@ func clampRunes(sig *ui.Signal[string], maxLen int) {
 }
 
 func charCounter(sig *ui.Signal[string], maxLen int) {
-	ui.Text(func() string {
-		n := utf8.RuneCountInString(sig.Get())
-		return fmt.Sprintf("%d / %d", n, maxLen)
-	}).Style(s.Dynamic(func() s.Attr {
-		tk := theme.TokensOf()
-		col := tk.TextTertiary
-		if utf8.RuneCountInString(sig.Get()) >= maxLen {
-			col = tk.Error
-		}
-		return s.Of(s.FontSize(11), s.TextColor(col), s.NoShrink(true))
-	}))
+	threshold := maxLen * 7 / 10
+	ui.Show(func() bool { return utf8.RuneCountInString(sig.Get()) >= threshold }, func() {
+		ui.Text(func() string {
+			n := utf8.RuneCountInString(sig.Get())
+			return fmt.Sprintf("%d / %d", n, maxLen)
+		}).Style(s.Dynamic(func() s.Attr {
+			tk := theme.TokensOf()
+			col := tk.TextTertiary
+			if utf8.RuneCountInString(sig.Get()) >= maxLen {
+				col = tk.TextSecondary
+			}
+			return s.Of(s.FontSize(11), s.TextColor(col), s.NoShrink(true))
+		}))
+	})
 }
 
 // toHotkeyDisplay converts canonical Kairo shortcuts (e.g. "Super+Shift+S",
@@ -445,8 +448,12 @@ type Window struct {
 	accessOK       *ui.Signal[bool]
 	permError      *ui.Signal[bool]
 
-	opMu      sync.Mutex
-	cancelOps []context.CancelFunc
+	opMu          sync.Mutex
+	cancelOps     []context.CancelFunc
+	statusGen     uint64
+	permRetryGen  uint64
+	autoSaveMu    sync.Mutex
+	autoSaveTimer *time.Timer
 }
 
 // NewWindow builds the hidden preferences window from cfg.
@@ -468,7 +475,10 @@ func NewWindow(cfg app.Config, callbacks Callbacks) *Window {
 		e.PreventDefault()
 		w.win.Hide()
 	})
-	w.win.OnHide(w.cancelRunning)
+	w.win.OnHide(func() {
+		w.flushAutoSave()
+		w.cancelRunning()
+	})
 	w.win.OnFocus(func() { w.win.Update(func() { w.refreshLoginItem(false) }) })
 	return w
 }
@@ -630,27 +640,6 @@ func (w *Window) sectionTitleKey(idx int) i18n.Key {
 	return i18n.SettingsGeneral
 }
 
-func (w *Window) button(key i18n.Key, variant action.ButtonVariant, onClick func()) ui.Element {
-	b := action.StyleButton(ui.ButtonBase(), "", action.ButtonProps{Variant: variant, Size: theme.Small})
-	b.OnClick(onClick)
-	b.Children(func() {
-		ui.Text(func() string { return w.tr(key) }).Style(s.SingleLine(true))
-	})
-	return b
-}
-
-func (w *Window) iconButton(svg *ui.SVG, key i18n.Key, variant action.ButtonVariant, onClick func()) ui.Element {
-	b := action.StyleButton(ui.ButtonBase(), "", action.ButtonProps{Variant: variant, Size: theme.Small})
-	b.OnClick(onClick)
-	b.Children(func() {
-		if svg != nil {
-			ui.Icon(svg).Style(s.FontSize(13))
-		}
-		ui.Text(func() string { return w.tr(key) }).Style(s.SingleLine(true))
-	})
-	return b
-}
-
 func buttonSurfaceRGB(tk *theme.Tokens) [3]uint8 {
 	if tk != nil && tk.Dark {
 		return [3]uint8{44, 44, 48}
@@ -661,17 +650,84 @@ func buttonSurfaceRGB(tk *theme.Tokens) [3]uint8 {
 func iconBadge(svg *ui.SVG, bg s.Color, boxSize, iconSize, radius float32) ui.Element {
 	return ui.Box().Style(
 		s.Width(boxSize), s.Height(boxSize), s.Radius(radius),
-		s.Background(bg), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.22)),
+		s.Background(bg),
 		s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 	).Children(func() {
 		ui.Icon(svg).Style(s.FontSize(iconSize), s.TextColor(s.RGB(255, 255, 255)))
 	})
 }
 
+func (w *Window) setStatus(msg string, isNotice bool) {
+	w.saveStatus.Set(msg)
+	w.saveIsError.Set(isNotice)
+	if msg == "" || w.win == nil {
+		return
+	}
+	w.opMu.Lock()
+	w.statusGen++
+	gen := w.statusGen
+	w.opMu.Unlock()
+	go func() {
+		timer := time.NewTimer(4500 * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-w.ctx.Done():
+			return
+		case <-timer.C:
+		}
+		w.opMu.Lock()
+		match := w.statusGen == gen
+		w.opMu.Unlock()
+		if !match {
+			return
+		}
+		w.win.Update(func() {
+			if w.saveStatus.Peek() == msg {
+				w.saveStatus.Set("")
+				w.saveIsError.Set(false)
+			}
+		})
+	}()
+}
+
+// ghostAction renders a lightweight borderless text/icon action for list rows
+// and section headers, avoiding heavy bordered button clusters.
+func (w *Window) ghostAction(svg *ui.SVG, key i18n.Key, accent bool, minWidth float32, onClick func()) ui.Element {
+	return w.ghostTextAction(svg, func() string { return w.tr(key) }, accent, minWidth, onClick)
+}
+
+func (w *Window) ghostTextAction(svg *ui.SVG, label func() string, accent bool, minWidth float32, onClick func()) ui.Element {
+	tk := theme.TokensOf()
+	fg := tk.TextSecondary
+	hoverFg := tk.Text
+	if accent {
+		fg = tk.Primary
+		hoverFg = tk.PrimaryHover
+	}
+	attrs := []s.Attr{
+		s.Height(26), s.Padding(0, 8), s.Radius(6), s.Gap(5),
+		s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.TextColor(fg),
+		s.Hover(s.Background(tk.FillTertiary), s.TextColor(hoverFg)),
+		s.Pressed(s.Background(tk.FillSecondary)),
+	}
+	if minWidth > 0 {
+		attrs = append(attrs, s.MinWidth(minWidth))
+	}
+	b := ui.ButtonBase().Style(attrs...).OnClick(onClick)
+	b.Children(func() {
+		if svg != nil {
+			ui.Icon(svg).Style(s.FontSize(13), s.NoShrink(true))
+		}
+		ui.Text(label).Style(s.FontSize(12), s.FontWeight(500), s.SingleLine(true))
+	})
+	return b
+}
+
 func (w *Window) accentButton(svg *ui.SVG, key i18n.Key, onClick func()) ui.Element {
 	b := action.StyleButton(ui.ButtonBase(), "", action.ButtonProps{Variant: action.Primary, Size: theme.Small})
 	b.OnClick(onClick)
-	b.Style(s.Height(28), s.Padding(0, 12), s.Radius(7))
+	b.Style(s.Height(28), s.MinWidth(tcActionBtnWidth), s.Padding(0, 14), s.Radius(7))
 	b.Children(func() {
 		if svg != nil {
 			ui.Icon(svg).Style(s.FontSize(13))
@@ -709,12 +765,154 @@ func (w *Window) Close() {
 	if w == nil {
 		return
 	}
+	w.stopAutoSave()
 	if w.cancel != nil {
 		w.cancel()
 	}
 	w.cancelRunning()
 	if w.win != nil {
 		w.win.Destroy()
+	}
+}
+
+func (w *Window) stopAutoSave() {
+	w.autoSaveMu.Lock()
+	if w.autoSaveTimer != nil {
+		w.autoSaveTimer.Stop()
+		w.autoSaveTimer = nil
+	}
+	w.autoSaveMu.Unlock()
+}
+
+func (w *Window) flushAutoSave() {
+	w.autoSaveMu.Lock()
+	pending := false
+	if w.autoSaveTimer != nil {
+		pending = w.autoSaveTimer.Stop()
+		w.autoSaveTimer = nil
+	}
+	w.autoSaveMu.Unlock()
+	if pending {
+		w.save(true)
+	}
+}
+
+func (w *Window) scheduleAutoSave() {
+	if w.cb.SaveConfig == nil {
+		return
+	}
+	w.autoSaveMu.Lock()
+	if w.autoSaveTimer != nil {
+		w.autoSaveTimer.Stop()
+	}
+	w.autoSaveTimer = time.AfterFunc(350*time.Millisecond, func() {
+		if w.ctx != nil && w.ctx.Err() != nil {
+			return
+		}
+		if w.win != nil {
+			mygo.RunOnMain(func() {
+				w.win.Update(func() { w.save(true) })
+			})
+		}
+	})
+	w.autoSaveMu.Unlock()
+}
+
+func (w *Window) trackDraftSignals() {
+	w.langMode.Get()
+	w.appearance.Get()
+	w.pinOpacity.Get()
+	w.pinFollowSpaces.Get()
+	w.launchAtLogin.Get()
+	w.defaultTextModel.Get()
+	w.defaultVisionModel.Get()
+	w.translateTarget.Get()
+	w.ocrEngine.Get()
+	for _, r := range w.translationModels.Get() {
+		r.enabled.Get()
+	}
+	w.speech.provider.Get()
+	w.speech.zh.Get()
+	w.speech.en.Get()
+	w.speech.rate.Get()
+	w.speech.pitch.Get()
+	w.speech.volume.Get()
+	for _, svc := range w.speech.services {
+		svc.endpoint.Get()
+		svc.model.Get()
+		svc.voice.Get()
+		svc.appID.Get()
+		svc.script.Get()
+		svc.secret.Get()
+	}
+	w.upload.enabled.Get()
+	w.upload.provider.Get()
+	w.upload.script.Get()
+	w.upload.endpoint.Get()
+	w.upload.bucket.Get()
+	w.upload.prefix.Get()
+	w.upload.region.Get()
+	w.upload.access.Get()
+	w.upload.secret.Get()
+	w.capBorderWidth.Get()
+	w.capMaskOpacity.Get()
+	w.capShowAnchors.Get()
+	w.capCrosshairLines.Get()
+	w.capShowHints.Get()
+	w.capHistory.Get()
+	w.capHistoryMiB.Get()
+	for _, t := range w.templates {
+		t.name.Get()
+		t.start.Get()
+		t.end.Get()
+		t.shadow.Get()
+		t.gradient.Get()
+		t.padding.Get()
+		t.radius.Get()
+		t.blur.Get()
+		t.offset.Get()
+	}
+	w.pinShadow.Get()
+	w.pinMaxSize.Get()
+	w.pinThumbnailSize.Get()
+	w.pinUseCapturePos.Get()
+	w.pinZoomAtCursor.Get()
+	w.pinTextToImage.Get()
+	w.pinIgnoreHTML.Get()
+	w.pinTextPadding.Get()
+	w.pinTextMaxWidth.Get()
+	w.pinTextFontSize.Get()
+	w.outImageQuality.Get()
+	w.outFilenameTemplate.Get()
+	w.outWatermark.Get()
+	w.outRememberLastFormat.Get()
+	w.outLastFormat.Get()
+	w.outQuickSaveDir.Get()
+	w.outShowNotification.Get()
+	w.outShowCard.Get()
+	w.outAdaptiveClipboard.Get()
+	w.outAutoSaveEnabled.Get()
+	w.outAutoSaveDir.Get()
+	for _, f := range app.ShortcutFieldOrder {
+		if sig := w.shortcuts[f]; sig != nil {
+			sig.Get()
+		}
+	}
+	w.providersRev.Get()
+	for _, d := range w.providerDrafts {
+		d.name.Get()
+		d.providerType.Get()
+		d.baseURL.Get()
+		d.apiKey.Get()
+		d.modelsRev.Get()
+	}
+	w.actionsRev.Get()
+	for _, d := range w.actionDrafts {
+		d.name.Get()
+		d.prompt.Get()
+		d.shortcut.Get()
+		d.supportsText.Get()
+		d.supportsImage.Get()
 	}
 }
 
@@ -726,7 +924,13 @@ func (w *Window) view() {
 		}
 		applyAppearance(mode)
 	})
-	ui.Shortcut(ui.Cmd, ui.KeyS, func() { w.save() })
+	ui.WatchFunc(func() struct{} {
+		w.trackDraftSignals()
+		return struct{}{}
+	}, func(_, _ struct{}) {
+		w.scheduleAutoSave()
+	}, nil)
+	ui.Shortcut(ui.Cmd, ui.KeyS, func() { w.save(false) })
 	ui.Shortcut(0, ui.KeyEscape, func() {
 		if w.search.Peek() != "" {
 			w.search.Set("")
@@ -799,10 +1003,10 @@ func (w *Window) sidebar() {
 						if len(matched) == 0 {
 							continue
 						}
-						ui.Column().Style(s.Width(s.Fill)).Children(func() {
+						ui.Column().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
 							ui.Text(title).Style(
-								s.FontSize(11), s.FontWeight(600),
-								s.TextColor(tk.TextSecondary), s.SingleLine(true),
+								s.FontSize(11), s.FontWeight(500),
+								s.TextColor(tk.TextTertiary), s.SingleLine(true),
 								s.Padding(0, tcSidebarRowInset, 5, tcSidebarRowInset),
 							)
 							for _, item := range matched {
@@ -821,16 +1025,16 @@ func (w *Window) sidebarRow(item navItem, active bool) {
 	bg := s.Transparent
 	hoverBg := tk.FillTertiary
 	fg := tk.Text
-	weight := 500
+	weight := 450
 	if active {
-		bg = tk.Primary
-		hoverBg = tk.Primary
-		fg = s.RGB(255, 255, 255)
+		bg = sidebarActiveBg(tk)
+		hoverBg = sidebarActiveBg(tk)
+		fg = tk.Primary
 		weight = 600
 	}
 	ui.ButtonBase().Style(
-		s.Width(s.Fill), s.Height(32), s.Padding(0, tcSidebarRowInset), s.Gap(10),
-		s.Radius(8), s.Align(s.Center), s.Justify(s.Start),
+		s.Width(s.Fill), s.Height(32), s.Padding(0, tcSidebarRowInset), s.Gap(9),
+		s.Radius(7), s.Align(s.Center), s.Justify(s.Start),
 		s.Cursor(s.CursorPointer),
 		s.Background(bg), s.TextColor(fg),
 		s.Hover(s.Background(hoverBg)),
@@ -852,52 +1056,56 @@ func (w *Window) contentPane() {
 	).Children(func() {
 		ui.Row().DragWindow().Style(
 			s.Width(s.Fill), s.Height(tcHeaderHeight), s.NoShrink(true),
-			s.Padding(0, 28, 0, 22), s.Gap(12), s.Align(s.Center),
+			s.Padding(0, tcPanePadX, 0, tcPanePadX), s.Gap(10), s.Align(s.Center),
 		).Children(func() {
-			capsule := ui.Row().Style(
-				s.Height(28), s.Radius(14),
-				s.Background(tk.BgContainer),
-				s.BorderWidth(1), s.BorderColor(surfaceCardBorder(tk)),
-				s.Align(s.Center), s.NoShrink(true),
-			)
-			tk.Elevate(capsule, theme.BoxShadowTertiary)
-			capsule.Children(func() {
+			ui.Text(func() string {
+				return w.tr(w.sectionTitleKey(w.section.Get()))
+			}).Style(s.FontSize(16), s.FontWeight(600), s.TextColor(tk.Text), s.Grow(1), s.SingleLine(true))
+
+			ui.Show(func() bool { return w.saveStatus.Get() != "" }, func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(5), s.NoShrink(true)).Children(func() {
+					ui.Dynamic(func() {
+						tk := theme.TokensOf()
+						if w.saveIsError.Get() {
+							ui.Icon(lucide.Info()).Style(s.FontSize(13), s.TextColor(tk.TextTertiary))
+						} else {
+							ui.Icon(lucide.Check()).Style(s.FontSize(13), s.TextColor(tk.Primary))
+						}
+						ui.Text(w.saveStatus).Style(s.FontSize(12), s.TextColor(tk.TextSecondary), s.SingleLine(true))
+					})
+				})
+			})
+
+			ui.Row().Style(s.Align(s.Center), s.Gap(2), s.NoShrink(true)).Children(func() {
 				ui.Dynamic(func() {
 					tk := theme.TokensOf()
-					backEnabled := w.canBack()
-					fwdEnabled := w.canForward()
 					navBtn := func(svg *ui.SVG, enabled bool, onClick func()) {
 						fg := tk.TextQuaternary
 						cur := s.CursorDefault
 						if enabled {
-							fg = tk.Text
+							fg = tk.TextSecondary
 							cur = s.CursorPointer
 						}
 						btn := ui.ButtonBase().Style(
-							s.Width(28), s.Height(26), s.Radius(13),
+							s.Width(26), s.Height(26), s.Radius(6),
 							s.Align(s.Center), s.Justify(s.Center),
 							s.TextColor(fg), s.Cursor(cur),
 						).Disabled(!enabled).OnClick(onClick)
 						if enabled {
-							btn.Style(s.Hover(s.Background(tk.FillTertiary)))
+							btn.Style(s.Hover(s.Background(tk.FillTertiary), s.TextColor(tk.Text)))
 						}
 						btn.Children(func() {
 							ui.Icon(svg).Style(s.FontSize(14))
 						})
 					}
-					navBtn(lucide.ChevronLeft(), backEnabled, w.goBack)
-					ui.Box().Style(s.Width(1), s.Height(14), s.Background(tk.Split))
-					navBtn(lucide.ChevronRight(), fwdEnabled, w.goForward)
+					navBtn(lucide.ChevronLeft(), w.canBack(), w.goBack)
+					navBtn(lucide.ChevronRight(), w.canForward(), w.goForward)
 				})
 			})
-
-			ui.Text(func() string {
-				return w.tr(w.sectionTitleKey(w.section.Get()))
-			}).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(tk.Text), s.Grow(1), s.SingleLine(true))
 		})
 
 		layout.ScrollArea(layout.ScrollAreaProps{Fade: true}, func() {
-			ui.Column().Style(s.Width(s.Fill), s.Padding(20, 28, 28, 28), s.Gap(20)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(12, tcPanePadX, 28, tcPanePadX), s.Gap(20)).Children(func() {
 				ui.DynamicOn(w.section.Get, func(section int) {
 					switch section {
 					case sectionGeneral:
@@ -932,40 +1140,14 @@ func (w *Window) contentPane() {
 				})
 			})
 		}).Style(s.Grow(1), s.Basis(0), s.Width(s.Fill), s.MinHeight(0))
-
-		ui.Show(func() bool {
-			sec := w.section.Get()
-			return sec != sectionAbout && sec != sectionPermissions
-		}, func() {
-			ui.Row().Style(
-				s.Width(s.Fill), s.Padding(12, 28), s.Gap(12), s.Align(s.Center),
-				s.BorderWidth(1, 0, 0, 0), s.BorderColor(surfaceCardBorder(tk)), s.Background(tk.BgContainer),
-			).Children(func() {
-				ui.Row().Style(s.Grow(1), s.Align(s.Center), s.Gap(6)).Children(func() {
-					ui.Show(func() bool { return w.saveStatus.Get() != "" }, func() {
-						ui.Dynamic(func() {
-							tk := theme.TokensOf()
-							if w.saveIsError.Get() {
-								ui.Icon(lucide.CircleAlert()).Style(s.FontSize(14), s.TextColor(tk.Error))
-								ui.Text(w.saveStatus).Style(s.FontSize(12), s.TextColor(tk.Error))
-							} else {
-								ui.Icon(lucide.CircleCheck()).Style(s.FontSize(14), s.TextColor(macGreen))
-								ui.Text(w.saveStatus).Style(s.FontSize(12), s.TextColor(tk.TextSecondary))
-							}
-						})
-					})
-				})
-				w.accentButton(lucide.Check(), i18n.SettingsSave, func() { w.save() })
-			})
-		})
 	})
 }
 
 func (w *Window) groupHeader(key i18n.Key) {
 	tk := theme.TokensOf()
 	ui.Text(func() string { return w.tr(key) }).Style(
-		s.FontSize(13), s.FontWeight(600), s.TextColor(tk.Text),
-		s.Padding(0, 4, 6, 4),
+		s.FontSize(12.5), s.FontWeight(600), s.TextColor(tk.TextSecondary),
+		s.Padding(0, 0, 8, 0),
 	)
 }
 
@@ -981,7 +1163,7 @@ func (w *Window) settingsCard(children func()) {
 
 func (w *Window) cardDivider() {
 	tk := theme.TokensOf()
-	ui.Box().Style(s.Width(s.Fill), s.Padding(0, 16)).Children(func() {
+	ui.Box().Style(s.Width(s.Fill), s.Padding(0, tcCardPadX)).Children(func() {
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tk.Split))
 	})
 }
@@ -990,14 +1172,14 @@ func (w *Window) cardFooter(key i18n.Key) {
 	tk := theme.TokensOf()
 	ui.Text(func() string { return w.tr(key) }).Style(
 		s.FontSize(11.5), s.LineHeight(1.45), s.TextColor(tk.TextTertiary),
-		s.Padding(6, 6, 0, 6),
+		s.Padding(6, 0, 0, 0),
 	)
 }
 
 func (w *Window) settingRow(titleKey, descKey i18n.Key, control func()) {
 	tk := theme.TokensOf()
 	ui.Row().Style(
-		s.Width(s.Fill), s.Padding(12, 16), s.Gap(16), s.Align(s.Center),
+		s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(16), s.Align(s.Center),
 	).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(120), s.Gap(2)).Children(func() {
 			ui.Text(func() string { return w.tr(titleKey) }).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(tk.Text), s.SingleLine(true))
@@ -1011,15 +1193,15 @@ func (w *Window) settingRow(titleKey, descKey i18n.Key, control func()) {
 	})
 }
 
-// Keep labels and inputs aligned across the speech and upload cards.
+// Keep labels and inputs aligned across the speech, provider, and upload cards.
 func serviceRow(label string, control func()) {
 	serviceRowWithHint(label, "", control)
 }
 
 func serviceRowWithHint(label, hint string, control func()) {
 	tk := theme.TokensOf()
-	ui.Row().Style(s.Width(s.Fill), s.Padding(11, 16), s.Gap(16), s.Align(s.Start), s.Justify(s.SpaceBetween)).Children(func() {
-		ui.Column().Style(s.Width(128), s.NoShrink(true), s.Height(26), s.Justify(s.Center)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Padding(11, tcCardPadX), s.Gap(16), s.Align(s.Start), s.Justify(s.SpaceBetween)).Children(func() {
+		ui.Column().Style(s.Width(tcFormLabelWidth), s.NoShrink(true), s.Height(26), s.Justify(s.Center)).Children(func() {
 			ui.Text(label).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(tk.Text), s.SingleLine(true))
 		})
 		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.MaxWidth(460), s.Gap(5)).Children(func() {
@@ -1181,7 +1363,6 @@ func (w *Window) allModelSelectOptions(includeSystemKey i18n.Key, visionOnly boo
 
 func (w *Window) generalSection() {
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
-		w.groupHeader(i18n.SettingsGeneral)
 		w.settingsCard(func() {
 			w.settingRow(i18n.SettingsLanguage, "", func() {
 				w.inlineSelect(w.langMode, []selectOption{
@@ -1191,21 +1372,15 @@ func (w *Window) generalSection() {
 				}, 180)
 			})
 			w.cardDivider()
-			w.loginItemRow()
-		})
-	})
-
-	// Appearance group card (matching Tinycast General -> 外观).
-	ui.Column().Style(s.Width(s.Fill)).Children(func() {
-		w.groupHeader(i18n.SettingsAppearance)
-		w.settingsCard(func() {
 			w.settingRow(i18n.SettingsAppearance, "", func() {
 				w.inlineSelect(w.appearance, []selectOption{
 					{app.AppearanceSystem, i18n.SettingsAppearanceSystem},
 					{app.AppearanceLight, i18n.SettingsAppearanceLight},
 					{app.AppearanceDark, i18n.SettingsAppearanceDark},
-				}, 160)
+				}, 180)
 			})
+			w.cardDivider()
+			w.loginItemRow()
 		})
 	})
 
@@ -1216,7 +1391,7 @@ func (w *Window) generalSection() {
 				ui.Row().Style(s.Width(210), s.Align(s.Center), s.Gap(10), s.NoShrink(true)).Children(func() {
 					choice.Slider(w.pinOpacity, choice.SliderProps{Min: 0.1, Max: 1, Step: 0.05}).Style(s.Grow(1))
 					pct := ui.NewMemo(func() float64 { return w.pinOpacity.Get() * 100 })
-					ui.Textf("%.0f%%", pct).Style(s.FontSize(12), s.TextColor(theme.TokensOf().TextSecondary), s.Width(34), s.NoShrink(true))
+					ui.Textf("%.0f%%", pct).Style(s.FontSize(12), s.TextColor(theme.TokensOf().TextSecondary), s.Width(34), s.TextAlign(s.End), s.FontFeatures("tnum"), s.NoShrink(true))
 				})
 			})
 			w.cardDivider()
@@ -1228,15 +1403,10 @@ func (w *Window) generalSection() {
 }
 
 func (w *Window) providersSection() {
-	tk := theme.TokensOf()
-
 	// Unified Providers & Models list (starts empty until the user adds providers).
 	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(0, 4)).Children(func() {
-			ui.Text(func() string { return w.tr(i18n.SettingsProviders) }).Style(
-				s.FontSize(13), s.FontWeight(600), s.TextColor(tk.Text), s.Grow(1),
-			)
-			w.iconButton(lucide.Plus(), i18n.SettingsProviderAdd, action.Default, func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.End)).Children(func() {
+			w.ghostAction(lucide.Plus(), i18n.SettingsProviderAdd, true, 0, func() {
 				w.providerDrafts = append(w.providerDrafts, w.newProviderDraft())
 				w.providersErr.Set("")
 				w.win.Update(func() { w.providersRev.Set(w.providersRev.Peek() + 1) })
@@ -1247,21 +1417,15 @@ func (w *Window) providersSection() {
 			if len(w.providerDrafts) == 0 {
 				w.settingsCard(func() {
 					tk := theme.TokensOf()
-					ui.Column().Style(s.Width(s.Fill), s.Padding(32, 24), s.Gap(10), s.Align(s.Center)).Children(func() {
-						ui.Box().Style(
-							s.Width(46), s.Height(46), s.Radius(12),
-							s.Background(macPurple.Alpha(0.12)),
-							s.Align(s.Center), s.Justify(s.Center),
-						).Children(func() {
-							ui.Icon(lucide.Sparkles()).Style(s.FontSize(22), s.TextColor(macPurple))
-						})
+					ui.Column().Style(s.Width(s.Fill), s.Padding(32, 24), s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Icon(lucide.Sparkles()).Style(s.FontSize(22), s.TextColor(tk.TextTertiary))
 						ui.Text(func() string { return w.tr(i18n.SettingsProvidersEmptyTitle) }).Style(
-							s.FontSize(14), s.FontWeight(600), s.TextColor(tk.Text), s.Margin(2, 0, 0, 0),
+							s.FontSize(14), s.FontWeight(600), s.TextColor(tk.Text), s.Margin(4, 0, 0, 0),
 						)
 						ui.Text(func() string { return w.tr(i18n.SettingsProvidersEmpty) }).Style(
 							s.FontSize(12), s.TextColor(tk.TextSecondary),
 						)
-						ui.Box().Style(s.Margin(6, 0, 0, 0)).Children(func() {
+						ui.Box().Style(s.Margin(8, 0, 0, 0)).Children(func() {
 							w.accentButton(lucide.Plus(), i18n.SettingsProviderAdd, func() {
 								w.providerDrafts = append(w.providerDrafts, w.newProviderDraft())
 								w.providersErr.Set("")
@@ -1279,7 +1443,7 @@ func (w *Window) providersSection() {
 
 		w.cardFooter(i18n.SettingsProviderHint)
 		ui.Show(func() bool { return w.providersErr.Get() != "" }, func() {
-			ui.Text(w.providersErr).Style(s.FontSize(12), s.TextColor(theme.TokensOf().Error), s.Padding(0, 4))
+			ui.Text(w.providersErr).Style(s.FontSize(12), s.TextColor(theme.TokensOf().TextSecondary))
 		})
 	})
 }
@@ -1291,9 +1455,8 @@ func (w *Window) providerCard(draft *providerDraft) {
 		clearKeyOnEndpointChange(draft.baseURL, draft.apiKey)
 		clampRunes(draft.newModelID, maxModelIDLen)
 
-		// Row 1: Provider icon + Name + API Type dropdown + Delete button.
-		ui.Row().Style(s.Width(s.Fill), s.Padding(12, 16), s.Align(s.Center), s.Gap(10)).Children(func() {
-			iconBadge(lucide.Server(), macPurple, 26, 14, 7)
+		// Row 1: Provider Name + API Type dropdown + quiet delete icon.
+		ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Align(s.Center), s.Gap(10)).Children(func() {
 			ui.Box().Style(s.Grow(1), s.MinWidth(140)).Children(func() {
 				ui.Dynamic(func() {
 					_ = w.tr(i18n.SettingsProviderName)
@@ -1308,9 +1471,8 @@ func (w *Window) providerCard(draft *providerDraft) {
 				{app.ProviderResponses, i18n.SettingsProviderResponses},
 			}, 156)
 			action.ActionIcon(lucide.Trash2(), action.ActionIconProps{
-				Size:   theme.Small,
-				Danger: true,
-				Title:  w.trNow(i18n.SettingsProviderDelete),
+				Size:  theme.Small,
+				Title: w.trNow(i18n.SettingsProviderDelete),
 			}).OnClick(func() {
 				next := make([]*providerDraft, 0, len(w.providerDrafts)-1)
 				for _, d := range w.providerDrafts {
@@ -1325,10 +1487,10 @@ func (w *Window) providerCard(draft *providerDraft) {
 		})
 		w.cardDivider()
 
-		// Row 2: Base URL (aligned 72px label).
-		ui.Row().Style(s.Width(s.Fill), s.Padding(11, 16), s.Align(s.Center), s.Gap(12)).Children(func() {
+		// Row 2: Base URL (aligned tcFormLabelWidth label).
+		ui.Row().Style(s.Width(s.Fill), s.Padding(11, tcCardPadX), s.Align(s.Center), s.Gap(16)).Children(func() {
 			ui.Text(func() string { return w.tr(i18n.SettingsBaseURL) }).Style(
-				s.FontSize(12.5), s.FontWeight(500), s.TextColor(theme.TokensOf().TextSecondary), s.Width(68), s.NoShrink(true), s.SingleLine(true),
+				s.FontSize(13), s.FontWeight(500), s.TextColor(theme.TokensOf().Text), s.Width(tcFormLabelWidth), s.NoShrink(true), s.SingleLine(true),
 			)
 			ui.Box().Style(s.Grow(1), s.MinWidth(200)).Children(func() {
 				ui.Dynamic(func() {
@@ -1343,9 +1505,9 @@ func (w *Window) providerCard(draft *providerDraft) {
 		w.cardDivider()
 
 		// Credentials are masked in the editor and encrypted when saving config.json.
-		ui.Row().Style(s.Width(s.Fill), s.Padding(11, 16), s.Align(s.Center), s.Gap(12)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(11, tcCardPadX), s.Align(s.Center), s.Gap(16)).Children(func() {
 			ui.Text(func() string { return w.tr(i18n.SettingsEngineKey) }).Style(
-				s.FontSize(12.5), s.FontWeight(500), s.TextColor(theme.TokensOf().TextSecondary), s.Width(68), s.NoShrink(true), s.SingleLine(true),
+				s.FontSize(13), s.FontWeight(500), s.TextColor(theme.TokensOf().Text), s.Width(tcFormLabelWidth), s.NoShrink(true), s.SingleLine(true),
 			)
 			ui.Box().Style(s.Grow(1), s.MinWidth(180)).Children(func() {
 				ui.Dynamic(func() {
@@ -1360,13 +1522,13 @@ func (w *Window) providerCard(draft *providerDraft) {
 		})
 		w.cardDivider()
 
-		// Row 4: Models — compact single-row dropdown selector + Fetch button.
-		ui.Column().Style(s.Width(s.Fill), s.Padding(11, 16), s.Gap(6)).Children(func() {
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
+		// Row 4: Models — compact single-row dropdown selector + borderless Fetch action.
+		ui.Column().Style(s.Width(s.Fill), s.Padding(11, tcCardPadX), s.Gap(6)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(16)).Children(func() {
 				ui.Text(func() string { return w.tr(i18n.SettingsProviderModels) }).Style(
-					s.FontSize(12.5), s.FontWeight(500), s.TextColor(theme.TokensOf().TextSecondary), s.Width(68), s.NoShrink(true), s.SingleLine(true),
+					s.FontSize(13), s.FontWeight(500), s.TextColor(theme.TokensOf().Text), s.Width(tcFormLabelWidth), s.NoShrink(true), s.SingleLine(true),
 				)
-				ui.Box().Style(s.Grow(1), s.MinWidth(180)).Children(func() {
+				ui.Box().Style(s.Grow(1), s.MinWidth(160)).Children(func() {
 					tk := theme.TokensOf()
 					trigger := ui.ButtonBase().Style(
 						s.Width(s.Fill), s.Height(26), s.Padding(0, 8, 0, 10), s.Radius(tk.BorderRadiusSM),
@@ -1464,10 +1626,10 @@ func (w *Window) providerCard(draft *providerDraft) {
 												})
 												ui.Text(lbl).Style(s.Grow(1), s.FontSize(12), s.TextColor(tk.Text), s.SingleLine(true))
 												if m.Vision {
-													ui.Icon(lucide.Eye()).Style(s.FontSize(12), s.TextColor(macPurple), s.NoShrink(true))
+													ui.Icon(lucide.Eye()).Style(s.FontSize(12), s.TextColor(tk.TextTertiary), s.NoShrink(true))
 												}
 												if m.Reasoning {
-													ui.Icon(lucide.Sparkles()).Style(s.FontSize(11), s.TextColor(macOrange), s.NoShrink(true))
+													ui.Icon(lucide.Sparkles()).Style(s.FontSize(11), s.TextColor(tk.TextTertiary), s.NoShrink(true))
 												}
 											})
 										}
@@ -1485,7 +1647,7 @@ func (w *Window) providerCard(draft *providerDraft) {
 										OnSubmit:    func(string) { w.addManualModel(draft) },
 									}).Style(s.Width(s.Fill))
 								})
-								w.iconButton(lucide.Plus(), i18n.SettingsProviderModelAdd, action.Default, func() {
+								w.ghostAction(lucide.Plus(), i18n.SettingsProviderModelAdd, true, 0, func() {
 									w.addManualModel(draft)
 								})
 							})
@@ -1493,12 +1655,19 @@ func (w *Window) providerCard(draft *providerDraft) {
 					})
 				})
 
-				b := action.StyleButton(ui.ButtonBase(), "", action.ButtonProps{Variant: action.Default, Size: theme.Small})
+				tk := theme.TokensOf()
+				b := ui.ButtonBase().Style(
+					s.Height(26), s.Padding(0, 8), s.Radius(6), s.Gap(5),
+					s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+					s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.TextColor(tk.TextSecondary),
+					s.Hover(s.Background(tk.FillTertiary), s.TextColor(tk.Text)),
+					s.Pressed(s.Background(tk.FillSecondary)),
+				)
 				b.Disabled(draft.fetching).OnClick(func() { w.fetchProviderModels(draft) })
 				b.Children(func() {
 					ui.Show(func() bool { return draft.fetchLoader.Get() != loader.StateIdle }, func() {
 						loader.View(draft.fetchLoader, loader.Props{
-							Size:    16,
+							Size:    15,
 							Surface: buttonSurfaceRGB,
 						})
 					})
@@ -1510,11 +1679,11 @@ func (w *Window) providerCard(draft *providerDraft) {
 							return w.tr(i18n.SettingsDetecting)
 						}
 						return w.tr(i18n.SettingsDetectModels)
-					}).Style(s.SingleLine(true))
+					}).Style(s.FontSize(12), s.FontWeight(500), s.SingleLine(true))
 				})
 			})
 			ui.Show(func() bool { return draft.fetchStatus.Get() != "" }, func() {
-				ui.Text(draft.fetchStatus).Style(s.FontSize(11.5), s.TextColor(theme.TokensOf().TextSecondary), s.Padding(0, 0, 0, 80))
+				ui.Text(draft.fetchStatus).Style(s.FontSize(11.5), s.TextColor(theme.TokensOf().TextSecondary), s.Padding(0, 0, 0, tcFormLabelWidth+16))
 			})
 		})
 		w.cardDivider()
@@ -1552,10 +1721,10 @@ func (w *Window) ocrSection() {
 	tk := theme.TokensOf()
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
 		w.settingsCard(func() {
-			ui.Row().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(12), s.Align(s.Center)).Children(func() {
-				iconBadge(lucide.ScanText(), macOrange, 32, 17, 8)
+			ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(12), s.Align(s.Center)).Children(func() {
+				iconBadge(lucide.ScanText(), macOrange, 28, 15, 7)
 				ui.Column().Style(s.Grow(1), s.MinWidth(120), s.Gap(2)).Children(func() {
-					ui.Text(func() string { return w.tr(i18n.SettingsOCREngine) }).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(tk.Text), s.SingleLine(true))
+					ui.Text(func() string { return w.tr(i18n.SettingsOCREngine) }).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(tk.Text), s.SingleLine(true))
 					ui.Text(func() string { return w.tr(i18n.SettingsOCREngineDesc) }).Style(s.FontSize(11.5), s.TextColor(tk.TextSecondary))
 				})
 				w.compactSelect(
@@ -1600,14 +1769,13 @@ func (w *Window) SetUnavailableKeys(keys string) {
 func (w *Window) shortcutsSection() {
 	tk := theme.TokensOf()
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(0, 4, 6, 4)).Children(func() {
-			ui.Text(func() string { return w.tr(i18n.SettingsShortcuts) }).Style(
-				s.FontSize(13), s.FontWeight(600), s.TextColor(tk.Text), s.Grow(1),
-			)
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.End), s.Padding(0, 0, 8, 0), s.Gap(4)).Children(func() {
 			if w.cb.RetryShortcuts != nil {
-				action.Button(w.trNow(i18n.PanelRetry), action.ButtonProps{Size: theme.Small}).OnClick(func() { w.unavailableKeys.Set(w.cb.RetryShortcuts()) })
+				w.ghostAction(lucide.RefreshCw(), i18n.PanelRetry, false, tcActionBtnWidth, func() {
+					w.unavailableKeys.Set(w.cb.RetryShortcuts())
+				})
 			}
-			w.iconButton(lucide.RotateCcw(), i18n.SettingsShortcutsReset, action.Text, func() {
+			w.ghostAction(lucide.RotateCcw(), i18n.SettingsShortcutsReset, false, tcActionBtnWidth, func() {
 				def := app.DefaultShortcuts()
 				w.win.Update(func() {
 					for _, fieldID := range app.ShortcutFieldOrder {
@@ -1618,7 +1786,9 @@ func (w *Window) shortcutsSection() {
 			})
 		})
 		ui.Show(func() bool { return w.unavailableKeys.Get() != "" }, func() {
-			ui.Text(func() string { return fmt.Sprintf(w.tr(i18n.UnavailableKeys), w.unavailableKeys.Get()) }).Style(s.TextColor(tk.Error), s.FontSize(12))
+			ui.Text(func() string { return fmt.Sprintf(w.tr(i18n.UnavailableKeys), w.unavailableKeys.Get()) }).Style(
+				s.TextColor(tk.TextSecondary), s.FontSize(12), s.Padding(0, 0, 8, 0),
+			)
 		})
 		w.settingsCard(func() {
 			for i, fieldID := range app.ShortcutFieldOrder {
@@ -1629,8 +1799,8 @@ func (w *Window) shortcutsSection() {
 				labelKey := shortcutLabelKey(fieldID)
 				svg, badgeBg := shortcutVisual(fieldID)
 				sig := w.shortcuts[fieldID]
-				ui.Row().Style(s.Width(s.Fill), s.Padding(10, 16), s.Gap(12), s.Align(s.Center)).Children(func() {
-					iconBadge(svg, badgeBg, 24, 13, 6)
+				ui.Row().Style(s.Width(s.Fill), s.Padding(10, tcCardPadX), s.Gap(10), s.Align(s.Center)).Children(func() {
+					iconBadge(svg, badgeBg, tcRowIconTile, tcRowIconGlyph, 6)
 					ui.Text(func() string { return w.tr(labelKey) }).Style(
 						s.Grow(1), s.FontSize(13), s.FontWeight(500), s.TextColor(theme.TokensOf().Text), s.SingleLine(true),
 					)
@@ -1642,7 +1812,7 @@ func (w *Window) shortcutsSection() {
 		})
 		w.cardFooter(i18n.SettingsShortcutHint)
 		ui.Show(func() bool { return w.shortcutErr.Get() != "" }, func() {
-			ui.Text(w.shortcutErr).Style(s.FontSize(12), s.TextColor(theme.TokensOf().Error), s.Padding(4, 4, 0, 4))
+			ui.Text(w.shortcutErr).Style(s.FontSize(12), s.TextColor(theme.TokensOf().TextSecondary), s.Padding(4, 0, 0, 0))
 		})
 	})
 }
@@ -1850,7 +2020,7 @@ func (w *Window) fetchProviderModels(draft *providerDraft) {
 		w.win.Update(func() {
 			draft.fetching.Set(false)
 			if err != nil {
-				draft.fetchLoader.Set(loader.StateError)
+				draft.fetchLoader.Set(loader.StateIdle)
 				draft.fetchStatus.Set(w.trNow(i18n.SettingsDetectFailed))
 				return
 			}
@@ -1954,19 +2124,21 @@ func (w *Window) actionsSection() {
 				}
 				act := act
 				svg, badgeBg := builtinActionVisual(act.ID)
-				ui.Row().Style(s.Width(s.Fill), s.Padding(10, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
-					iconBadge(svg, badgeBg, 24, 13, 6)
+				ui.Row().Style(s.Width(s.Fill), s.Padding(11, tcCardPadX), s.Gap(10), s.Align(s.Center)).Children(func() {
+					iconBadge(svg, badgeBg, tcRowIconTile, tcRowIconGlyph, 6)
 					ui.Text(func() string { return w.builtinActionLabel(act) }).Style(
 						s.Grow(1), s.FontSize(13), s.FontWeight(500), s.TextColor(tk.Text),
 					)
-					ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+					ui.Text(func() string {
+						var caps []string
 						if act.SupportsText {
-							display.Tag(w.trNow(i18n.SettingsModelText), display.TagProps{Color: display.TagBlue, Size: theme.Small, Round: true})
+							caps = append(caps, w.tr(i18n.SettingsModelText))
 						}
 						if act.SupportsImage {
-							display.Tag(w.trNow(i18n.SettingsModelVision), display.TagProps{Color: display.TagPurple, Size: theme.Small, Round: true})
+							caps = append(caps, w.tr(i18n.SettingsModelVision))
 						}
-					})
+						return strings.Join(caps, " · ")
+					}).Style(s.FontSize(11.5), s.TextColor(tk.TextTertiary), s.SingleLine(true), s.NoShrink(true))
 				})
 			}
 		})
@@ -1974,11 +2146,11 @@ func (w *Window) actionsSection() {
 	})
 
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(0, 4)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string { return w.tr(i18n.SettingsActionsCustom) }).Style(
-				s.FontSize(13), s.FontWeight(600), s.TextColor(tk.Text), s.Grow(1),
+				s.FontSize(12.5), s.FontWeight(600), s.TextColor(tk.TextSecondary), s.Grow(1),
 			)
-			w.iconButton(lucide.Plus(), i18n.SettingsActionAdd, action.Default, func() {
+			w.ghostAction(lucide.Plus(), i18n.SettingsActionAdd, true, 0, func() {
 				w.actionDrafts = append(w.actionDrafts, &actionDraft{
 					name:          ui.NewSignal(""),
 					prompt:        ui.NewSignal(""),
@@ -1995,14 +2167,8 @@ func (w *Window) actionsSection() {
 			if len(w.actionDrafts) == 0 {
 				w.settingsCard(func() {
 					tk := theme.TokensOf()
-					ui.Column().Style(s.Width(s.Fill), s.Padding(24, 20), s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.Box().Style(
-							s.Width(40), s.Height(40), s.Radius(10),
-							s.Background(macIndigo.Alpha(0.12)),
-							s.Align(s.Center), s.Justify(s.Center),
-						).Children(func() {
-							ui.Icon(lucide.WandSparkles()).Style(s.FontSize(19), s.TextColor(macIndigo))
-						})
+					ui.Column().Style(s.Width(s.Fill), s.Padding(24, 20), s.Gap(6), s.Align(s.Center)).Children(func() {
+						ui.Icon(lucide.WandSparkles()).Style(s.FontSize(18), s.TextColor(tk.TextTertiary))
 						ui.Text(func() string { return w.tr(i18n.SettingsActionsEmpty) }).Style(
 							s.FontSize(12), s.TextColor(tk.TextSecondary),
 						)
@@ -2015,8 +2181,7 @@ func (w *Window) actionsSection() {
 				w.settingsCard(func() {
 					clampRunes(draft.name, maxActionNameLen)
 					clampRunes(draft.prompt, maxActionPromptLen)
-					ui.Row().Style(s.Width(s.Fill), s.Padding(12, 16), s.Align(s.Center), s.Gap(10)).Children(func() {
-						iconBadge(lucide.WandSparkles(), macPurple, 26, 14, 7)
+					ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Align(s.Center), s.Gap(10)).Children(func() {
 						ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 							ui.Dynamic(func() {
 								_ = w.tr(i18n.SettingsActionName)
@@ -2028,9 +2193,8 @@ func (w *Window) actionsSection() {
 						})
 						charCounter(draft.name, maxActionNameLen)
 						action.ActionIcon(lucide.Trash2(), action.ActionIconProps{
-							Size:   theme.Small,
-							Danger: true,
-							Title:  w.trNow(i18n.SettingsActionDelete),
+							Size:  theme.Small,
+							Title: w.trNow(i18n.SettingsActionDelete),
 						}).OnClick(func() {
 							next := make([]*actionDraft, 0, len(w.actionDrafts)-1)
 							for _, d := range w.actionDrafts {
@@ -2044,7 +2208,7 @@ func (w *Window) actionsSection() {
 						})
 					})
 					w.cardDivider()
-					ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(6)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(6)).Children(func() {
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 							ui.Text(func() string { return w.tr(i18n.SettingsActionPrompt) }).Style(
 								s.FontSize(12), s.FontWeight(500), s.TextColor(theme.TokensOf().TextSecondary), s.Grow(1),
@@ -2061,7 +2225,7 @@ func (w *Window) actionsSection() {
 						})
 					})
 					w.cardDivider()
-					ui.Row().Style(s.Width(s.Fill), s.Padding(12, 16), s.Align(s.Center), s.Gap(16), s.Wrap(true)).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Align(s.Center), s.Gap(16), s.Wrap(true)).Children(func() {
 						ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Cursor(s.CursorPointer)).OnClick(func() {
 							draft.supportsText.Set(!draft.supportsText.Peek())
 						}).Children(func() {
@@ -2088,80 +2252,89 @@ func (w *Window) actionsSection() {
 		})
 
 		ui.Show(func() bool { return w.actionsErr.Get() != "" }, func() {
-			ui.Text(w.actionsErr).Style(s.FontSize(12), s.TextColor(theme.TokensOf().Error), s.Padding(0, 4))
+			ui.Text(w.actionsErr).Style(s.FontSize(12), s.TextColor(theme.TokensOf().TextSecondary))
 		})
 	})
 }
 
 func (w *Window) permissionsSection() {
-	permCard := func(titleKey, descKey i18n.Key, svg *ui.SVG, badgeBg s.Color, ok *ui.Signal[bool], screenRecording bool) {
-		ui.Column().Style(s.Width(s.Fill)).Children(func() {
-			w.groupHeader(titleKey)
-			w.settingsCard(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Padding(12, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
-					iconBadge(svg, badgeBg, 34, 18, 8)
-					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-						ui.Text(func() string { return w.tr(titleKey) }).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(theme.TokensOf().Text))
-						ui.Text(func() string { return w.tr(descKey) }).Style(s.FontSize(11.5), s.TextColor(theme.TokensOf().TextSecondary))
-					})
-					ui.Dynamic(func() {
-						tk := theme.TokensOf()
-						known := w.permKnown.Get()
-						granted := ok.Get()
-						ui.Row().Style(s.Align(s.Center), s.Gap(10), s.NoShrink(true)).Children(func() {
-							if !known {
-								ui.Text("…").Style(s.FontSize(12), s.TextColor(tk.TextSecondary))
-							} else if granted {
-								ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
-									ui.Icon(lucide.CircleCheck()).Style(s.FontSize(14), s.TextColor(macGreen))
-									ui.Text(func() string { return w.tr(i18n.SettingsPermissionGranted) }).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(macGreen))
-								})
-							} else {
-								ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
-									ui.Icon(lucide.CircleHelp()).Style(s.FontSize(14), s.TextColor(tk.TextTertiary))
-									ui.Text(func() string { return w.tr(i18n.SettingsPermissionNotGranted) }).Style(s.FontSize(12), s.TextColor(tk.TextSecondary))
-								})
-							}
-							btnKey := i18n.SettingsPermissionGrant
-							if granted {
-								btnKey = i18n.SettingsPermissionOpen
-							}
-							w.button(btnKey, action.Filled, func() { w.openPermission(screenRecording) })
+	permRow := func(titleKey, descKey i18n.Key, svg *ui.SVG, badgeBg s.Color, ok *ui.Signal[bool], screenRecording bool) {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(14, tcCardPadX), s.Gap(12), s.Align(s.Center)).Children(func() {
+			iconBadge(svg, badgeBg, 30, 16, 7)
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				ui.Text(func() string { return w.tr(titleKey) }).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(theme.TokensOf().Text))
+				ui.Text(func() string { return w.tr(descKey) }).Style(s.FontSize(11.5), s.TextColor(theme.TokensOf().TextSecondary))
+			})
+			ui.Dynamic(func() {
+				tk := theme.TokensOf()
+				known := w.permKnown.Get()
+				granted := ok.Get()
+				ui.Row().Style(s.Align(s.Center), s.Gap(10), s.NoShrink(true)).Children(func() {
+					if !known {
+						ui.Text("…").Style(s.FontSize(12), s.TextColor(tk.TextTertiary))
+					} else if granted {
+						ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+							ui.Icon(lucide.Check()).Style(s.FontSize(13), s.TextColor(tk.Primary))
+							ui.Text(func() string { return w.tr(i18n.SettingsPermissionGranted) }).Style(s.FontSize(12), s.TextColor(tk.TextSecondary))
 						})
-					})
+					} else {
+						ui.Text(func() string { return w.tr(i18n.SettingsPermissionNotGranted) }).Style(s.FontSize(12), s.TextColor(tk.TextTertiary))
+					}
+					btnKey := i18n.SettingsPermissionGrant
+					accent := true
+					if granted {
+						btnKey = i18n.SettingsPermissionOpen
+						accent = false
+					}
+					w.ghostAction(nil, btnKey, accent, 108, func() { w.openPermission(screenRecording) })
 				})
 			})
 		})
 	}
 
-	permCard(
-		i18n.SettingsPermissionScreenRecording,
-		i18n.SettingsPermissionScreenDesc,
-		lucide.Monitor(),
-		macBlue,
-		w.screenOK,
-		true,
-	)
-	permCard(
-		i18n.SettingsPermissionAccessibility,
-		i18n.SettingsPermissionAccessibilityDesc,
-		lucide.Accessibility(),
-		macIndigo,
-		w.accessOK,
-		false,
-	)
-
-	ui.Show(func() bool { return w.permError.Get() }, func() {
-		ui.Text(func() string { return w.tr(i18n.SettingsPermissionFailed) }).Style(s.FontSize(12), s.TextColor(theme.TokensOf().Error), s.Padding(0, 4))
+	ui.Column().Style(s.Width(s.Fill)).Children(func() {
+		w.settingsCard(func() {
+			permRow(
+				i18n.SettingsPermissionScreenRecording,
+				i18n.SettingsPermissionScreenDesc,
+				lucide.Monitor(),
+				macBlue,
+				w.screenOK,
+				true,
+			)
+			w.cardDivider()
+			permRow(
+				i18n.SettingsPermissionAccessibility,
+				i18n.SettingsPermissionAccessibilityDesc,
+				lucide.Accessibility(),
+				macIndigo,
+				w.accessOK,
+				false,
+			)
+		})
 	})
 
-	ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
-		b := action.StyleButton(ui.ButtonBase(), "", action.ButtonProps{Variant: action.Default, Size: theme.Small})
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Grow(1), s.Align(s.Center), s.Gap(6)).Children(func() {
+			ui.Show(func() bool { return w.permError.Get() }, func() {
+				tk := theme.TokensOf()
+				ui.Icon(lucide.Info()).Style(s.FontSize(13), s.TextColor(tk.TextTertiary))
+				ui.Text(func() string { return w.tr(i18n.SettingsPermissionFailed) }).Style(s.FontSize(12), s.TextColor(tk.TextSecondary))
+			})
+		})
+		tk := theme.TokensOf()
+		b := ui.ButtonBase().Style(
+			s.Height(26), s.Padding(0, 8), s.Radius(6), s.Gap(5),
+			s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+			s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.TextColor(tk.TextSecondary),
+			s.Hover(s.Background(tk.FillTertiary), s.TextColor(tk.Text)),
+			s.Pressed(s.Background(tk.FillSecondary)),
+		)
 		b.Disabled(w.permRefreshing).OnClick(func() { w.refreshPermissions() })
 		b.Children(func() {
 			ui.Show(func() bool { return w.permLoader.Get() != loader.StateIdle }, func() {
 				loader.View(w.permLoader, loader.Props{
-					Size:    16,
+					Size:    15,
 					Surface: buttonSurfaceRGB,
 				})
 			})
@@ -2173,7 +2346,7 @@ func (w *Window) permissionsSection() {
 					return w.tr(i18n.SettingsPermissionRefreshing)
 				}
 				return w.tr(i18n.SettingsPermissionRefresh)
-			}).Style(s.SingleLine(true))
+			}).Style(s.FontSize(12), s.FontWeight(500), s.SingleLine(true))
 		})
 	})
 }
@@ -2182,21 +2355,16 @@ func (w *Window) aboutSection() {
 	tk := theme.TokensOf()
 
 	w.settingsCard(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(32, 24), s.Gap(10), s.Align(s.Center)).Children(func() {
-			if logo, err := ui.DecodeBitmapScaled(brand.LogoPNG, 136); err == nil {
-				ui.Image(logo).Style(s.Width(68), s.Height(68))
+		ui.Column().Style(s.Width(s.Fill), s.Padding(28, 24), s.Gap(6), s.Align(s.Center)).Children(func() {
+			if logo, err := ui.DecodeBitmapScaled(brand.LogoPNG, 128); err == nil {
+				ui.Image(logo).Style(s.Width(64), s.Height(64))
 			}
-			ui.Text("Kairo").Style(s.FontSize(23), s.FontWeight(700), s.TextColor(tk.Text), s.Margin(6, 0, 0, 0))
-			ui.Box().Style(
-				s.Padding(3, 12), s.Radius(999),
-				s.Background(tk.FillTertiary),
-			).Children(func() {
-				version := mygo.App.Version()
-				if version == "" {
-					version = "dev"
-				}
-				ui.Text(func() string { return fmt.Sprintf(w.tr(i18n.SettingsAboutVersion), version) }).Style(s.FontSize(12), s.TextColor(tk.TextSecondary))
-			})
+			ui.Text("Kairo").Style(s.FontSize(22), s.FontWeight(700), s.TextColor(tk.Text), s.Margin(6, 0, 0, 0))
+			version := mygo.App.Version()
+			if version == "" {
+				version = "dev"
+			}
+			ui.Text(func() string { return fmt.Sprintf(w.tr(i18n.SettingsAboutVersion), version) }).Style(s.FontSize(12), s.TextColor(tk.TextTertiary))
 			ui.Text(func() string { return w.tr(i18n.SettingsAboutTagline) }).Style(
 				s.FontSize(13), s.TextColor(tk.TextSecondary), s.Margin(4, 0, 0, 0),
 			)
@@ -2207,18 +2375,24 @@ func (w *Window) aboutSection() {
 		w.groupHeader(i18n.SettingsAboutLinks)
 		w.settingsCard(func() {
 			linkRow := func(svg *ui.SVG, labelKey i18n.Key, detail string, url string) {
+				cur := s.CursorDefault
+				if url != "" {
+					cur = s.CursorPointer
+				}
 				row := ui.ButtonBase().Style(
-					s.Width(s.Fill), s.Padding(12, 16), s.Gap(10),
+					s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(10),
 					s.Align(s.Center), s.Justify(s.Start),
-					s.Cursor(s.CursorPointer),
-					s.Hover(s.Background(tk.FillTertiary)),
+					s.Cursor(cur),
 				).OnClick(func() {
 					if url != "" && w.cb.OpenURL != nil {
 						go func() { _ = w.cb.OpenURL(url) }()
 					}
 				})
+				if url != "" {
+					row.Style(s.Hover(s.Background(tk.FillTertiary)))
+				}
 				row.Children(func() {
-					ui.Icon(svg).Style(s.FontSize(15), s.TextColor(tk.Text), s.NoShrink(true))
+					ui.Icon(svg).Style(s.FontSize(15), s.TextColor(tk.TextSecondary), s.NoShrink(true))
 					ui.Text(func() string { return w.tr(labelKey) }).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(tk.Text), s.Grow(1))
 					ui.Text(detail).Style(s.FontSize(12), s.TextColor(tk.TextSecondary))
 					if url != "" {
@@ -2231,20 +2405,27 @@ func (w *Window) aboutSection() {
 			linkRow(lucide.FileText(), i18n.SettingsAboutLicense, "GPL-3.0", "")
 		})
 	})
-
-	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(4, 0, 0, 0)).Children(func() {
-		ui.Text("Kairo · GPL-3.0").Style(s.FontSize(11.5), s.TextColor(tk.TextQuaternary))
-	})
 }
 
 func (w *Window) refreshPermissions() {
+	w.refreshPermissionsWithRetry(0)
+}
+
+func (w *Window) refreshPermissionsWithRetry(attempt int) {
 	if w.cb.RefreshPermissions == nil {
 		return
 	}
-	w.win.Update(func() {
-		w.permRefreshing.Set(true)
-		w.permLoader.Set(loader.StateWorking)
-	})
+	w.opMu.Lock()
+	w.permRetryGen++
+	gen := w.permRetryGen
+	w.opMu.Unlock()
+
+	if attempt == 0 {
+		w.win.Update(func() {
+			w.permRefreshing.Set(true)
+			w.permLoader.Set(loader.StateWorking)
+		})
+	}
 	ctx, cancel := context.WithTimeout(w.ctx, 4*time.Second)
 	w.trackCancel(cancel)
 	go func() {
@@ -2258,15 +2439,32 @@ func (w *Window) refreshPermissions() {
 			})
 			return
 		}
-		if elapsed := time.Since(started); elapsed < 320*time.Millisecond {
-			time.Sleep(320*time.Millisecond - elapsed)
+		if elapsed := time.Since(started); elapsed < 260*time.Millisecond {
+			time.Sleep(260*time.Millisecond - elapsed)
 		}
 		w.win.Update(func() {
 			w.permRefreshing.Set(false)
 			if err != nil {
-				w.permLoader.Set(loader.StateError)
+				w.permLoader.Set(loader.StateIdle)
 				w.permError.Set(true)
 				w.permKnown.Set(false)
+				if attempt < 2 {
+					go func() {
+						timer := time.NewTimer(time.Duration(attempt+2) * time.Second)
+						defer timer.Stop()
+						select {
+						case <-w.ctx.Done():
+							return
+						case <-timer.C:
+						}
+						w.opMu.Lock()
+						match := w.permRetryGen == gen
+						w.opMu.Unlock()
+						if match {
+							w.refreshPermissionsWithRetry(attempt + 1)
+						}
+					}()
+				}
 				return
 			}
 			w.permLoader.Set(loader.StateDone)
@@ -2291,11 +2489,12 @@ func (w *Window) openPermission(screenRecording bool) {
 	}()
 }
 
-func (w *Window) save() {
+func (w *Window) save(silent bool) {
 	templates, valid := w.readTemplates()
 	if !valid {
-		w.saveIsError.Set(true)
-		w.saveStatus.Set(w.trNow(i18n.SettingsTemplateInvalid))
+		if !silent {
+			w.setStatus(w.trNow(i18n.SettingsTemplateInvalid), true)
+		}
 		return
 	}
 	sc := app.ShortcutConfig{}
@@ -2310,8 +2509,9 @@ func (w *Window) save() {
 		}
 		w.win.Update(func() {
 			w.shortcutErr.Set(w.trNow(key))
-			w.saveStatus.Set(w.trNow(key))
-			w.saveIsError.Set(true)
+			if !silent {
+				w.setStatus(w.trNow(key), true)
+			}
 		})
 		return
 	}
@@ -2333,6 +2533,9 @@ func (w *Window) save() {
 		}
 	}
 	if err := ai.ValidateCustomActions(custom, reserved); err != nil {
+		if silent {
+			return
+		}
 		key := i18n.SettingsActionErrorName
 		switch {
 		case errors.Is(err, ai.ErrActionNameRequired):
@@ -2346,8 +2549,7 @@ func (w *Window) save() {
 		}
 		w.win.Update(func() {
 			w.actionsErr.Set(w.trNow(key))
-			w.saveStatus.Set(w.trNow(key))
-			w.saveIsError.Set(true)
+			w.setStatus(w.trNow(key), true)
 		})
 		return
 	}
@@ -2356,10 +2558,12 @@ func (w *Window) save() {
 	for _, draft := range w.providerDrafts {
 		name := strings.TrimSpace(draft.name.Peek())
 		if name == "" {
+			if silent {
+				return
+			}
 			w.win.Update(func() {
 				w.providersErr.Set(w.trNow(i18n.SettingsProviderErrorName))
-				w.saveStatus.Set(w.trNow(i18n.SettingsProviderErrorName))
-				w.saveIsError.Set(true)
+				w.setStatus(w.trNow(i18n.SettingsProviderErrorName), true)
 			})
 			return
 		}
@@ -2441,7 +2645,14 @@ func (w *Window) save() {
 			AutoSaveDir:        w.outAutoSaveDir.Peek(),
 		},
 	}
-	if w.cb.SaveConfig == nil || !w.validateSpeech() || !w.validateUpload() {
+	if w.cb.SaveConfig == nil {
+		return
+	}
+	if !w.validateSpeech() || !w.validateUpload() {
+		if silent {
+			w.saveStatus.Set("")
+			w.saveIsError.Set(false)
+		}
 		return
 	}
 	committed := false
@@ -2450,8 +2661,7 @@ func (w *Window) save() {
 		if failed != "" {
 			msg := fmt.Sprintf(w.trNow(i18n.UnavailableKeys), failed)
 			w.shortcutErr.Set(msg)
-			w.saveStatus.Set(msg)
-			w.saveIsError.Set(true)
+			w.setStatus(msg, true)
 			return
 		}
 		defer func() { finish(committed) }()
@@ -2464,15 +2674,14 @@ func (w *Window) save() {
 		w.win.Update(func() {
 			switch {
 			case errors.Is(err, bridge.ErrLoginApproval):
-				w.saveStatus.Set(w.trNow(i18n.SettingsLoginApproval))
+				w.setStatus(w.trNow(i18n.SettingsLoginApproval), true)
 			case errors.Is(err, bridge.ErrLoginItem):
-				w.saveStatus.Set(w.trNow(i18n.SettingsLoginFailed))
+				w.setStatus(w.trNow(i18n.SettingsLoginFailed), true)
 			case errors.Is(err, app.ErrCredentials):
-				w.saveStatus.Set(w.trNow(i18n.SettingsCredentialsLocked))
+				w.setStatus(w.trNow(i18n.SettingsCredentialsLocked), true)
 			default:
-				w.saveStatus.Set(w.trNow(i18n.SettingsSaveFailed))
+				w.setStatus(w.trNow(i18n.SettingsSaveFailed), true)
 			}
-			w.saveIsError.Set(true)
 		})
 		return
 	}
@@ -2489,12 +2698,11 @@ func (w *Window) save() {
 			}
 			w.win.Update(func() {
 				w.actionsErr.Set(w.trNow(i18n.SettingsActionErrorSave))
-				w.saveStatus.Set(w.trNow(i18n.SettingsActionErrorSave))
-				w.saveIsError.Set(true)
+				w.setStatus(w.trNow(i18n.SettingsActionErrorSave), true)
 			})
 			return
 		}
-		if w.cb.Actions != nil {
+		if !silent && w.cb.Actions != nil {
 			w.resetActionDrafts(w.cb.Actions())
 		}
 	}
@@ -2506,8 +2714,7 @@ func (w *Window) save() {
 		w.shortcutErr.Set("")
 		w.actionsErr.Set("")
 		w.providersErr.Set("")
-		w.saveStatus.Set(w.trNow(i18n.SettingsSaved))
-		w.saveIsError.Set(false)
+		w.setStatus(w.trNow(i18n.SettingsSaved), false)
 		w.win.SetTitle(w.trNow(i18n.SettingsTitle))
 	})
 }

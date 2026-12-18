@@ -4,7 +4,6 @@ import (
 	"errors"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/choice"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	"github.com/xkrfer/kairo/internal/app"
@@ -20,10 +19,9 @@ func (w *Window) loginItemRow() {
 		}
 		w.settingRow(i18n.SettingsLaunchAtLogin, desc, func() {
 			if w.cb.OpenLoginItems != nil {
-				w.button(i18n.SettingsLoginOpen, action.Filled, func() {
+				w.ghostAction(nil, i18n.SettingsLoginOpen, false, 0, func() {
 					if w.cb.OpenLoginItems() != nil {
-						w.saveIsError.Set(true)
-						w.saveStatus.Set(w.trNow(i18n.SettingsLoginFailed))
+						w.setStatus(w.trNow(i18n.SettingsLoginFailed), true)
 					}
 				})
 			}

@@ -117,7 +117,7 @@ func (w *Window) s3Settings() {
 	})
 	ui.Text(func() string {
 		return w.bundle.TFReactive(i18n.SettingsUploadPath, upload.ObjectKey(d.prefix.Get(), "Kairo-<UUID>.png"))
-	}).Style(s.FontSize(12), s.TextColor(theme.TokensOf().TextSecondary), s.Padding(0, 6))
+	}).Style(s.FontSize(12), s.TextColor(theme.TokensOf().TextSecondary))
 }
 
 func (w *Window) uploadEditor() {
@@ -163,8 +163,8 @@ func (w *Window) uploadEditor() {
 		}()
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-			ui.Text(w.tr(i18n.SettingsUploadScript)).Style(s.Grow(1), s.FontSize(13), s.FontWeight(600), s.TextColor(tk.Text))
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
+			ui.Text(w.tr(i18n.SettingsUploadScript)).Style(s.Grow(1), s.FontSize(12.5), s.FontWeight(600), s.TextColor(tk.TextSecondary))
 			w.smallButton(w.tr(i18n.SettingsUploadExample), func() { w.upload.script.Set(upload.ExampleScript) })
 			w.smallButton(w.tr(i18n.SettingsUploadCheck), check)
 		})
@@ -172,11 +172,11 @@ func (w *Window) uploadEditor() {
 		ui.Show(func() bool { return message.Get() != "" }, func() {
 			ui.Text(message).Style(s.FontSize(11.5), s.TextColor(func() s.Color {
 				if failed.Get() {
-					return tk.Error
+					return tk.TextSecondary
 				}
-				return tk.Success
+				return tk.Primary
 			}))
 		})
-		ui.Text(w.tr(i18n.SettingsUploadHint)).Style(s.FontSize(11.5), s.LineHeight(1.45), s.TextColor(tk.TextSecondary))
+		ui.Text(w.tr(i18n.SettingsUploadHint)).Style(s.FontSize(11.5), s.LineHeight(1.45), s.TextColor(tk.TextTertiary))
 	})
 }

@@ -75,14 +75,14 @@ func (p *ResultPanel) translationCard(tk *theme.Tokens, card TranslationCard, so
 			case card.ID == "":
 				p.emptyResult(tk)
 			case card.Failed && p.output.value() == "":
-				ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-					ui.Text(card.Status).Style(s.FontSize(13), s.TextColor(tk.Error))
+				ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Start)).Children(func() {
+					ui.Text(card.Status).Style(s.FontSize(13), s.TextColor(tk.TextSecondary))
 					if card.MissingPack {
-						p.iconTextButton(lucide.Plus(), p.text(i18n.LanguageSettings), action.Default, func() {
+						p.iconTextButton(lucide.Plus(), p.text(i18n.LanguageSettings), action.Primary, func() {
 							_ = mygo.Shell.OpenExternal("x-apple.systempreferences:com.apple.Localization-Settings.extension")
 						})
 					} else if settings := p.callbacksSnapshot().OnTranslationSettings; settings != nil {
-						p.iconTextButton(lucide.Plus(), p.text(i18n.PanelOpenTranslation), action.Default, settings)
+						p.iconTextButton(lucide.Plus(), p.text(i18n.PanelOpenTranslation), action.Primary, settings)
 					}
 				})
 			default:
@@ -116,18 +116,15 @@ func (p *ResultPanel) translationCard(tk *theme.Tokens, card TranslationCard, so
 				})
 			}
 			ui.Box().Style(s.Grow(1))
-			color := tk.TextSecondary
-			if card.Failed {
-				color = tk.Error
-			} else if card.Done {
-				ui.Icon(lucide.Check()).Style(s.FontSize(14), s.TextColor(tk.Text))
+			if !card.Failed && card.Done {
+				ui.Icon(lucide.Check()).Style(s.FontSize(12), s.TextColor(appleAccent(tk)), s.NoShrink(true))
 			}
 			if !card.Failed || p.output.value() != "" {
-				status := ui.Text(card.Status).Style(s.MinWidth(0), s.FontSize(11.5), s.TextColor(color), s.SingleLine(true))
+				status := ui.Text(card.Status).Style(s.MinWidth(0), s.FontSize(11.5), s.TextColor(tk.TextSecondary), s.SingleLine(true))
 				overlay.Tooltip(status, card.Status, overlay.TooltipProps{})
 			}
 			if card.Failed {
-				p.iconTextButton(lucide.RefreshCw(), p.text(i18n.PanelRetry), action.Default, func() { p.switchModel(card.ID) })
+				p.iconTextButton(lucide.RefreshCw(), p.text(i18n.PanelRetry), action.Primary, func() { p.switchModel(card.ID) })
 			}
 		})
 	})
@@ -214,15 +211,15 @@ func (p *ResultPanel) textActions(id string, value func() string) {
 }
 
 func (p *ResultPanel) selectionNoticeView(tk *theme.Tokens) {
-	ui.Row().DragWindow().Style(s.Width(s.Fill), s.Padding(12, 2, 2, 2), s.Align(s.Center)).Children(func() {
+	ui.Row().DragWindow().Style(s.Width(s.Fill), s.Padding(12, 0, 2, 0), s.Align(s.Center)).Children(func() {
 		ui.Text(p.title).Style(s.Grow(1), s.FontSize(13), s.FontWeight(600), s.TextColor(tk.TextSecondary))
 		action.ActionIcon(lucide.X(), action.ActionIconProps{Size: theme.Small, Title: p.text(i18n.PanelClose)}).OnClick(p.Hide)
 	})
 	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(6), s.Padding(10, 14), s.Radius(11), s.Background(appleCardSurface(tk)), s.BorderWidth(1), s.BorderColor(appleCardBorder(tk)), appleCardShadow(tk)).Children(func() {
-		ui.Box().Style(s.Width(42), s.Height(42), s.Radius(13), s.Margin(0, 0, 4, 0), s.Align(s.Center), s.Justify(s.Center), s.Background(appleAccent(tk).Alpha(.09))).Children(func() { ui.Icon(lucide.TextSelect()).Style(s.FontSize(23), s.TextColor(appleAccent(tk))) })
+		ui.Icon(lucide.TextSelect()).Style(s.FontSize(22), s.TextColor(tk.TextTertiary), s.Margin(0, 0, 4, 0))
 		ui.Text(p.status).Style(s.FontWeight(600), s.FontSize(14), s.TextColor(tk.Text))
 		ui.Text(p.noticeHint).Style(s.FontSize(12), s.TextColor(tk.TextSecondary), s.TextAlign(s.Center), s.LineHeight(1.45))
-		ui.ButtonBase().Style(s.Padding(0, 11), s.Height(28), s.Margin(6, 0, 0, 0), s.Align(s.Center), s.Gap(5), s.Radius(7), s.Background(appleAccent(tk)), s.Cursor(s.CursorPointer), applePress()).OnClick(func() {
+		ui.ButtonBase().Style(s.Padding(0, 12), s.Height(28), s.Margin(6, 0, 0, 0), s.Align(s.Center), s.Gap(5), s.Radius(7), s.Background(appleAccent(tk)), s.Cursor(s.CursorPointer), applePress()).OnClick(func() {
 			p.cbMu.RLock()
 			fn := p.noticeAction
 			p.cbMu.RUnlock()

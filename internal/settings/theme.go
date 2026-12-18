@@ -8,19 +8,23 @@ import (
 	"github.com/xkrfer/kairo/internal/app"
 )
 
-// Tinycast-aligned Settings metrics (from Tinycast DesignSystem/Theme.swift).
+// Unified Settings layout metrics and design tokens.
 const (
-	tcSidebarWidth    float32 = 232
-	tcSidebarRowInset float32 = 8
+	tcSidebarWidth    float32 = 228
+	tcSidebarRowInset float32 = 10
 	tcHeaderHeight    float32 = 52
+	tcPanePadX        float32 = 28
 	tcCardRadius      float32 = 10
+	tcCardPadX        float32 = 16
+	tcCardPadY        float32 = 12
 	tcRowIconTile     float32 = 22
 	tcRowIconGlyph    float32 = 13
-	tcFeatureIconTile float32 = 34
-	tcFeatureGlyph    float32 = 18
+	tcFormLabelWidth  float32 = 104
+	tcControlWidth    float32 = 220
+	tcActionBtnWidth  float32 = 88
 )
 
-// Tinycast IconTile palette (from Theme.swift IconTile.fill).
+// macOS icon tile palette + single system accent color for interactive controls.
 var (
 	macBlue   = s.Hex("#0B6BF5")
 	macSky    = s.Hex("#1B9BE0")
@@ -33,7 +37,6 @@ var (
 	macSlate  = s.Hex("#8E8E93")
 	macDark   = s.Hex("#3A3A3E")
 
-	// System accent blue for active sidebar selection, switches, and primary actions.
 	accentBlueLight = s.Hex("#007AFF")
 	accentBlueDark  = s.Hex("#0A84FF")
 )
@@ -89,21 +92,28 @@ func applyAppearance(mode string) {
 
 func surfaceCardBg(tk *theme.Tokens) s.Color {
 	if tk.Dark {
-		return s.RGBA(255, 255, 255, 0.045)
+		return s.RGBA(255, 255, 255, 0.04)
 	}
-	return s.Hex("#F7F7F8")
+	return s.Hex("#F8F8F9")
 }
 
 func surfaceCardBorder(tk *theme.Tokens) s.Color {
 	if tk.Dark {
-		return s.RGBA(255, 255, 255, 0.08)
+		return s.RGBA(255, 255, 255, 0.07)
 	}
 	return s.RGBA(0, 0, 0, 0.06)
 }
 
 func sidebarTintBg(tk *theme.Tokens) s.Color {
 	if tk.Dark {
-		return s.RGBA(24, 24, 26, 0.78)
+		return s.RGBA(24, 24, 26, 0.82)
 	}
-	return s.RGBA(244, 244, 246, 0.80)
+	return s.RGBA(245, 245, 247, 0.84)
+}
+
+func sidebarActiveBg(tk *theme.Tokens) s.Color {
+	if tk.Dark {
+		return s.RGBA(10, 132, 255, 0.16)
+	}
+	return s.RGBA(0, 122, 255, 0.10)
 }

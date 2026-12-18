@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"fmt"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -66,22 +67,41 @@ func (w *Window) validateSpeech() bool {
 	return true
 }
 
-func (w *Window) speechStepper(label i18n.Key, sig *ui.Signal[int], lo, hi int, unit string) {
+func (w *Window) speechStepper(label i18n.Key, sig *ui.Signal[int], lo, hi int, format func(int) string) {
 	w.settingRow(label, "", func() {
 		stepperButtons(sig, lo, hi, 5, func() {
-			ui.Row().Style(s.Align(s.Center), s.Gap(2), s.FontSize(12.5), s.FontWeight(500), s.TextColor(theme.TokensOf().Text)).Children(func() {
-				ui.Textf("%d", sig).Style(s.Width(30), s.TextAlign(s.End), s.FontFeatures("tnum"), s.SingleLine(true))
-				ui.Text(unit).Style(s.Width(20), s.SingleLine(true))
-			})
+			ui.Text(func() string { return format(sig.Get()) }).Style(
+				s.MinWidth(48), s.TextAlign(s.Center), s.FontSize(12.5), s.FontWeight(500),
+				s.TextColor(theme.TokensOf().Text), s.FontFeatures("tnum"), s.SingleLine(true),
+			)
 		})
 	})
+}
+
+func formatSpeechRate(v int) string {
+	rate := 1.0 + float64(v)/100.0
+	if v%10 == 0 {
+		return fmt.Sprintf("%.1fx", rate)
+	}
+	return fmt.Sprintf("%.2fx", rate)
+}
+
+func formatSpeechVolume(v int) string {
+	return fmt.Sprintf("%d%%", 100+v)
+}
+
+func formatSpeechPitch(v int) string {
+	if v == 0 {
+		return "0 Hz"
+	}
+	return fmt.Sprintf("%+d Hz", v)
 }
 
 func (w *Window) speechSection() {
 	d := w.speech
 	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 		w.settingsCard(func() {
-			serviceRow(w.tr(i18n.SettingsProvider), func() {
+			serviceRow(w.tr(i18n.SettingsSpeechService), func() {
 				w.compactSelect(d.provider, func() []field.SelectOption {
 					return []field.SelectOption{
 						{Value: tts.System, Label: "macOS"}, {Value: tts.Edge, Label: "Edge TTS"}, {Value: tts.OpenAI, Label: "OpenAI"},
@@ -120,11 +140,11 @@ func (w *Window) edgeSettings(d speechDraft) {
 		w.cardDivider()
 		voice(i18n.SettingsVoiceEN, d.en, app.EnglishVoices)
 		w.cardDivider()
-		w.speechStepper(i18n.SettingsRate, d.rate, -50, 100, "%")
+		w.speechStepper(i18n.SettingsRate, d.rate, -50, 100, formatSpeechRate)
 		w.cardDivider()
-		w.speechStepper(i18n.SettingsPitch, d.pitch, -50, 50, "Hz")
+		w.speechStepper(i18n.SettingsPitch, d.pitch, -50, 50, formatSpeechPitch)
 		w.cardDivider()
-		w.speechStepper(i18n.SettingsVolume, d.volume, -90, 100, "%")
+		w.speechStepper(i18n.SettingsVolume, d.volume, -90, 100, formatSpeechVolume)
 	})
 }
 
@@ -168,7 +188,7 @@ func (w *Window) speechService(provider string, d serviceDraft) {
 		})
 		if provider != tts.Gemini {
 			w.cardDivider()
-			w.speechStepper(i18n.SettingsRate, w.speech.rate, -50, 100, "%")
+			w.speechStepper(i18n.SettingsRate, w.speech.rate, -50, 100, formatSpeechRate)
 		}
 	})
 	if provider == tts.Custom {

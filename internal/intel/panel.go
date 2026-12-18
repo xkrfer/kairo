@@ -294,13 +294,25 @@ func (p *ResultPanel) textNow(key i18n.Key) string {
 }
 
 func (p *ResultPanel) iconTextButton(svg *ui.SVG, label string, variant action.ButtonVariant, onClick func()) ui.Element {
-	b := action.StyleButton(ui.ButtonBase(), "", action.ButtonProps{Variant: variant, Size: theme.Small})
-	b.OnClick(onClick)
+	tk := theme.TokensOf()
+	fg := tk.TextSecondary
+	hoverFg := tk.Text
+	if variant == action.Primary {
+		fg = appleAccent(tk)
+		hoverFg = appleAccentHover(tk)
+	}
+	b := ui.ButtonBase().Style(
+		s.Height(24), s.Padding(0, 7), s.Radius(6), s.Gap(4),
+		s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.TextColor(fg),
+		s.Hover(s.Background(tk.FillTertiary), s.TextColor(hoverFg)),
+		s.Pressed(s.Background(tk.FillSecondary)),
+	).OnClick(onClick)
 	b.Children(func() {
 		if svg != nil {
-			ui.Icon(svg).Style(s.FontSize(12))
+			ui.Icon(svg).Style(s.FontSize(12), s.NoShrink(true))
 		}
-		ui.Text(label).Style(s.SingleLine(true))
+		ui.Text(label).Style(s.FontSize(12), s.FontWeight(500), s.SingleLine(true))
 	})
 	return b
 }
@@ -381,11 +393,7 @@ func (p *ResultPanel) renderStatusStrip(tk *theme.Tokens) {
 			ui.Show(func() bool { return p.status.Get() != "" }, func() {
 				ui.Dynamic(func() {
 					curTk := theme.TokensOf()
-					col := curTk.TextSecondary
-					if p.statusIsError.Get() {
-						col = curTk.Error
-					}
-					ui.Text(p.status).Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(col), s.SingleLine(true))
+					ui.Text(p.status).Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(curTk.TextSecondary), s.SingleLine(true))
 				})
 			})
 			ui.Show(func() bool { return p.loaderState.Get() != loader.StateIdle }, func() {
@@ -487,7 +495,7 @@ func (p *ResultPanel) detectSourceLangTag(text string) string {
 func (p *ResultPanel) splitTranslationView(tk *theme.Tokens) {
 	// Compact draggable top bar: Pin on left, target language + AI actions + Close on right.
 	ui.Row().DragWindow().Style(
-		s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Padding(12, 2, 0, 2),
+		s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Padding(12, 0, 0, 0),
 	).Children(func() {
 		ui.Show(p.pinned, func() {
 			action.ActionIcon(lucide.PinOff(), action.ActionIconProps{
@@ -510,16 +518,14 @@ func (p *ResultPanel) splitTranslationView(tk *theme.Tokens) {
 			s.FontWeight(600), s.FontSize(13), s.LetterSpacing(-0.01), s.TextColor(tk.TextSecondary), s.Grow(1), s.SingleLine(true),
 		)
 
-		// Target language dropdown pill.
+		// Lightweight borderless target language selector.
 		ui.Show(func() bool { return p.showTarget.Get() }, func() {
 			trigger := ui.ButtonBase().Style(
-				s.Height(26), s.Padding(0, 10), s.Radius(7),
-				s.Background(appleCardSurface(tk)),
-				s.BorderWidth(1), s.BorderColor(appleCardBorder(tk)),
-				appleCardShadow(tk),
+				s.Height(24), s.Padding(0, 8), s.Radius(6),
+				s.Background(s.Transparent),
 				s.Align(s.Center), s.Gap(5), s.Cursor(s.CursorPointer),
-				s.Hover(s.Of(s.BorderColor(tk.Border))),
-				applePress(),
+				s.Hover(s.Background(tk.FillTertiary)),
+				s.Pressed(s.Background(tk.FillSecondary)),
 			).Disabled(func() bool { return p.source.Get() == "" }).OnClick(func() {
 				p.actionsMenuOpen.Set(false)
 				p.targetMenuOpen.Set(!p.targetMenuOpen.Peek())
@@ -527,7 +533,7 @@ func (p *ResultPanel) splitTranslationView(tk *theme.Tokens) {
 				ui.Icon(lucide.Languages()).Style(s.FontSize(12), s.TextColor(tk.TextSecondary), s.NoShrink(true))
 				ui.Text(func() string {
 					return p.targetDisplayLabel(p.target.Get())
-				}).Style(s.FontSize(12), s.TextColor(tk.Text), s.SingleLine(true))
+				}).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(tk.Text), s.SingleLine(true))
 				ui.Icon(lucide.ChevronDown()).Style(s.FontSize(11), s.TextColor(tk.TextTertiary), s.NoShrink(true))
 			})
 			overlay.Popover(
@@ -569,7 +575,7 @@ func (p *ResultPanel) splitTranslationView(tk *theme.Tokens) {
 											s.FontSize(12), s.TextColor(tk.Text), s.Grow(1), s.SingleLine(true),
 										)
 										if selected {
-											ui.Icon(lucide.Check()).Style(s.FontSize(12), s.TextColor(s.Hex("#007AFF")), s.NoShrink(true))
+											ui.Icon(lucide.Check()).Style(s.FontSize(12), s.TextColor(appleAccent(tk)), s.NoShrink(true))
 										}
 									})
 								}
@@ -667,11 +673,8 @@ func (p *ResultPanel) emptyOCRCard(tk *theme.Tokens) {
 		s.Gap(6), s.Padding(20), s.Radius(11), s.Background(appleCardSurface(tk)),
 		s.BorderWidth(1), s.BorderColor(appleCardBorder(tk)), appleCardShadow(tk),
 	).Children(func() {
-		ui.Box().Style(s.Width(46), s.Height(46), s.Radius(14), s.Margin(0, 0, 6, 0),
-			s.Align(s.Center), s.Justify(s.Center), s.Background(appleAccent(tk).Alpha(0.09))).Children(func() {
-			ui.Icon(lucide.ScanText()).Style(s.FontSize(24), s.TextColor(appleAccent(tk)))
-		})
-		ui.Text(func() string { return p.text(i18n.PanelNoText) }).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(tk.TextSecondary))
+		ui.Icon(lucide.ScanText()).Style(s.FontSize(22), s.TextColor(tk.TextTertiary), s.Margin(0, 0, 4, 0))
+		ui.Text(func() string { return p.text(i18n.PanelNoText) }).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(tk.TextSecondary))
 		ui.Text(func() string { return p.text(i18n.PanelNoTextHint) }).Style(s.FontSize(12), s.TextColor(tk.TextTertiary), s.TextAlign(s.Center), s.LineHeight(1.5))
 	})
 }
@@ -716,17 +719,12 @@ func (p *ResultPanel) setPinned(pinned bool) {
 
 func (p *ResultPanel) noticeView(tk *theme.Tokens) {
 	ui.Column().Style(
-		s.Width(s.Fill), s.Height(s.Fill), s.Padding(16, 2, 4, 2), s.Gap(14), s.Justify(s.SpaceBetween),
+		s.Width(s.Fill), s.Height(s.Fill), s.Padding(16, 0, 4, 0), s.Gap(14), s.Justify(s.SpaceBetween),
 	).Children(func() {
 		ui.Row().DragWindow().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(12)).Children(func() {
 			ui.Dynamic(func() {
-				warn := p.noticeWarning.Get()
-				bg := s.RGBA(0, 122, 255, 0.12)
-				fg := s.Hex("#007AFF")
 				svg := lucide.Info()
-				if warn {
-					bg = s.RGBA(255, 149, 0, 0.14)
-					fg = s.Hex("#FF9500")
+				if p.noticeWarning.Get() {
 					if p.noticeActionLbl.Get() != "" {
 						svg = lucide.ShieldAlert()
 					} else {
@@ -734,10 +732,10 @@ func (p *ResultPanel) noticeView(tk *theme.Tokens) {
 					}
 				}
 				ui.Box().Style(
-					s.Width(36), s.Height(36), s.Radius(10),
-					s.Background(bg), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+					s.Width(32), s.Height(32), s.Radius(8),
+					s.Background(appleAccent(tk).Alpha(0.10)), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 				).Children(func() {
-					ui.Icon(svg).Style(s.FontSize(18), s.TextColor(fg))
+					ui.Icon(svg).Style(s.FontSize(16), s.TextColor(appleAccent(tk)))
 				})
 			})
 			ui.Column().Style(s.Grow(1), s.Gap(4)).Children(func() {
@@ -761,21 +759,20 @@ func (p *ResultPanel) noticeView(tk *theme.Tokens) {
 		ui.Show(func() bool { return p.noticeActionLbl.Get() != "" }, func() {
 			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Align(s.Center), s.Gap(8)).Children(func() {
 				ui.ButtonBase().Style(
-					s.Height(28), s.Padding(0, 12), s.Radius(7),
-					s.Background(appleCardSurface(tk)),
-					s.BorderWidth(1), s.BorderColor(appleCardBorder(tk)),
+					s.Height(28), s.MinWidth(84), s.Padding(0, 12), s.Radius(7),
+					s.Background(s.Transparent),
 					s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
-					s.Hover(s.BorderColor(tk.Border)),
+					s.Hover(s.Background(tk.FillTertiary)),
 					applePress(),
 				).OnClick(func() {
 					p.win.Hide()
 				}).Children(func() {
 					ui.Text(func() string { return p.text(i18n.PanelClose) }).Style(
-						s.FontSize(12.5), s.FontWeight(500), s.TextColor(tk.Text), s.SingleLine(true),
+						s.FontSize(12.5), s.FontWeight(500), s.TextColor(tk.TextSecondary), s.SingleLine(true),
 					)
 				})
 				ui.ButtonBase().Style(
-					s.Height(28), s.Padding(0, 14), s.Radius(7),
+					s.Height(28), s.MinWidth(84), s.Padding(0, 14), s.Radius(7),
 					s.Background(appleAccent(tk)),
 					s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
 					s.Hover(s.Background(appleAccentHover(tk))),
@@ -827,7 +824,7 @@ func (p *ResultPanel) panelContents(tk *theme.Tokens) {
 			p.splitTranslationView(tk)
 		}, func() {
 			// Minimal draggable top bar: Pin on left, segmented action switcher (or clean title), Close on right.
-			ui.Row().DragWindow().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(12, 2, 2, 2), s.NoShrink(true)).Children(func() {
+			ui.Row().DragWindow().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(12, 0, 2, 0), s.NoShrink(true)).Children(func() {
 				ui.Show(p.pinned, func() {
 					action.ActionIcon(lucide.PinOff(), action.ActionIconProps{
 						Size:   theme.Small,
@@ -1055,10 +1052,7 @@ func (p *ResultPanel) qrResultView(tk *theme.Tokens) {
 			s.Gap(8), s.Padding(20), s.Radius(11), s.Background(appleCardSurface(tk)),
 			s.BorderWidth(1), s.BorderColor(appleCardBorder(tk)), appleCardShadow(tk),
 		).Children(func() {
-			ui.Box().Style(s.Width(44), s.Height(44), s.Radius(12),
-				s.Align(s.Center), s.Justify(s.Center), s.Background(appleAccent(tk).Alpha(0.10))).Children(func() {
-				ui.Icon(lucide.QrCode()).Style(s.FontSize(22), s.TextColor(appleAccent(tk)))
-			})
+			ui.Icon(lucide.QrCode()).Style(s.FontSize(22), s.TextColor(tk.TextTertiary))
 			ui.Text(func() string { return p.text(i18n.NoQRCode) }).Style(
 				s.FontSize(13.5), s.FontWeight(600), s.TextColor(tk.TextSecondary), s.TextAlign(s.Center),
 			)

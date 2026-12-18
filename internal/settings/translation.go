@@ -85,10 +85,10 @@ func (w *Window) translationList() {
 			available[opt.ref] = opt
 			canAdd = canAdd || !added[opt.ref]
 		}
-		ui.Row().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(12), s.Align(s.Center)).Children(func() {
-			iconBadge(lucide.Languages(), macTeal, 32, 17, 8)
+		ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(12), s.Align(s.Center)).Children(func() {
+			iconBadge(lucide.Languages(), macTeal, 28, 15, 7)
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-				ui.Text(w.tr(i18n.SettingsTranslateEngine)).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(tk.Text))
+				ui.Text(w.tr(i18n.SettingsTranslateEngine)).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(tk.Text))
 				ui.Text(func() string {
 					if len(options) == 0 {
 						return w.tr(i18n.SettingsTranslateModelPlaceholder)
@@ -109,10 +109,10 @@ func (w *Window) translationList() {
 				}).Style(s.FontSize(11.5), s.TextColor(tk.TextSecondary))
 			})
 			if len(options) == 0 {
-				w.iconButton(lucide.Plus(), i18n.SettingsProviderAdd, action.Default, func() { w.navigate(sectionModel) })
+				w.ghostAction(lucide.Plus(), i18n.SettingsProviderAdd, true, 0, func() { w.navigate(sectionModel) })
 			} else {
 				open := ui.NewSignal(false)
-				btn := w.iconButton(lucide.Plus(), i18n.TranslateAdd, action.Default, func() { open.Set(!open.Peek()) }).Disabled(!canAdd)
+				btn := w.ghostAction(lucide.Plus(), i18n.TranslateAdd, canAdd, 0, func() { open.Set(!open.Peek()) }).Disabled(!canAdd)
 				if !canAdd {
 					overlay.Tooltip(btn, w.tr(i18n.TranslateAllAdded), overlay.TooltipProps{})
 					return

@@ -72,15 +72,15 @@ func (w *Window) templateSection() {
 }
 
 func (w *Window) templateFields(d templateDraft, def capture.BackdropTemplate) {
-	row := func(label i18n.Key, build func()) { w.rowDivider(); w.settingRow(label, "", build) }
+	row := func(label i18n.Key, build func()) { w.cardDivider(); w.settingRow(label, "", build) }
 	input := func(sig *ui.Signal[string], width float32) {
-		ui.Box().Style(s.Width(width)).Children(func() { field.Input(sig, field.InputProps{}).Style(s.FontSize(12.5)) })
+		ui.Box().Style(s.Width(width)).Children(func() { field.Input(sig, field.InputProps{Size: theme.Small}).Style(s.FontSize(12.5)) })
 	}
 	colorInput := func(sig *ui.Signal[string]) {
-		ui.Box().Style(s.Width(16), s.Height(16), s.Radius(4), s.Dynamic(func() s.Attr {
+		ui.Box().Style(s.Width(16), s.Height(16), s.Radius(4), s.BorderWidth(1), s.BorderColor(surfaceCardBorder(theme.TokensOf())), s.Dynamic(func() s.Attr {
 			col, ok := capture.ParseHexColor(sig.Get())
 			if !ok {
-				return s.Background(theme.TokensOf().Error)
+				return s.Background(theme.TokensOf().FillSecondary)
 			}
 			return s.Background(s.RGB(col.R, col.G, col.B))
 		}))
@@ -99,7 +99,8 @@ func (w *Window) templateFields(d templateDraft, def capture.BackdropTemplate) {
 	row(i18n.SettingsTemplateBlur, func() { w.intStepper(d.blur, 0, 64, 4, " pt") })
 	row(i18n.SettingsTemplateOffset, func() { w.intStepper(d.offset, 0, 32, 2, " pt") })
 	row(i18n.SettingsTemplateShadow, func() { ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() { colorInput(d.shadow) }) })
-	ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Padding(10, 14)).Children(func() {
+	w.cardDivider()
+	ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Padding(10, tcCardPadX)).Children(func() {
 		w.smallButton(w.tr(i18n.SettingsTemplateReset), func() {
 			d.name.Set(def.Name)
 			d.gradient.Set(def.Gradient)

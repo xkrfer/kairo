@@ -476,6 +476,7 @@ const (
 	SettingsOCRHint                     Key = "settings.ocr.hint"
 	SettingsCapture                     Key = "settings.capture"
 	SettingsSpeech                      Key = "settings.speech"
+	SettingsSpeechService               Key = "settings.speech.service"
 	SettingsSpeechHint                  Key = "settings.speech.hint"
 	SettingsSpeechCustom                Key = "settings.speech.custom"
 	SettingsSpeechScript                Key = "settings.speech.script"
@@ -606,7 +607,7 @@ var allKeys = []Key{
 	SettingsTranslate, SettingsTranslateEngine, SettingsTranslateEngineDesc, SettingsTranslateSystem, SettingsTranslateHint, SettingsTranslateHeroDesc,
 	SettingsOCR, SettingsOCREngine, SettingsOCREngineDesc, SettingsOCRSystem, SettingsOCRHint, SettingsOCRHeroDesc,
 	SettingsCapture, SettingsPin, SettingsOutput,
-	SettingsSpeech, SettingsSpeechHint, SettingsSpeechCustom, SettingsSpeechScript, SettingsSpeechInvalid, SettingsSpeechVoice, SettingsSpeechModel, SettingsSpeechVolc, SettingsVoiceZH, SettingsVoiceEN, SettingsRate, SettingsPitch, SettingsVolume,
+	SettingsSpeech, SettingsSpeechService, SettingsSpeechHint, SettingsSpeechCustom, SettingsSpeechScript, SettingsSpeechInvalid, SettingsSpeechVoice, SettingsSpeechModel, SettingsSpeechVolc, SettingsVoiceZH, SettingsVoiceEN, SettingsRate, SettingsPitch, SettingsVolume,
 	SettingsSpeechSelect, SettingsSpeechSelectVoice, SettingsSpeechAppIDPlaceholder, SettingsSpeechTokenPlaceholder,
 	SettingsTemplateInvalid, SettingsTemplates, SettingsTemplateName, SettingsTemplateGradient, SettingsTemplateColors,
 	SettingsTemplatePadding, SettingsTemplateRadius, SettingsTemplateBlur, SettingsTemplateOffset, SettingsTemplateShadow, SettingsTemplateReset,
@@ -1074,6 +1075,7 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsOCRHint:                     "静默复制、批量识别和隐私遮盖始终使用本机 Vision。",
 		SettingsCapture:                     "截屏",
 		SettingsSpeech:                      "语音朗读",
+		SettingsSpeechService:               "朗读服务",
 		SettingsSpeechHint:                  "在线服务会收到朗读文本。合成失败时自动切换到 macOS 系统语音。API 密钥加密保存在本地配置中。",
 		SettingsSpeechCustom:                "自定义（moejs）",
 		SettingsSpeechScript:                "导出 buildRequest(task)，返回 headers、body 和 audioPath。留空路径表示直接返回音频。",
@@ -1087,7 +1089,7 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsSpeechTokenPlaceholder:      "输入火山引擎 Access Token",
 		SettingsVoiceZH:                     "中文音色",
 		SettingsVoiceEN:                     "英文音色",
-		SettingsRate:                        "语速调整",
+		SettingsRate:                        "语速",
 		SettingsPitch:                       "音调调整",
 		SettingsVolume:                      "音量调整",
 		SettingsTemplateInvalid:             "请检查截屏模板的名称和颜色（#RRGGBB）。",
@@ -1572,6 +1574,7 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsOCRHint:                     "Silent copy, batch OCR and sensitive-line masking always use local Vision.",
 		SettingsCapture:                     "Capture",
 		SettingsSpeech:                      "Text to Speech",
+		SettingsSpeechService:               "Service",
 		SettingsSpeechHint:                  "Online services receive the spoken text. Kairo falls back to macOS speech on failure. API keys are encrypted in the local configuration.",
 		SettingsSpeechCustom:                "Custom (moejs)",
 		SettingsSpeechScript:                "Export buildRequest(task) returning headers, body and audioPath. Leave audioPath empty for raw audio.",
@@ -1585,7 +1588,7 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsSpeechTokenPlaceholder:      "Enter your Volcengine access token",
 		SettingsVoiceZH:                     "Chinese voice",
 		SettingsVoiceEN:                     "English voice",
-		SettingsRate:                        "Rate adjustment",
+		SettingsRate:                        "Speed",
 		SettingsPitch:                       "Pitch adjustment",
 		SettingsVolume:                      "Volume adjustment",
 		SettingsTemplateInvalid:             "Check capture template names and colors (#RRGGBB).",
