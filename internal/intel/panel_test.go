@@ -345,11 +345,10 @@ func TestAppendOCRTextUsesSeparatorAndHandlesEmpty(t *testing.T) {
 func TestReplaceRefusesStaleSelectionAndKeepsTranslation(t *testing.T) {
 	p := newPanelState(i18n.NewManager("zh-CN", nil))
 	p.showTranslation.Set(true)
-	p.multiMode.Set(true)
 	p.source.Set("My example.")
 	var value string
-	card := TranslationCard{ID: "example", Name: "example", Done: true, Replace: func(s string) bool { value = s; return false }, output: newStreamOutput(ui.NewSignal("示例"))}
-	p.engineCards.Set([]TranslationCard{card})
+	p.output.reset("示例")
+	p.translation.Set(TranslationCard{TranslationModel: TranslationModel{ID: "example", Name: "example"}, Done: true, Replace: func(s string) bool { value = s; return false }})
 	v := ui.NewTester(p.view, 620, 360)
 	defer v.Close()
 	if err := v.Click("回填选区"); err != nil {
@@ -361,16 +360,17 @@ func TestReplaceRefusesStaleSelectionAndKeepsTranslation(t *testing.T) {
 	}
 }
 
-func TestTranslationCardLayoutAndIsolatedRetry(t *testing.T) {
+func TestTranslationCardLayoutAndRetry(t *testing.T) {
 	p := newPanelState(i18n.NewManager("zh-CN", nil))
 	p.showTranslation.Set(true)
 	p.showSource.Set(true)
 	p.showTarget.Set(true)
-	p.multiMode.Set(true)
 	p.source.Set("An example sentence.")
-	a := TranslationCard{ID: "a/first", Provider: "Provider", Name: strings.Repeat("long-model", 12), Done: true, Status: "英语 → 中文", output: newStreamOutput(ui.NewSignal("第一份译文"))}
-	b := TranslationCard{ID: "b/second", Provider: "Other", Name: "Second", Done: true, Failed: true, Status: "翻译失败", output: newStreamOutput(ui.NewSignal("中断"))}
-	p.engineCards.Set([]TranslationCard{a})
+	a := TranslationModel{ID: "a/first", Provider: "Provider", Name: strings.Repeat("long-model", 12)}
+	b := TranslationModel{ID: "b/second", Provider: "Other", Name: "Second"}
+	card := TranslationCard{TranslationModel: a, Done: true, Status: "英语 → 中文"}
+	p.output.reset("第一份译文")
+	p.translation.Set(card)
 	v := ui.NewTester(p.view, 600, 364)
 	defer v.Close()
 	assertAligned := func() {
@@ -383,42 +383,104 @@ func TestTranslationCardLayoutAndIsolatedRetry(t *testing.T) {
 	}
 	assertAligned()
 	v.Resize(700, 364)
-	p.engineCards.Set([]TranslationCard{a, b})
+	card.Options = []TranslationModel{a, b}
+	p.translation.Set(card)
 	v.Frame()
 	assertAligned()
+	if v.HasText("Second") {
+		t.Fatal("alternative model must not render a second result")
+	}
 	var spoken, copied string
 	p.SetCallbacks(ResultPanelCallbacks{OnSpeak: func(text string) { spoken = text }, OnCopy: func(text string) { copied = text }})
 	// The card footer is right-aligned with its own status, independently of the source.
-	footer, ok := v.Find(a.Status)
-	answer, _ := v.Find(a.output.value())
+	footer, ok := v.Find(card.Status)
+	answer, _ := v.Find(p.output.value())
 	if !ok {
 		t.Fatal(v.Texts())
 	}
 	v.ClickAt(ui.Point{X: answer.X + 12, Y: footer.Y + footer.H/2})
 	v.ClickAt(ui.Point{X: answer.X + 40, Y: footer.Y + footer.H/2})
-	if spoken != a.output.value() || copied != spoken || p.speaking.Peek() != a.ID {
+	if spoken != p.output.value() || copied != spoken || p.speaking.Peek() != a.ID {
 		t.Fatalf("wrong card actions: %q %q", spoken, copied)
 	}
 	var retry string
-	p.retryTranslation = func(id string) { retry = id }
+	p.SetCallbacks(ResultPanelCallbacks{OnSwitchModel: func(_, _, ref string) { retry = ref }})
+	card.Failed, card.Status = true, "翻译失败"
+	p.translation.Set(card)
+	v.Frame()
 	if err := v.Click("重试"); err != nil {
 		t.Fatal(err)
 	}
-	if retry != b.ID || !v.HasText("第一份译文") || v.HasText("中断") || v.HasText("重试") {
-		t.Fatalf("retry affected other cards: %s %+v", retry, v.Texts())
+	if retry != a.ID {
+		t.Fatalf("retry used the wrong model: %s", retry)
 	}
-	a.output.text.Set(strings.Repeat("长段落\n", 40))
-	v.Frame()
-	other, _ := v.Find("Second")
-	if other.Y < 364 {
-		t.Fatalf("long answer overlapped next model: %+v", other)
+}
+
+func TestTranslationModelSwitch(t *testing.T) {
+	p := newPanelState(i18n.NewManager("zh-CN", nil))
+	p.showTranslation.Set(true)
+	p.source.Set("An example sentence.")
+	p.target.Set("ja")
+	p.showTarget.Set(true)
+	a := TranslationModel{ID: "a/model", Provider: "First", Name: "Model"}
+	b := TranslationModel{ID: "b/model", Provider: "Second", Name: "Model"}
+	card := TranslationCard{TranslationModel: a, Options: []TranslationModel{a}, Done: true}
+	var calls []string
+	p.SetCallbacks(ResultPanelCallbacks{OnSwitchModel: func(source, target, id string) {
+		if source != "An example sentence." || target != "ja" {
+			t.Fatalf("lost translation context: %q %q", source, target)
+		}
+		calls = append(calls, id)
+		card.TranslationModel, card.Done = b, false
+		p.output.reset("")
+		p.translation.Set(card)
+	}})
+	p.output.reset("第一份译文")
+	p.translation.Set(card)
+	v := ui.NewTester(p.view, 600, 300)
+	defer v.Close()
+	if _, ok := v.Find("切换翻译服务"); ok {
+		t.Fatal("single model should not show a menu")
 	}
-	v.Scroll(ui.Point{X: 500, Y: 200}, 0, 160)
+	card.Options = append(card.Options, b)
+	p.translation.Set(card)
 	v.Frame()
-	after, _ := v.Find("Second")
-	left, _ := v.Find(p.source.Peek())
-	if after.Y >= other.Y || left.Y != answer.Y {
-		t.Fatalf("scrolling should move only translations: %+v → %+v, source %+v", other, after, left)
+	button, ok := v.Find("切换翻译服务")
+	provider, hasProvider := v.Find("First")
+	name, hasModel := v.Find("Model")
+	if !ok || !hasProvider || !hasModel || button.X < 300 || button.X >= provider.X || button.X+button.W < name.X+name.W {
+		t.Fatalf("service switch should cover the whole header: %+v, %+v, %+v", button, provider, name)
+	}
+	click := func(label string) {
+		t.Helper()
+		if err := v.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		v.Advance(250 * time.Millisecond)
+	}
+	click("First")
+	click("First / Model")
+	if len(calls) != 0 || !v.HasText("第一份译文") {
+		t.Fatal("choosing the current model should just close the menu")
+	}
+	click("Model")
+	click("Second / Model")
+	if len(calls) != 1 || calls[0] != b.ID || !v.HasText("Second") || v.HasText("First") || v.HasText("第一份译文") {
+		t.Fatalf("expected the selected model to replace the previous result: %v, %v", calls, v.Texts())
+	}
+	v.ClickAt(ui.Point{X: button.X + 6, Y: button.Y + button.H/2})
+	v.Advance(250 * time.Millisecond)
+	card.Done = true
+	p.output.reset("第二份译文")
+	p.translation.Set(card)
+	v.Advance(250 * time.Millisecond)
+	click("Second / Model")
+	var selected, language string
+	p.SetCallbacks(ResultPanelCallbacks{OnRetranslate: func(_, target, id string) { selected, language = id, target }})
+	click("日本語")
+	click("简体中文")
+	if selected != b.ID || language != "zh-CN" {
+		t.Fatalf("language change lost chosen model: %q, %q", selected, language)
 	}
 }
 

@@ -1,11 +1,11 @@
 package app
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -27,9 +27,9 @@ func TestTranslationMigrationAndExplicitEmpty(t *testing.T) {
 	}
 	c := &Coordinator{bundle: i18n.NewManager("en", nil)}
 	legacy := NormalizeConfig(Config{TranslationEngines: []TranslationEngine{{ID: "a", Model: "active", Enabled: true}, {ID: "b", Model: "disabled"}}})
-	_, cards := c.translationPlan(legacy, "two words", "")
-	if len(cards) != 1 || cards[0].ModelID != "active" || len(legacy.TranslationModels) != 2 {
-		t.Fatalf("legacy engine states lost: %+v", cards)
+	_, card := c.translationPlan(legacy, "two words", "")
+	if len(card.Options) != 1 || card.ModelID != "active" || len(legacy.TranslationModels) != 2 {
+		t.Fatalf("legacy engine states lost: %+v", card)
 	}
 	for _, rows := range [][]TranslationModel{{}, {{"p/default", false}}, {{"p/missing", true}}} {
 		cfg.TranslationModels = rows
@@ -44,7 +44,7 @@ func TestTranslationMigrationAndExplicitEmpty(t *testing.T) {
 		if loaded.TranslationModels == nil || !slices.Equal(loaded.TranslationModels, rows) {
 			t.Fatalf("lost user selection: %#v", loaded.TranslationModels)
 		}
-		if active, _ := c.translationPlan(loaded, "hello world", ""); len(active) != 0 {
+		if active, _ := c.translationPlan(loaded, "hello world", ""); active != nil {
 			t.Fatal("silently fell back to a different model")
 		}
 	}
@@ -64,39 +64,38 @@ func TestTranslationMigrationAndExplicitEmpty(t *testing.T) {
 	}
 }
 
-func TestLocalDefaultAndIndependentServices(t *testing.T) {
+func TestLocalDefaultAndRetiredServices(t *testing.T) {
 	c := &Coordinator{bundle: i18n.NewManager("en", nil)}
 	cfg := NormalizeConfig(DefaultConfig())
-	engines, _ := c.translationPlan(cfg, "hello world", "")
-	if len(engines) != 1 || engines[0].ID != AppleTranslation {
-		t.Fatalf("unexpected default engines: %v", engines)
+	_, card := c.translationPlan(cfg, "hello world", "")
+	if len(card.Options) != 1 || card.ID != AppleTranslation {
+		t.Fatalf("unexpected default: %+v", card)
 	}
-	cfg.TranslationModels = []TranslationModel{{SystemDictionary, true}, {AppleTranslation, true}, {DeepLTranslation, true}, {AnthropicTranslation, true}}
-	cfg.AnthropicModel = "example-model"
-	cfg.DeepLKey, cfg.AnthropicKey = "example:fx", "example-anthropic"
-	path := filepath.Join(t.TempDir(), "config.json")
-	if err := SaveConfigTo(path, cfg); err != nil {
+	path := filepath.Join(t.TempDir(), "old.kairo")
+	old := `{"version":"kairo-backup/v1","models":{"translateTarget":"auto","ocrEngine":"system","anthropicTranslationModel":"old","translationModels":[{"modelRef":"builtin:deepl","enabled":true},{"modelRef":"builtin:anthropic","enabled":true},{"modelRef":"builtin:dictionary","enabled":true},{"modelRef":"builtin:apple","enabled":true}]}}`
+	if err := os.WriteFile(path, []byte(old), 0600); err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := LoadConfigFrom(path)
-	if err != nil || loaded.DeepLKey != cfg.DeepLKey || loaded.AnthropicKey != cfg.AnthropicKey {
-		t.Fatal("credentials lost", err)
+	backup, err := LoadBackup(path, cfg)
+	if err != nil {
+		t.Fatal(err)
 	}
-	data, err := json.Marshal(NewBackup(loaded, nil))
-	if err != nil || strings.Contains(string(data), cfg.AnthropicKey) || strings.Contains(string(data), cfg.DeepLKey) {
-		t.Fatal("translation credentials in backup")
+	data, err := json.Marshal(backup)
+	if err != nil || strings.Contains(string(data), "anthropic") || strings.Contains(string(data), "deepl") {
+		t.Fatalf("retired services survived import: %s, %v", data, err)
 	}
-	engines, _ = c.translationPlan(loaded, "two words", "")
-	if len(engines) != 3 || engines[0].ID != AppleTranslation || engines[1].Provider.(*translate.DeepLProvider).BaseURL != "https://api-free.deepl.com" || engines[2].Provider.(*translate.AnthropicProvider).Model != cfg.AnthropicModel {
-		t.Fatal("wrong service dispatch")
+	cfg.TranslationModels = backup.Models.TranslationModels
+	_, card = c.translationPlan(cfg, "two words", "")
+	if len(card.Options) != 1 || card.ID != AppleTranslation {
+		t.Fatal("inapplicable dictionary must be skipped")
 	}
-	engines, _ = c.translationPlan(loaded, "word", SystemDictionary)
-	if len(engines) != 1 || !engines[0].Provider.(translate.AppleProvider).Dictionary {
-		t.Fatal("dictionary lookup must remain local")
+	provider, card := c.translationPlan(cfg, "word", "")
+	if len(card.Options) != 2 || card.ID != SystemDictionary || !provider.(translate.AppleProvider).Dictionary {
+		t.Fatal("dictionary should be the first eligible model for a word")
 	}
 }
 
-func TestTranslationRoutesOnlyEnabledModelsAndRetriesOne(t *testing.T) {
+func TestTranslationRoutesOnlySelectedModel(t *testing.T) {
 	var calls [2]atomic.Int32
 	cfg := DefaultConfig()
 	for i, id := range []string{"a", "b"} {
@@ -121,19 +120,22 @@ func TestTranslationRoutesOnlyEnabledModelsAndRetriesOne(t *testing.T) {
 	cfg.TranslationModels = []TranslationModel{{"b/org/same", true}, {"a/off", false}, {"a/org/same", true}, {"b/org/same", true}}
 	cfg = NormalizeConfig(cfg)
 	c := &Coordinator{bundle: i18n.NewManager("zh-CN", nil), aiHTTP: http.DefaultClient}
-	engines, cards := c.translationPlan(cfg, "apple", "")
-	if len(cards) != 2 || cards[0].Provider != "b" || cards[1].Provider != "a" || cards[1].Name != "Model" {
-		t.Fatalf("unexpected cards: %+v", cards)
+	provider, card := c.translationPlan(cfg, "apple", "")
+	if len(card.Options) != 2 || card.Provider != "b" || card.Options[1].Provider != "a" || card.Name != "Model" {
+		t.Fatalf("unexpected selection: %+v", card)
 	}
-	results, err := translate.NewMultiTranslator(engines).Translate(context.Background(), "apple", translate.LanguageAuto, nil)
-	if err != nil || len(results) != 2 || results[0].Text != "apple: 苹果" || !strings.Contains(results[1].Text, "释义") {
-		t.Fatalf("dictionary output: %+v, %v", results, err)
+	result, err := provider.Translate(t.Context(), "apple", translate.LanguageAuto, nil)
+	if err != nil || result.Text != "apple: 苹果" || calls[0].Load() != 0 || calls[1].Load() != 1 {
+		t.Fatalf("expected only the first enabled model: %+v, %v", result, err)
 	}
-	retry, _ := c.translationPlan(cfg, "apple", cards[0].ID)
-	if _, err = translate.NewMultiTranslator(retry).Translate(context.Background(), "apple", translate.LanguageAuto, nil); err != nil {
-		t.Fatal(err)
+	provider, card = c.translationPlan(cfg, "apple", card.Options[1].ID)
+	result, err = provider.Translate(t.Context(), "apple", translate.LanguageAuto, nil)
+	if err != nil || !strings.Contains(result.Text, "释义") || card.Provider != "a" || calls[0].Load() != 1 || calls[1].Load() != 1 {
+		t.Fatalf("wrong model after switching: %+v, %v", result, err)
 	}
-	if calls[0].Load() != 1 || calls[1].Load() != 2 {
-		t.Fatal("retry sent unrelated requests")
+	for _, ref := range []string{"a/off", "b/missing"} {
+		if provider, _ := c.translationPlan(cfg, "apple", ref); provider != nil {
+			t.Fatalf("silently fell back for %s", ref)
+		}
 	}
 }

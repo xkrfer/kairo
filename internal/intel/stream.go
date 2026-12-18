@@ -260,9 +260,9 @@ func (o *streamOutput) advance(f ui.Frame, reduced bool) bool {
 	return ready || len(o.marks) > 0
 }
 
-// Feed all engines through one frame clock. Only the first chunk after the
+// Append queues a delta for the current request. Only the first chunk after the
 // last collection needs to post a wakeup to the window's main thread.
-func (p *ResultPanel) enqueue(gen uint64, id, delta string) {
+func (p *ResultPanel) Append(gen uint64, delta string) {
 	if p == nil || delta == "" {
 		return
 	}
@@ -273,12 +273,9 @@ func (p *ResultPanel) enqueue(gen uint64, id, delta string) {
 	}
 	wake := p.pending == nil
 	if wake {
-		p.pending = make(map[string]*strings.Builder)
+		p.pending = new(strings.Builder)
 	}
-	if p.pending[id] == nil {
-		p.pending[id] = new(strings.Builder)
-	}
-	p.pending[id].WriteString(delta)
+	p.pending.WriteString(delta)
 	p.mu.Unlock()
 	if wake {
 		p.win.Update(func() {
@@ -313,16 +310,8 @@ func (p *ResultPanel) collect(gen uint64) bool {
 	if batch == nil {
 		return true
 	}
-	if p.multiMode.Peek() {
-		for _, card := range p.engineCards.Peek() {
-			if b := batch[card.ID]; b != nil {
-				card.output.append(b.String(), byPhrase, false)
-			}
-		}
-	} else if b := batch[""]; b != nil {
-		unit := outputUnit(p.activeActionID.Peek(), p.showTranslation.Peek(), p.ocrMode.Peek())
-		p.output.append(b.String(), unit, p.markdownMode.Peek())
-	}
+	unit := outputUnit(p.activeActionID.Peek(), p.showTranslation.Peek(), p.ocrMode.Peek())
+	p.output.append(batch.String(), unit, p.markdownMode.Peek())
 	return true
 }
 
@@ -344,23 +333,17 @@ func (p *ResultPanel) advanceOutputs(f ui.Frame) bool {
 	}
 	c := ui.Current()
 	reduced := c.Preferences().ReduceMotion
-	advance := func(o *streamOutput) bool {
-		if o.advance(f, reduced) {
-			return true
-		}
-		if o.busy.Peek() && !o.end.IsZero() {
-			answer := o.value()
-			if p.ocrMode.Peek() && p.actionText.Peek() != "" {
-				answer = p.actionText.Peek() // OCR's final, whitespace-trimmed result
-			}
-			o.reset(answer)
-			c.Announce(answer)
-		}
-		return false
+	o := p.output
+	if o.advance(f, reduced) {
+		return true
 	}
-	active := advance(p.output)
-	for _, card := range p.engineCards.Peek() {
-		active = advance(card.output) || active
+	if o.busy.Peek() && !o.end.IsZero() {
+		answer := o.value()
+		if p.ocrMode.Peek() && p.actionText.Peek() != "" {
+			answer = p.actionText.Peek() // OCR's final, whitespace-trimmed result
+		}
+		o.reset(answer)
+		c.Announce(answer)
 	}
-	return active
+	return false
 }

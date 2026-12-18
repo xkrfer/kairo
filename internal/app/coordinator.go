@@ -158,8 +158,9 @@ func NewCoordinator(cfg Config, bundles ...*i18n.Manager) *Coordinator {
 		OnAction: func(actionID string, source string) {
 			c.RunActionByID(actionID, source)
 		},
-		OnRetranslate: func(source, target string) {
-			c.retranslate(source, target)
+		OnRetranslate: c.retranslate,
+		OnSwitchModel: func(source, target, modelRef string) {
+			c.translateSession(source, target, 0, 0, modelRef, true)
 		},
 		OnSpeak:     c.SpeakText,
 		OnStopSpeak: c.StopSpeaking,
@@ -1076,7 +1077,7 @@ func (c *Coordinator) TranslateSelection() {
 		case strings.TrimSpace(res.Text) == "":
 			c.ManualTranslation()
 		default:
-			c.translateSession(res.Text, "", display, res.SelectionID, false)
+			c.translateSession(res.Text, "", display, res.SelectionID, "", false)
 		}
 	})
 }
@@ -1101,7 +1102,7 @@ func (c *Coordinator) TranslateImage(img *image.NRGBA) {
 func (c *Coordinator) translateImage(img *image.NRGBA, display int64) {
 	request := c.selectionGen.Add(1)
 	title := c.bundle.TNow(i18n.PanelTitleTranslate)
-	ctx, gen := c.panel.StartTranslation(c.ctx, title, "", c.Config().TranslateTarget, display, nil, nil)
+	ctx, gen := c.panel.StartTranslation(c.ctx, title, "", c.Config().TranslateTarget, display, intel.TranslationCard{})
 	c.panel.SetPhase(gen, loader.StateWorking, c.bundle.TNow(i18n.PanelRecognizing))
 	go func() {
 		defer c.panel.Finish(gen)
@@ -1132,10 +1133,10 @@ func (c *Coordinator) TranslateText(text, target string) {
 }
 
 func (c *Coordinator) startTranslation(text, target string, display int64) {
-	c.translateSession(text, target, display, 0, false)
+	c.translateSession(text, target, display, 0, "", false)
 }
 
-func (c *Coordinator) translateSession(text, target string, display int64, selectionID uint64, reuse bool) {
+func (c *Coordinator) translateSession(text, target string, display int64, selectionID uint64, modelRef string, refresh bool) {
 	c.selectionGen.Add(1)
 	original := text
 	text = strings.TrimSpace(text)
@@ -1144,7 +1145,7 @@ func (c *Coordinator) translateSession(text, target string, display int64, selec
 		return
 	}
 	c.cfgMu.Lock()
-	if reuse && strings.TrimSpace(c.translationSource) == text {
+	if modelRef != "" && strings.TrimSpace(c.translationSource) == text {
 		selectionID, original = c.translationSelection, c.translationSource
 	} else {
 		c.translationSession = nil
@@ -1158,90 +1159,71 @@ func (c *Coordinator) translateSession(text, target string, display int64, selec
 	if strings.TrimSpace(target) == "" {
 		target = cfg.TranslateTarget
 	}
-	normalized := translate.NormalizeTarget(target)
-	requested := translate.Language(normalized)
+	requested := translate.NormalizeTarget(target)
 	title := c.bundle.TNow(i18n.PanelTitleTranslate)
-	engines, cards := c.translationPlan(cfg, text, "")
-	session.Wrap(engines)
-	if selectionID != 0 {
-		word := translate.IsSingleEnglishWord(text)
-		for i := range cards {
-			// A full dictionary entry is not replacement text.
-			if cards[i].ID == SystemDictionary || (word && cards[i].ModelID != "") {
-				continue
-			}
-			cards[i].Replace = func(value string) bool { return bridge.ReplaceSelection(selectionID, original, value) }
+	provider, card := c.translationPlan(cfg, text, modelRef)
+	if provider == nil {
+		message := i18n.PanelNoModels
+		if modelRef != "" {
+			message = i18n.TranslateMissing
 		}
-	}
-	if len(engines) == 0 {
-		c.panel.ShowNotice(c.ctx, intel.NoticeOptions{Title: title, Message: c.bundle.TNow(i18n.PanelNoModels), ActionLabel: c.bundle.TNow(i18n.PanelOpenTranslation), OnAction: c.OpenTranslationSettings, DisplayID: display})
+		c.panel.ShowNotice(c.ctx, intel.NoticeOptions{Title: title, Message: c.bundle.TNow(message), ActionLabel: c.bundle.TNow(i18n.PanelOpenTranslation), OnAction: c.OpenTranslationSettings, DisplayID: display})
 		return
 	}
-	retry := func(ctx context.Context, gen uint64, id string) {
-		selected, _ := c.translationPlan(c.Config(), text, id)
-		if len(selected) == 0 {
-			c.panel.SetEngineStatus(gen, id, c.bundle.TNow(i18n.TranslateMissing), true)
-			return
-		}
-		go c.runTranslation(ctx, gen, text, requested, selected)
+	// A full dictionary entry is not replacement text.
+	dictionaryEntry := card.ID == SystemDictionary || (card.ModelID != "" && translate.IsSingleEnglishWord(text))
+	if selectionID != 0 && !dictionaryEntry {
+		card.Replace = func(value string) bool { return bridge.ReplaceSelection(selectionID, original, value) }
 	}
-	ctx, gen := c.panel.StartTranslation(c.ctx, title, text, string(normalized), display, cards, retry)
-	go c.runTranslation(ctx, gen, text, requested, engines)
+	ctx, gen := c.panel.StartTranslation(c.ctx, title, text, string(requested), display, card)
+	if refresh {
+		session.Forget(text, card.ID, requested)
+	}
+	go c.runTranslation(ctx, gen, text, requested, card.ID, session.Wrap(card.ID, provider))
 }
 
-// Resolve only explicitly listed models. ResolveModelRef alone also accepts
-// arbitrary IDs, which would keep sending text to removed models.
-func (c *Coordinator) translationPlan(cfg Config, text, only string) ([]translate.MultiEngine, []intel.TranslationCard) {
-	var engines []translate.MultiEngine
-	var cards []intel.TranslationCard
+// List eligible models in preference order, but create only the selected provider.
+// A stale explicit choice must not silently send text to a different service.
+func (c *Coordinator) translationPlan(cfg Config, text, modelRef string) (translate.TranslateProvider, intel.TranslationCard) {
+	var provider translate.TranslateProvider
+	var card intel.TranslationCard
 	dictionary := translate.IsSingleEnglishWord(text)
 	for _, row := range cfg.TranslationModels {
-		if !row.Enabled || only != "" && row.ModelRef != only {
+		if !row.Enabled || (row.ModelRef == SystemDictionary && !dictionary) {
 			continue
 		}
-		if row.ModelRef == DeepLTranslation || row.ModelRef == AnthropicTranslation {
-			var provider translate.TranslateProvider
-			name, model := "DeepL", "API Free"
-			if row.ModelRef == DeepLTranslation {
-				endpoint := "https://api-free.deepl.com"
-				if cfg.DeepLKey != "" && !strings.HasSuffix(cfg.DeepLKey, ":fx") {
-					endpoint, model = "https://api.deepl.com", "API Pro"
-				}
-				provider = translate.NewDeepLProvider(endpoint, cfg.DeepLKey, c.aiHTTP)
-			} else {
-				name, model = "Anthropic", cfg.AnthropicModel
-				provider = translate.NewAnthropicProvider("", model, cfg.AnthropicKey, c.aiHTTP)
+		option := intel.TranslationModel{ID: row.ModelRef}
+		selected := provider == nil && (modelRef == "" || modelRef == row.ModelRef)
+		switch row.ModelRef {
+		case AppleTranslation, SystemDictionary:
+			option.Provider, option.Name = "Apple", c.bundle.TNow(i18n.SettingsTranslateSystem)
+			if row.ModelRef == SystemDictionary {
+				option.Name = c.bundle.TNow(i18n.SystemDictionary)
 			}
-			engines = append(engines, translate.MultiEngine{ID: row.ModelRef, Name: name, Provider: provider})
-			cards = append(cards, intel.TranslationCard{ID: row.ModelRef, Provider: name, Name: model, Status: c.bundle.TNow(i18n.PanelStreaming)})
-			continue
-		}
-		if row.ModelRef == AppleTranslation || row.ModelRef == SystemDictionary {
-			isDict := row.ModelRef == SystemDictionary
-			if isDict && !dictionary {
+			if selected {
+				provider = translate.AppleProvider{Dictionary: row.ModelRef == SystemDictionary}
+			}
+		default:
+			p, m, ok := cfg.translationModel(row.ModelRef)
+			if !ok {
 				continue
 			}
-			name := c.bundle.TNow(i18n.SettingsTranslateSystem)
-			if isDict {
-				name = c.bundle.TNow(i18n.SystemDictionary)
+			option.Provider, option.Name, option.ModelID = p.Name, m.Label(), m.ID
+			if selected {
+				llm := translate.NewLLMProviderWithKey(p.BaseURL, p.Type, m.ID, p.APIKey, c.aiHTTP)
+				provider = llm
+				if dictionary {
+					provider = translate.DictionaryProvider{Client: llm.Client}
+				}
 			}
-			engines = append(engines, translate.MultiEngine{ID: row.ModelRef, Name: name, Provider: translate.AppleProvider{Dictionary: isDict}})
-			cards = append(cards, intel.TranslationCard{ID: row.ModelRef, Provider: "Apple", Name: name, Status: c.bundle.TNow(i18n.PanelStreaming)})
-			continue
 		}
-		p, m, ok := cfg.translationModel(row.ModelRef)
-		if !ok {
-			continue
+		card.Options = append(card.Options, option)
+		if selected {
+			card.TranslationModel = option
+			card.Status = c.bundle.TNow(i18n.PanelStreaming)
 		}
-		llm := translate.NewLLMProviderWithKey(p.BaseURL, p.Type, m.ID, p.APIKey, c.aiHTTP)
-		var provider translate.TranslateProvider = llm
-		if dictionary {
-			provider = translate.DictionaryProvider{Client: llm.Client}
-		}
-		engines = append(engines, translate.MultiEngine{ID: row.ModelRef, Name: m.Label(), Provider: provider})
-		cards = append(cards, intel.TranslationCard{ID: row.ModelRef, Provider: p.Name, Name: m.Label(), ModelID: m.ID, Status: c.bundle.TNow(i18n.PanelStreaming)})
 	}
-	return engines, cards
+	return provider, card
 }
 
 func (cfg Config) translationModel(ref string) (AIProvider, ProviderModel, bool) {
@@ -1265,42 +1247,30 @@ func (cfg Config) translationModel(ref string) (AIProvider, ProviderModel, bool)
 	return AIProvider{}, ProviderModel{}, false
 }
 
-// Each card finishes independently. Keep the panel context until dismissal
-// or replacement so retry can run while another engine is still streaming.
-func (c *Coordinator) runTranslation(ctx context.Context, gen uint64, text string, requested translate.Language, engines []translate.MultiEngine) {
+func (c *Coordinator) runTranslation(ctx context.Context, gen uint64, text string, requested translate.Language, modelRef string, provider translate.TranslateProvider) {
 	started := time.Now()
-	multi := translate.NewMultiTranslator(engines)
-	_, err := multi.Translate(ctx, text, requested, func(update translate.EngineUpdate) {
-		if ctx.Err() != nil {
-			return
-		}
-		if update.Delta != "" {
-			c.panel.AppendEngineDelta(gen, update.EngineID, update.Delta)
-		}
-		if update.Failed || update.Done && strings.TrimSpace(update.Text) == "" {
-			status := c.bundle.TNow(translationError(update.Err))
-			if errors.Is(update.Err, bridge.ErrLanguagePack) || errors.Is(update.Err, bridge.ErrLanguagePair) {
-				src, dst := translate.ResolveTarget(text, requested)
-				status = c.bundle.TranslationDirection(string(src), string(dst)) + " · " + status
-			}
-			if errors.Is(update.Err, bridge.ErrLanguagePack) {
-				c.panel.SetLanguagePackMissing(gen, update.EngineID, status)
-			} else {
-				c.panel.SetEngineStatus(gen, update.EngineID, status, true)
-			}
-			return
-		}
-		if update.Done {
-			status := c.bundle.TranslationDirection(string(update.Source), string(update.Target))
-			if update.EngineID == SystemDictionary {
-				status = c.bundle.TNow(i18n.SystemDictionary)
-			}
-			c.panel.SetEngineStatus(gen, update.EngineID, fmt.Sprintf("%s  %.1fs", status, time.Since(started).Seconds()), false)
-		}
+	result, err := provider.Translate(ctx, text, requested, func(delta string) error {
+		c.panel.Append(gen, delta)
+		return ctx.Err()
 	})
-	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-		c.panel.SetStatus(gen, c.bundle.TNow(i18n.PanelTranslateFailed))
+	if ctx.Err() != nil {
+		return
 	}
+	if err != nil || strings.TrimSpace(result.Text) == "" {
+		status := c.bundle.TNow(translationError(err))
+		missingPack := errors.Is(err, bridge.ErrLanguagePack)
+		if missingPack || errors.Is(err, bridge.ErrLanguagePair) {
+			src, dst := translate.ResolveTarget(text, requested)
+			status = c.bundle.TranslationDirection(string(src), string(dst)) + " · " + status
+		}
+		c.panel.FinishTranslation(gen, status, true, missingPack)
+		return
+	}
+	status := c.bundle.TranslationDirection(string(result.Source), string(result.Target))
+	if modelRef == SystemDictionary {
+		status = c.bundle.TNow(i18n.SystemDictionary)
+	}
+	c.panel.FinishTranslation(gen, fmt.Sprintf("%s  %.1fs", status, time.Since(started).Seconds()), false, false)
 }
 
 func translationError(err error) i18n.Key {
@@ -1313,14 +1283,12 @@ func translationError(err error) i18n.Key {
 		return i18n.UnsupportedPair
 	case errors.Is(err, translate.ErrNoDefinition):
 		return i18n.NoDefinition
-	case errors.Is(err, translate.ErrServiceSetup):
-		return i18n.ServiceSetup
 	default:
 		return i18n.PanelEngineFailed
 	}
 }
 
-func (c *Coordinator) retranslate(source, target string) {
+func (c *Coordinator) retranslate(source, target, modelRef string) {
 	normalized := normalizeTranslateTarget(target)
 	c.cfgMu.Lock()
 	c.cfg.TranslateTarget = normalized
@@ -1330,7 +1298,7 @@ func (c *Coordinator) retranslate(source, target string) {
 	if persist != nil {
 		go func() { _ = persist(cfg) }()
 	}
-	c.translateSession(source, target, 0, 0, true)
+	c.translateSession(source, target, 0, 0, modelRef, false)
 }
 
 func (c *Coordinator) silentOCR(img *image.NRGBA, displayID uint32) {

@@ -2,7 +2,6 @@ package intel
 
 import (
 	"strings"
-	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -71,45 +70,30 @@ func TestPhraseStreamSwitchesToLettersForMarkdownCode(t *testing.T) {
 	}
 }
 
-func TestParallelTranslationsAndRequestReplacement(t *testing.T) {
-	a, b := newStreamOutput(ui.NewSignal("")), newStreamOutput(ui.NewSignal(""))
-	p := &ResultPanel{
-		output: newStreamOutput(ui.NewSignal("")), multiMode: ui.NewSignal(true), ocrMode: ui.NewSignal(false),
-		engineCards: ui.NewSignalFunc([]TranslationCard{{ID: "a", output: a}, {ID: "b", output: b}}, nil),
-	}
-	gen := p.begin(func() {})
+func TestTranslationSwitchDiscardsPendingAndLateDeltas(t *testing.T) {
+	p := newPanelState(nil)
+	p.showTranslation.Set(true)
+	canceled := false
+	gen := p.begin(func() { canceled = true })
 	p.resetOutput(gen, "")
-	// One wake-up is already queued. The transport callbacks may race.
-	p.pending = make(map[string]*strings.Builder)
-	var wg sync.WaitGroup
-	for _, id := range []string{"a", "b"} {
-		wg.Go(func() {
-			for range 10 {
-				p.AppendEngineDelta(gen, id, id)
-			}
-		})
-	}
-	wg.Wait()
-	p.AppendEngineDelta(gen, "a", "，后半句")
+	// Simulate one pending frame wake-up without opening a native window.
+	p.pending = new(strings.Builder)
+	p.Append(gen, "第一句，后半句")
 	if !p.collect(gen) {
 		t.Fatal("dropped current request")
 	}
 	f := ui.Frame{Now: time.Unix(123, 0), Delta: 20 * time.Millisecond}
-	a.advance(f, false)
-	b.advance(f, false)
-	if a.text.Peek() != "aaaaaaaaaa，" || b.text.Peek() != "" || b.value() != "bbbbbbbbbb" {
-		t.Fatalf("engines interfered or showed partial phrases: %q / %q", a.text.Peek(), b.text.Peek())
+	p.output.advance(f, false)
+	if p.body.Peek() != "第一句，" {
+		t.Fatalf("unexpected phrase: %q", p.body.Peek())
 	}
-	b.end = f.Now
-	b.advance(f, false)
-	if b.text.Peek() != "bbbbbbbbbb" || a.text.Peek() != "aaaaaaaaaa，" {
-		t.Fatal("finishing one engine flushed another")
-	}
+	p.pending = new(strings.Builder)
+	p.Append(gen, "pending")
 	next := p.begin(func() {})
 	p.resetOutput(next, "new result")
-	p.AppendEngineDelta(gen, "b", "stale")
+	p.Append(gen, "stale")
 	p.Finish(gen)
-	if p.collect(gen) || p.pending != nil || p.cancel == nil || p.output.value() != "new result" {
+	if !canceled || p.collect(gen) || p.pending != nil || p.cancel == nil || p.output.value() != "new result" {
 		t.Fatal("previous generation affected replacement")
 	}
 }
@@ -142,7 +126,7 @@ func TestBlurInRendersAndSettles(t *testing.T) {
 	for _, mode := range []string{"plain", "markdown", "reduced"} {
 		t.Run(mode, func(t *testing.T) {
 			o := newStreamOutput(ui.NewSignal(""))
-			panel := &ResultPanel{output: o, engineCards: ui.NewSignalFunc[[]TranslationCard](nil, nil), ocrMode: ui.NewSignal(false)}
+			panel := &ResultPanel{output: o, ocrMode: ui.NewSignal(false)}
 			tt := ui.NewTesterWith(func() {
 				theme.Apply()
 				tk := theme.TokensOf()

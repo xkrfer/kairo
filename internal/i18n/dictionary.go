@@ -64,7 +64,6 @@ const (
 	WatermarkPlaceholder  Key = "capture.watermarkPlaceholder"
 	MoreGroupAnnotate     Key = "capture.more.annotate"
 	MoreGroupCapture      Key = "capture.more.capture"
-	ServiceSetup          Key = "translate.setup"
 	ReplaceSelection      Key = "translate.replaceSelection"
 	ReplaceFailed         Key = "translate.replaceFailed"
 	// Tray menu and feedback.
@@ -254,6 +253,7 @@ const (
 
 	PanelEngineFailed    Key = "panel.status.engineFailed"
 	PanelRetry           Key = "panel.retry"
+	PanelSwitchService   Key = "panel.switchService"
 	PanelNoModels        Key = "panel.noModels"
 	PanelOpenTranslation Key = "panel.openTranslation"
 	PanelSelectionHint   Key = "panel.selectionHint"
@@ -528,7 +528,7 @@ var allKeys = []Key{
 	Arrange, AlignImage, CanvasColor,
 	RepeatArea, ManualTranslation, DelayFive, UnavailableKeys, ScrollAcross, ScrollRight, Spotlight, JoinGrid, Gap, BatchOCR, RecentImages, ScreenshotCard, ShowInFinder, ReviewScan,
 	ScrollAmbiguous, RawHistory, RawHistoryHint, ImageBudget, ClearHistory, ExtraCapture, DelayCapture, QuickCapture, QuickSave, EditImage, AddShelf, Shelf, ShelfFull, ShelfHint, JoinDown, JoinAcross, Watermark, WatermarkHint, WatermarkPlaceholder, MoreGroupAnnotate, MoreGroupCapture,
-	ServiceSetup, ReplaceSelection, ReplaceFailed,
+	ReplaceSelection, ReplaceFailed,
 	CopyTable, CopyTSV, OriginalLines, MergeLines,
 	SystemDictionary, NoDefinition, MissingPack, TranslationOS, UnsupportedPair,
 	TrayCapture, TrayScreenshotTranslate, TraySilentOCR, TrayGrabTranslate, TrayScreenshotAI,
@@ -558,7 +558,7 @@ var allKeys = []Key{
 	PanelPermissionGuide, PanelPermissionGranted, PanelPermissionDenied,
 	PanelBarcodes, PanelOpenInBrowser, PanelSpeak, PanelStop, PanelSpeakFailed, PanelSpeechFallback,
 	PanelContinuousOCR, PanelContinueOCR, PanelNoTextHint, PanelEngineFailed,
-	PanelRetry, PanelNoModels, PanelOpenTranslation, PanelSelectionHint, PanelUseScreenshot,
+	PanelRetry, PanelSwitchService, PanelNoModels, PanelOpenTranslation, PanelSelectionHint, PanelUseScreenshot,
 	TranslateAdd, TranslateRemove, TranslateAdded, TranslateAllAdded, TranslateMissing, TranslateDuplicates, TranslateCount, TranslateOne,
 
 	SettingsTitle, SettingsGeneral, SettingsModel, SettingsShortcuts, SettingsPermissions,
@@ -736,7 +736,6 @@ var dictionaries = map[Locale]map[Key]string{
 		ToolScrollFinish:    "完成",
 		ToolScrollMiss:      "未匹配，请回滚一点",
 		ToolScrollLimit:     "已达拼接上限",
-		ServiceSetup:        "请在翻译设置填写密钥和所需的模型 ID",
 		ReplaceSelection:    "回填选区",
 		ReplaceFailed:       "选区已变更或不可写，请复制译文",
 		ToolScrollDone:      "长截图已生成",
@@ -862,6 +861,7 @@ var dictionaries = map[Locale]map[Key]string{
 
 		PanelEngineFailed:    "翻译失败",
 		PanelRetry:           "重试",
+		PanelSwitchService:   "切换翻译服务",
 		PanelNoModels:        "没有适用于此文本的翻译服务。",
 		PanelOpenTranslation: "打开翻译设置",
 		PanelSelectionHint:   "请回到原应用，重新选中文字后按 %s。",
@@ -872,7 +872,7 @@ var dictionaries = map[Locale]map[Key]string{
 		TranslateAllAdded:    "所有服务均已添加，可在 AI 模型中配置更多模型",
 		TranslateMissing:     "不可用",
 		TranslateDuplicates:  "已合并重复的翻译模型，保留首次出现的设置。",
-		TranslateCount:       "已启用 %d 个服务，将并行翻译。",
+		TranslateCount:       "已启用 %d 个服务，默认使用首个可用服务。",
 		TranslateOne:         "已启用 1 个服务。",
 
 		SettingsTitle:                       "Kairo 偏好设置",
@@ -975,7 +975,7 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsActionErrorSave:             "AI 动作保存失败",
 		SettingsLaunchAtLogin:               "登录时自动启动",
 		SettingsTranslationEngines:          "翻译引擎",
-		SettingsTranslationEnginesHint:      "可启用多个引擎并行对照翻译。",
+		SettingsTranslationEnginesHint:      "可在翻译弹窗中切换已启用的服务。",
 		SettingsEngineAdd:                   "新增翻译引擎",
 		SettingsEngineName:                  "引擎名称",
 		SettingsEngineType:                  "引擎类型",
@@ -1065,7 +1065,7 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsTranslateEngine:             "翻译服务",
 		SettingsTranslateEngineDesc:         "选择用于翻译的 AI 模型。",
 		SettingsTranslateSystem:             "离线翻译",
-		SettingsTranslateHint:               "Apple 离线翻译需要 macOS 15+ 和已下载的语言包。原文会发给所有已启用的在线服务。",
+		SettingsTranslateHint:               "Apple 离线翻译需要 macOS 15+ 和已下载的语言包。每次只使用一个服务，可在翻译弹窗中切换。",
 		SettingsOCR:                         "文字识别",
 		SettingsOCRHeroDesc:                 "提取截图和贴图中的文字。Apple Vision 还支持条码、表格和代码重识。",
 		SettingsOCREngine:                   "识别引擎",
@@ -1234,7 +1234,6 @@ var dictionaries = map[Locale]map[Key]string{
 		ToolScrollFinish:    "Finish",
 		ToolScrollMiss:      "No match. Scroll back a little",
 		ToolScrollLimit:     "Stitching limit reached",
-		ServiceSetup:        "Set the API key and required model ID in Translation settings",
 		ReplaceSelection:    "Replace selection",
 		ReplaceFailed:       "Selection changed or is read-only. Copy the translation instead.",
 		ToolScrollDone:      "Long screenshot created",
@@ -1360,6 +1359,7 @@ var dictionaries = map[Locale]map[Key]string{
 
 		PanelEngineFailed:    "Translation failed",
 		PanelRetry:           "Retry",
+		PanelSwitchService:   "Switch translation service",
 		PanelNoModels:        "No enabled service can translate this text.",
 		PanelOpenTranslation: "Open Translation Settings",
 		PanelSelectionHint:   "Return to the original app, select the text again, then press %s.",
@@ -1370,7 +1370,7 @@ var dictionaries = map[Locale]map[Key]string{
 		TranslateAllAdded:    "All services added. Configure more in AI Models.",
 		TranslateMissing:     "Unavailable",
 		TranslateDuplicates:  "Duplicate translation models merged. The first entry was kept.",
-		TranslateCount:       "%d services enabled for parallel translation.",
+		TranslateCount:       "%d services enabled. The first available service is used by default.",
 		TranslateOne:         "1 service enabled.",
 
 		SettingsTitle:                       "Kairo Preferences",
@@ -1473,7 +1473,7 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsActionErrorSave:             "Failed to save AI actions",
 		SettingsLaunchAtLogin:               "Launch at Login",
 		SettingsTranslationEngines:          "Translation Engines",
-		SettingsTranslationEnginesHint:      "Enable multiple engines to compare translations in parallel.",
+		SettingsTranslationEnginesHint:      "Switch between enabled services in the translation panel.",
 		SettingsEngineAdd:                   "Add Engine",
 		SettingsEngineName:                  "Engine Name",
 		SettingsEngineType:                  "Engine Type",
@@ -1563,7 +1563,7 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsTranslateEngine:             "Translation Services",
 		SettingsTranslateEngineDesc:         "Choose the AI model used for translations.",
 		SettingsTranslateSystem:             "Offline Translation",
-		SettingsTranslateHint:               "Apple offline translation requires macOS 15+ and installed languages. All enabled online services receive the source text.",
+		SettingsTranslateHint:               "Apple offline translation requires macOS 15+ and installed languages. One service runs at a time. Switch services in the translation panel.",
 		SettingsOCR:                         "Text Recognition",
 		SettingsOCRHeroDesc:                 "Extract text from captures and pins. Apple Vision also reads barcodes, tables and code.",
 		SettingsOCREngine:                   "Recognition Engine",

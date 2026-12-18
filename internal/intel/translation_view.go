@@ -1,7 +1,6 @@
 package intel
 
 import (
-	"slices"
 	"strings"
 	"time"
 
@@ -22,74 +21,60 @@ func (p *ResultPanel) translationCards(tk *theme.Tokens) {
 		column := func(children func()) {
 			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(s.Fill)).Children(children)
 		}
-		column(func() { p.translationCard(tk, TranslationCard{ID: "source"}, false) })
+		column(func() { p.translationCard(tk, TranslationCard{}, true) })
 		column(func() {
-			ui.Show(func() bool { return len(p.engineCards.Get()) > 1 }, func() {
-				// A single scroll surface lets answers grow at their own pace.
-				ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
-					ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-						ui.For(p.engineCards, func(card TranslationCard) string { return card.ID }, func(card TranslationCard) { p.translationCard(tk, card, true) })
-					})
-				})
-			}, func() {
-				ui.Dynamic(func() {
-					cards := p.engineCards.Get()
-					if len(cards) == 1 {
-						p.translationCard(tk, cards[0], false)
-					} else {
-						p.translationCard(tk, TranslationCard{}, false)
-					}
-				})
-			})
+			ui.Dynamic(func() { p.translationCard(tk, p.translation.Get(), false) })
 		})
 	})
 }
 
 // Use identical header and text metrics for both columns, including OCR and
 // pending states. Long provider names never push the first line down.
-func (p *ResultPanel) translationCard(tk *theme.Tokens, card TranslationCard, stacked bool) {
-	source := card.ID == "source"
-	box := ui.Column().Style(s.Width(s.Fill), s.Padding(12, 14, 10, 14), s.Gap(8), s.Radius(11), s.Background(appleCardSurface(tk)), s.BorderWidth(1), s.BorderColor(appleCardBorder(tk)), appleCardShadow(tk))
-	if stacked {
-		size := ui.Current().Size()
-		box.Style(s.MinHeight(func() float32 { return max(142, (size.Get().Height-72)/2) }))
-	} else {
-		box.Style(s.Height(s.Fill))
-	}
-	box.Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Height(18), s.NoShrink(true), s.Gap(6), s.Align(s.Center)).Children(func() {
+func (p *ResultPanel) translationCard(tk *theme.Tokens, card TranslationCard, source bool) {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12, 14, 10, 14), s.Gap(8), s.Radius(11), s.Background(appleCardSurface(tk)), s.BorderWidth(1), s.BorderColor(appleCardBorder(tk)), appleCardShadow(tk)).Children(func() {
+		switchable := !source && len(card.Options) > 1
+		var header ui.Element
+		if switchable {
+			header = ui.ButtonBase().Label(p.text(i18n.PanelSwitchService)).Style(
+				s.Cursor(s.CursorPointer), s.Radius(5), s.Hover(s.Background(tk.FillTertiary)), s.Pressed(s.Background(tk.FillSecondary)),
+			)
+		} else {
+			header = ui.Row()
+		}
+		header.Style(s.Width(s.Fill), s.Height(18), s.NoShrink(true), s.Gap(6), s.Align(s.Center)).Children(func() {
+			if switchable {
+				ui.Icon(lucide.ChevronDown()).Style(s.FontSize(13), s.TextColor(tk.TextSecondary), s.NoShrink(true))
+			}
 			ui.Dynamic(func() {
 				label, name := card.Provider, card.Name
 				if source {
 					label, name = p.text(i18n.PanelOriginal), p.detectSourceLangTag(p.source.Get())
-				} else if card.output == nil {
+				} else if card.ID == "" {
 					label = p.text(i18n.PanelTranslation)
 				}
-				provider := ui.Text(label).Style(s.MaxWidth(120), s.SingleLine(true), s.FontSize(12), s.TextColor(tk.TextSecondary))
+				ui.Text(label).Style(s.MaxWidth(120), s.SingleLine(true), s.FontSize(12), s.TextColor(tk.TextSecondary))
 				if name != "" {
 					ui.Text("/").Style(s.FontSize(12), s.TextColor(tk.TextTertiary))
-					model := ui.Text(name).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.FontWeight(600), s.TextColor(tk.Text), s.SingleLine(true))
-					if !source {
-						full := label + " / " + name
-						if card.ModelID != "" && card.ModelID != name {
-							full += " (" + card.ModelID + ")"
-						}
-						overlay.Tooltip(provider, full, overlay.TooltipProps{})
-						overlay.Tooltip(model, full, overlay.TooltipProps{})
-					}
+					ui.Text(name).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.FontWeight(600), s.TextColor(tk.Text), s.SingleLine(true))
 				}
 			})
 		})
-		body := func() {
+		if switchable {
+			p.translationModelMenu(tk, header, card)
+		}
+		if card.ID != "" {
+			overlay.Tooltip(header, card.modelLabel(), overlay.TooltipProps{})
+		}
+		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 			skeleton := func() { display.SkeletonText(display.SkeletonTextProps{Rows: 2, FontSize: resultFontSize}) }
 			switch {
 			case source:
 				ui.Show(func() bool { return p.source.Get() == "" && p.loaderState.Get() == loader.StateWorking }, skeleton, func() {
 					ui.Text(p.source).Selectable().Style(s.FontSize(resultFontSize), s.LineHeight(1.6), s.TextColor(tk.Text))
 				})
-			case card.output == nil:
+			case card.ID == "":
 				p.emptyResult(tk)
-			case card.Failed && card.output.value() == "":
+			case card.Failed && p.output.value() == "":
 				ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 					ui.Text(card.Status).Style(s.FontSize(13), s.TextColor(tk.Error))
 					if card.MissingPack {
@@ -101,38 +86,33 @@ func (p *ResultPanel) translationCard(tk *theme.Tokens, card TranslationCard, st
 					}
 				})
 			default:
-				ui.Show(func() bool { return !card.Done && card.output.text.Get() == "" }, skeleton, func() { card.output.plain(tk, 1.6) })
+				ui.Show(func() bool { return !card.Done && p.body.Get() == "" }, skeleton, func() { p.output.plain(tk, 1.6) })
 			}
-		}
-		if stacked {
-			ui.Column().Style(s.Width(s.Fill), s.Grow(1)).Children(body)
-		} else {
-			ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(body)
-		}
+		})
 		ui.Row().Style(s.Width(s.Fill), s.Height(24), s.NoShrink(true), s.Gap(4), s.Align(s.Center)).Children(func() {
 			if source {
-				p.textActions(card.ID, p.source.Peek)
+				p.textActions("source", p.source.Peek)
 				if edit := p.callbacksSnapshot().OnEditSource; edit != nil {
 					action.ActionIcon(lucide.Pencil(), action.ActionIconProps{Size: theme.Small, Title: p.text(i18n.ManualTranslation)}).OnClick(func() { edit(p.source.Peek()) })
 				}
 				return
 			}
-			if card.output == nil {
+			if card.ID == "" {
 				p.renderStatusStrip(tk)
 				return
 			}
-			if !card.Failed || card.output.value() != "" {
-				p.textActions(card.ID, card.output.value)
+			if !card.Failed || p.output.value() != "" {
+				p.textActions(card.ID, p.output.value)
 			}
 			if card.Replace != nil && card.Done && !card.Failed {
 				action.ActionIcon(lucide.TextSelect(), action.ActionIconProps{Size: theme.Small, Title: p.text(i18n.ReplaceSelection)}).OnClick(func() {
-					value := card.output.value()
+					value := p.output.value()
 					if value != "" && card.Replace(value) {
 						p.Hide()
 						return
 					}
-					p.status.Set(p.textNow(i18n.ReplaceFailed))
-					p.replaceFailed(card)
+					card.Status, card.Replace = p.textNow(i18n.ReplaceFailed), nil
+					p.translation.Set(card)
 				})
 			}
 			ui.Box().Style(s.Grow(1))
@@ -142,47 +122,58 @@ func (p *ResultPanel) translationCard(tk *theme.Tokens, card TranslationCard, st
 			} else if card.Done {
 				ui.Icon(lucide.Check()).Style(s.FontSize(14), s.TextColor(tk.Text))
 			}
-			if !card.Failed || card.output.value() != "" {
+			if !card.Failed || p.output.value() != "" {
 				status := ui.Text(card.Status).Style(s.MinWidth(0), s.FontSize(11.5), s.TextColor(color), s.SingleLine(true))
 				overlay.Tooltip(status, card.Status, overlay.TooltipProps{})
 			}
 			if card.Failed {
-				p.iconTextButton(lucide.RefreshCw(), p.text(i18n.PanelRetry), action.Default, func() { p.retryCard(card) })
+				p.iconTextButton(lucide.RefreshCw(), p.text(i18n.PanelRetry), action.Default, func() { p.switchModel(card.ID) })
 			}
 		})
 	})
 }
 
-func (p *ResultPanel) replaceFailed(card TranslationCard) {
-	cards := slices.Clone(p.engineCards.Peek())
-	for i, c := range cards {
-		if c.output == card.output {
-			cards[i].Status = p.textNow(i18n.ReplaceFailed)
-			cards[i].Replace = nil
-		}
+func (card TranslationModel) modelLabel() string {
+	label := card.Provider
+	if card.Name != "" {
+		label += " / " + card.Name
 	}
-	p.engineCards.Set(cards)
+	if card.ModelID != "" && card.ModelID != card.Name {
+		label += " (" + card.ModelID + ")"
+	}
+	return label
 }
 
-func (p *ResultPanel) retryCard(card TranslationCard) {
-	if p.retryTranslation == nil {
-		return
-	}
-	cards := slices.Clone(p.engineCards.Peek())
-	for i, c := range cards {
-		if c.output != card.output || !c.Failed {
-			continue
-		}
-		if p.speaking.Peek() == c.ID {
-			p.stopSpeaking()
-		}
-		cards[i].output = newStreamOutput(ui.NewSignal(""))
-		cards[i].Status = p.textNow(i18n.PanelStreaming)
-		cards[i].Failed, cards[i].Done = false, false
-		cards[i].MissingPack = false
-		p.engineCards.Set(cards)
-		p.retryTranslation(c.ID)
-		return
+func (p *ResultPanel) translationModelMenu(tk *theme.Tokens, trigger ui.Element, card TranslationCard) {
+	// The result can finish and remount the card while the user is choosing.
+	open := p.modelMenuOpen
+	overlay.Popover(trigger, open, overlay.PopoverProps{Placement: overlay.Bottom, Style: s.Padding(4)}, func() {
+		ui.ScrollView().Style(s.Width(254), s.MaxHeight(196)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+				for _, option := range card.Options {
+					label := option.modelLabel()
+					selected := option.ID == card.ID
+					row := ui.ButtonBase().Style(s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Radius(6), s.Align(s.Center), s.Gap(6), s.Cursor(s.CursorPointer), s.Hover(s.Background(tk.FillTertiary))).OnClick(func() {
+						open.Set(false)
+						if !selected {
+							p.switchModel(option.ID)
+						}
+					}).Children(func() {
+						ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.SingleLine(true), s.TextColor(tk.Text))
+						if selected {
+							ui.Icon(lucide.Check()).Style(s.FontSize(13), s.TextColor(appleAccent(tk)), s.NoShrink(true))
+						}
+					})
+					overlay.Tooltip(row, label, overlay.TooltipProps{})
+				}
+			})
+		})
+	})
+}
+
+func (p *ResultPanel) switchModel(ref string) {
+	if run := p.callbacksSnapshot().OnSwitchModel; run != nil && p.source.Peek() != "" {
+		run(p.source.Peek(), p.target.Peek(), ref)
 	}
 }
 

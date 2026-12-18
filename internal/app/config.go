@@ -20,11 +20,9 @@ const (
 	DefaultModel      = "gpt-4o-mini"
 	DefaultProviderID = "openai-default"
 
-	EngineSystem         = "system"
-	AppleTranslation     = "builtin:apple"
-	SystemDictionary     = "builtin:dictionary"
-	DeepLTranslation     = "builtin:deepl"
-	AnthropicTranslation = "builtin:anthropic"
+	EngineSystem     = "system"
+	AppleTranslation = "builtin:apple"
+	SystemDictionary = "builtin:dictionary"
 
 	ProviderOpenAI    = "openai"
 	ProviderResponses = "responses"
@@ -154,7 +152,7 @@ func normalizeTranslationModels(models []TranslationModel, previous string, cfg 
 			m.ModelRef = ModelRef(pid, mid)
 		} else if !strings.HasPrefix(m.ModelRef, "legacy:") {
 			switch m.ModelRef {
-			case AppleTranslation, SystemDictionary, DeepLTranslation, AnthropicTranslation:
+			case AppleTranslation, SystemDictionary:
 			default:
 				continue
 			}
@@ -350,9 +348,6 @@ type UploadConfig = upload.Config
 
 // Config holds runtime preferences. Secret fields are excluded from JSON.
 type Config struct {
-	DeepLKey           string              `json:"-"`
-	AnthropicKey       string              `json:"-"`
-	AnthropicModel     string              `json:"anthropicTranslationModel,omitempty"`
 	TTS                TTSConfig           `json:"tts"`
 	BaseURL            string              `json:"baseURL"`
 	Provider           string              `json:"provider"`
@@ -738,6 +733,9 @@ func sanitizeTranslationEngines(engines []TranslationEngine, cfg Config) []Trans
 	seen := make(map[string]bool)
 	for i, e := range engines {
 		rawType := strings.ToLower(strings.TrimSpace(e.Type))
+		if rawType == "anthropic" || rawType == "deepl" {
+			continue // Never reinterpret retired services as OpenAI endpoints.
+		}
 		engineType := rawType
 		if !ValidEngineType(engineType) {
 			engineType = EngineTypeOpenAI

@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/choice"
-	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/layout"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/overlay"
@@ -64,8 +63,6 @@ func (w *Window) translationList() {
 		options := []translationOption{
 			{app.AppleTranslation, "Apple", w.tr(i18n.SettingsTranslateSystem), "macOS 15+"},
 			{app.SystemDictionary, "Apple", w.tr(i18n.SystemDictionary), w.tr(i18n.SystemDictionary)},
-			{app.DeepLTranslation, "DeepL", "API Free / Pro", "API Free / Pro"},
-			{app.AnthropicTranslation, "Anthropic", "Messages API", "Messages API"},
 		}
 		for _, p := range w.providerDrafts {
 			_ = p.modelsRev.Get()
@@ -160,26 +157,9 @@ func (w *Window) translationList() {
 				overlay.Tooltip(label, opt.provider+" / "+opt.id, overlay.TooltipProps{})
 				choice.Switch(row.enabled, choice.SwitchProps{Size: theme.Small}).Label(opt.provider + " / " + opt.model).Disabled(!ok)
 				action.ActionIcon(lucide.CircleMinus(), action.ActionIconProps{Size: theme.Small, Title: w.tr(i18n.TranslateRemove)}).OnClick(func() {
-					if row.ref == app.DeepLTranslation {
-						w.deepLKey.Set("")
-					}
-					if row.ref == app.AnthropicTranslation {
-						w.anthropicKey.Set("")
-						w.anthropicModel.Set("")
-					}
 					w.translationModels.Set(slices.Delete(slices.Clone(rows), i, i+1))
 				})
 			})
-			if row.ref == app.DeepLTranslation || row.ref == app.AnthropicTranslation {
-				ui.Row().Style(s.Width(s.Fill), s.Padding(0, 16, 10, 16), s.Gap(8)).Children(func() {
-					credential := w.deepLKey
-					if row.ref == app.AnthropicTranslation {
-						credential = w.anthropicKey
-						field.Input(w.anthropicModel, field.InputProps{Placeholder: w.tr(i18n.SettingsEngineModel) + " ID", Size: theme.Small}).Style(s.Grow(1), s.MinWidth(100))
-					}
-					field.InputPassword(credential, field.InputProps{Placeholder: w.tr(i18n.SettingsEngineKey), Prefix: lucide.KeyRound(), Size: theme.Small}).Style(s.Grow(1), s.MinWidth(110))
-				})
-			}
 		}
 	})
 }

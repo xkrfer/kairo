@@ -26,8 +26,11 @@ func TestTranslationPreferenceList(t *testing.T) {
 		v.Advance(300 * time.Millisecond)
 	}
 	click("添加翻译服务")
+	if v.HasText("Anthropic") || v.HasText("DeepL") {
+		t.Fatal("retired translation services are still offered")
+	}
 	click("Local / second")
-	if !v.HasText("已启用 2 个服务") {
+	if !v.HasText("已启用 2 个服务，默认使用首个可用服务") {
 		t.Fatal(v.Texts())
 	}
 	click("Local / first")

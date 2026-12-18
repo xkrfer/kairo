@@ -56,18 +56,23 @@ func joinExcerpts(existing, incoming string) string {
 	}
 }
 
-// TranslationCard is one model's independent streaming result.
+// TranslationModel identifies a menu option without retaining its credentials.
+type TranslationModel struct {
+	ID       string
+	Provider string
+	ModelID  string
+	Name     string
+}
+
+// TranslationCard describes the single result shown next to the source.
 type TranslationCard struct {
+	TranslationModel
+	Options     []TranslationModel
 	MissingPack bool
 	Replace     func(string) bool
-	ID          string
-	Provider    string
-	ModelID     string
-	Name        string
 	Status      string
 	Done        bool
 	Failed      bool
-	output      *streamOutput
 }
 
 // ResultPanelCallbacks are main-thread UI callbacks supplied by the coordinator.
@@ -81,7 +86,8 @@ type ResultPanelCallbacks struct {
 	OnPinImage            func(*image.NRGBA)
 	OnCopy                func(text string)
 	OnAction              func(actionID string, source string)
-	OnRetranslate         func(source, target string)
+	OnRetranslate         func(source, target, modelRef string)
+	OnSwitchModel         func(source, target, modelRef string)
 	OnSpeak               func(text string)
 	OnStopSpeak           func()
 	OnOpenURL             func(url string)
@@ -127,9 +133,7 @@ type ResultPanel struct {
 	mergedText, originalText string
 	actions                  *ui.Signal[[]ai.Action]
 	speaking                 *ui.Signal[string]
-	multiMode                *ui.Signal[bool]
-	engineCards              *ui.Signal[[]TranslationCard]
-	retryTranslation         func(string)
+	translation              *ui.Signal[TranslationCard]
 	ocrMode                  *ui.Signal[bool]
 	qrMode                   *ui.Signal[bool]
 	ocrWidth                 int
@@ -147,6 +151,7 @@ type ResultPanel struct {
 	statusIsError            *ui.Signal[bool]
 	elapsedText              *ui.Signal[string]
 	targetMenuOpen           *ui.Signal[bool]
+	modelMenuOpen            *ui.Signal[bool]
 	actionsMenuOpen          *ui.Signal[bool]
 
 	bundle *i18n.Manager
@@ -157,7 +162,7 @@ type ResultPanel struct {
 
 	mu        sync.Mutex
 	gen       uint64
-	pending   map[string]*strings.Builder
+	pending   *strings.Builder
 	cancel    context.CancelFunc
 	stepStart time.Time
 	timerStop chan struct{}
@@ -235,8 +240,7 @@ func newPanelState(b *i18n.Manager) *ResultPanel {
 		keepLines:       ui.NewSignal(false),
 		actions:         ui.NewSignalFunc[[]ai.Action](nil, nil),
 		speaking:        ui.NewSignal(""),
-		multiMode:       ui.NewSignal(false),
-		engineCards:     ui.NewSignalFunc[[]TranslationCard](nil, nil),
+		translation:     ui.NewSignalFunc(TranslationCard{}, nil),
 		ocrMode:         ui.NewSignal(false),
 		qrMode:          ui.NewSignal(false),
 		ocrWidth:        500,
@@ -254,6 +258,7 @@ func newPanelState(b *i18n.Manager) *ResultPanel {
 		statusIsError:   ui.NewSignal(false),
 		elapsedText:     ui.NewSignal(""),
 		targetMenuOpen:  ui.NewSignal(false),
+		modelMenuOpen:   ui.NewSignal(false),
 		actionsMenuOpen: ui.NewSignal(false),
 		bundle:          b,
 	}
@@ -439,10 +444,6 @@ func (p *ResultPanel) stopElapsedTimerLocked() {
 	}
 }
 
-func (p *ResultPanel) isSplitTranslation() bool {
-	return p.showTranslation.Get() || (p.multiMode.Get() && p.showSource.Get())
-}
-
 type targetLangOption struct {
 	value string
 	key   i18n.Key
@@ -561,7 +562,7 @@ func (p *ResultPanel) splitTranslationView(tk *theme.Tokens) {
 										source := p.source.Peek()
 										cb := p.callbacksSnapshot()
 										if source != "" && cb.OnRetranslate != nil {
-											cb.OnRetranslate(source, opt.value)
+											cb.OnRetranslate(source, opt.value, p.translation.Peek().ID)
 										}
 									}).Children(func() {
 										ui.Text(p.text(opt.key)).Style(
@@ -822,7 +823,7 @@ func (p *ResultPanel) panelContents(tk *theme.Tokens) {
 	ui.Show(func() bool { return p.noticeMode.Get() }, func() {
 		ui.Show(func() bool { return p.noticeHint.Get() != "" }, func() { p.selectionNoticeView(tk) }, func() { p.noticeView(tk) })
 	}, func() {
-		ui.Show(func() bool { return p.isSplitTranslation() }, func() {
+		ui.Show(p.showTranslation, func() {
 			p.splitTranslationView(tk)
 		}, func() {
 			// Minimal draggable top bar: Pin on left, segmented action switcher (or clean title), Close on right.
@@ -1349,8 +1350,7 @@ type resultView struct {
 	qr                    bool
 	target                string
 	display               int64
-	cards                 []TranslationCard
-	retry                 func(context.Context, uint64, string)
+	card                  TranslationCard
 }
 
 func (p *ResultPanel) start(ctx context.Context, title, source, actionText, initial string, view resultView) (context.Context, uint64) {
@@ -1377,20 +1377,7 @@ func (p *ResultPanel) start(ctx context.Context, title, source, actionText, init
 		p.keepLines.Set(false)
 		p.mergedText, p.originalText = "", ""
 		p.speaking.Set("")
-		cards := append([]TranslationCard(nil), view.cards...)
-		for i := range cards {
-			cards[i].output = newStreamOutput(ui.NewSignal(""))
-		}
-		p.retryTranslation = nil
-		if view.retry != nil {
-			p.retryTranslation = func(id string) {
-				if child.Err() == nil {
-					view.retry(child, gen, id)
-				}
-			}
-		}
-		p.multiMode.Set(len(cards) > 0)
-		p.engineCards.Set(cards)
+		p.translation.Set(view.card)
 		p.sizeForResult(translation, view.ocrImage != nil)
 		p.ocrMode.Set(view.ocrImage != nil)
 		p.qrMode.Set(view.qr)
@@ -1408,6 +1395,7 @@ func (p *ResultPanel) start(ctx context.Context, title, source, actionText, init
 		p.statusIsError.Set(false)
 		p.elapsedText.Set("")
 		p.targetMenuOpen.Set(false)
+		p.modelMenuOpen.Set(false)
 		p.actionsMenuOpen.Set(false)
 		if translation {
 			p.target.Set(view.target)
@@ -1450,8 +1438,7 @@ func (p *ResultPanel) ShowNotice(ctx context.Context, opts NoticeOptions) {
 		p.barcodes.Set(nil)
 		p.clearVision()
 		p.speaking.Set("")
-		p.multiMode.Set(false)
-		p.engineCards.Set(nil)
+		p.translation.Set(TranslationCard{})
 		p.sizeForResult(false, false)
 		p.ocrMode.Set(false)
 		p.qrMode.Set(false)
@@ -1459,10 +1446,10 @@ func (p *ResultPanel) ShowNotice(ctx context.Context, opts NoticeOptions) {
 		p.markdownMode.Set(false)
 		p.noticeMode.Set(true)
 		p.noticeHint.Set(opts.Hint)
-		p.retryTranslation = nil
 		p.noticeWarning.Set(opts.IsWarning)
 		p.noticeActionLbl.Set(opts.ActionLabel)
 		p.targetMenuOpen.Set(false)
+		p.modelMenuOpen.Set(false)
 		p.actionsMenuOpen.Set(false)
 		if opts.Hint != "" {
 			p.win.SetSize(374, 232)
@@ -1505,9 +1492,9 @@ func (p *ResultPanel) StartSource(ctx context.Context, title, source, initial st
 	return p.start(ctx, title, source, source, initial, resultView{markdown: true})
 }
 
-// StartTranslation shares one panel generation across all cards and their retries.
-func (p *ResultPanel) StartTranslation(ctx context.Context, title, source, target string, display int64, cards []TranslationCard, retry func(context.Context, uint64, string)) (context.Context, uint64) {
-	return p.start(ctx, title, source, source, "", resultView{translation: true, target: target, display: display, cards: cards, retry: retry})
+// StartTranslation gives each model switch or retry a fresh request generation.
+func (p *ResultPanel) StartTranslation(ctx context.Context, title, source, target string, display int64, card TranslationCard) (context.Context, uint64) {
+	return p.start(ctx, title, source, source, "", resultView{translation: true, target: target, display: display, card: card})
 }
 
 // ContinuousOCREnabled reports whether OCR results should append continuously.
@@ -1538,7 +1525,6 @@ func (p *ResultPanel) ContinueOCR(ctx context.Context, title string, img *image.
 		p.qrMode.Set(false)
 		p.markdownMode.Set(false)
 		p.noticeMode.Set(false)
-		p.multiMode.Set(false)
 		p.showTranslation.Set(false)
 		p.showTarget.Set(false)
 		p.win.Show()
@@ -1622,52 +1608,17 @@ func (p *ResultPanel) visionActions() {
 	})
 }
 
-// AppendEngineDelta appends streaming text to one engine card if gen is current.
-func (p *ResultPanel) AppendEngineDelta(gen uint64, engineID, delta string) {
-	p.enqueue(gen, engineID, delta)
-}
-
-// SetEngineStatus updates one engine card's status and failure state.
-func (p *ResultPanel) SetEngineStatus(gen uint64, engineID, status string, failed bool) {
-	p.setEngineStatus(gen, engineID, status, failed, false)
-}
-
-func (p *ResultPanel) SetLanguagePackMissing(gen uint64, engineID, status string) {
-	p.setEngineStatus(gen, engineID, status, true, true)
-}
-
-func (p *ResultPanel) setEngineStatus(gen uint64, engineID, status string, failed, missingPack bool) {
-	if p == nil {
-		return
-	}
+// FinishTranslation drains only the current model's stream and sets its final status.
+func (p *ResultPanel) FinishTranslation(gen uint64, status string, failed, missingPack bool) {
 	p.win.Update(func() {
 		if !p.collect(gen) {
 			return
 		}
-		cards := p.engineCards.Peek()
-		next := make([]TranslationCard, len(cards))
-		copy(next, cards)
-		updated := false
-		for i := range next {
-			if next[i].ID == engineID {
-				p.endOutput(next[i].output)
-				next[i].Status = status
-				next[i].Failed = failed
-				next[i].MissingPack = missingPack
-				next[i].Done = true
-				updated = true
-				break
-			}
-		}
-		if updated {
-			p.engineCards.Set(next)
-		}
+		p.endOutput(p.output)
+		card := p.translation.Peek()
+		card.Status, card.Failed, card.MissingPack, card.Done = status, failed, missingPack, true
+		p.translation.Set(card)
 	})
-}
-
-// Append adds streamed text to the panel if gen is still current.
-func (p *ResultPanel) Append(gen uint64, delta string) {
-	p.enqueue(gen, "", delta)
 }
 
 // SetNoText is a completed recognition with no matches, not a service failure.
@@ -1757,9 +1708,6 @@ func (p *ResultPanel) Finish(gen uint64) {
 			return
 		}
 		p.endOutput(p.output)
-		for _, card := range p.engineCards.Peek() {
-			p.endOutput(card.output)
-		}
 	})
 }
 
@@ -1777,11 +1725,7 @@ func (p *ResultPanel) Cancel() {
 		cancel()
 	}
 	p.win.Update(func() {
-		if p.resetOutput(gen, p.body.Peek()) {
-			for _, card := range p.engineCards.Peek() {
-				card.output.reset(card.output.text.Peek())
-			}
-		}
+		p.resetOutput(gen, p.body.Peek())
 	})
 }
 

@@ -40,7 +40,8 @@ type BackupGeneral struct {
 }
 
 type BackupModels struct {
-	AnthropicModel     string              `json:"anthropicTranslationModel,omitempty"`
+	// Accept older v1 backups under strict decoding, but drop the retired field on import.
+	LegacyModel        string              `json:"anthropicTranslationModel,omitempty"`
 	Providers          []AIProvider        `json:"providers"`
 	DefaultTextModel   string              `json:"defaultTextModel"`
 	DefaultVisionModel string              `json:"defaultVisionModel"`
@@ -66,8 +67,7 @@ func NewBackup(cfg Config, actions []ai.Action) Backup {
 		General:   &BackupGeneral{cfg.Language, cfg.Appearance, cfg.LaunchAtLogin, cfg.PinOpacity, cfg.PinFollowSpaces},
 		Shortcuts: &cfg.Shortcuts, Capture: &cfg.Capture, Pin: &cfg.Pin, Output: &cfg.Output,
 		Models: &BackupModels{
-			AnthropicModel: cfg.AnthropicModel,
-			Providers:      cfg.Providers, DefaultTextModel: cfg.DefaultTextModel, DefaultVisionModel: cfg.DefaultVisionModel,
+			Providers: cfg.Providers, DefaultTextModel: cfg.DefaultTextModel, DefaultVisionModel: cfg.DefaultVisionModel,
 			TranslationModels: cfg.TranslationModels, TranslateTarget: cfg.TranslateTarget, OCREngine: cfg.OCREngine,
 			TranslationEngines: cfg.TranslationEngines,
 		},
@@ -176,6 +176,7 @@ func (b *Backup) prepare(local Config) error {
 	}
 	var imported Config
 	if m := b.Models; m != nil {
+		m.LegacyModel = ""
 		if m.TranslateTarget == "" || m.OCREngine == "" {
 			return errInvalidBackup
 		}

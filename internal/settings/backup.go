@@ -240,9 +240,6 @@ func (w *Window) stageBackup(b app.Backup) {
 		w.resetOutputDraft(*b.Output)
 	}
 	if m := b.Models; m != nil {
-		w.anthropicModel.Set(m.AnthropicModel)
-		w.anthropicKey.Set("")
-		w.deepLKey.Set("")
 		w.resetProviderDrafts(m.Providers)
 		w.providersErr.Set("")
 		w.defaultTextModel.Set(m.DefaultTextModel)

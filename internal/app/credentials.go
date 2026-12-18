@@ -103,8 +103,6 @@ func credentialCipher(configPath string, create bool) (cipher.AEAD, error) {
 // endpoint in the JSON must never route a saved credential to another host.
 func (cfg *Config) credentialSlots() map[string]*string {
 	slots := make(map[string]*string)
-	slots["translation:deepl"] = &cfg.DeepLKey
-	slots["translation:anthropic"] = &cfg.AnthropicKey
 	slots["upload:script"] = &cfg.Upload.Script
 	s3ID := fmt.Sprintf("upload:s3:%x", sha256.Sum256([]byte(cfg.Upload.S3.Endpoint)))
 	slots[s3ID+":access"] = &cfg.Upload.S3.AccessKey

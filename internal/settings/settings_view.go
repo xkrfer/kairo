@@ -372,23 +372,22 @@ type Window struct {
 	history []int
 	histPos int
 
-	langMode                                     *ui.Signal[string]
-	appearance                                   *ui.Signal[string]
-	pinOpacity                                   *ui.Signal[float64]
-	pinFollowSpaces                              *ui.Signal[bool]
-	launchAtLogin                                *ui.Signal[bool]
-	loginEnabled                                 bool
-	loginNotice                                  *ui.Signal[i18n.Key]
-	defaultTextModel                             *ui.Signal[string]
-	defaultVisionModel                           *ui.Signal[string]
-	translationModels                            *ui.Signal[[]translationDraft]
-	deepLKey, anthropicKey, anthropicModel       *ui.Signal[string]
-	translateTarget                              *ui.Signal[string]
-	translationEngines                           []app.TranslationEngine
-	ocrEngine                                    *ui.Signal[string]
-	speech                                       speechDraft
-	upload                                       uploadDraft
-	templates                                    []templateDraft
+	langMode           *ui.Signal[string]
+	appearance         *ui.Signal[string]
+	pinOpacity         *ui.Signal[float64]
+	pinFollowSpaces    *ui.Signal[bool]
+	launchAtLogin      *ui.Signal[bool]
+	loginEnabled       bool
+	loginNotice        *ui.Signal[i18n.Key]
+	defaultTextModel   *ui.Signal[string]
+	defaultVisionModel *ui.Signal[string]
+	translationModels  *ui.Signal[[]translationDraft]
+	translateTarget    *ui.Signal[string]
+	translationEngines []app.TranslationEngine
+	ocrEngine          *ui.Signal[string]
+	speech             speechDraft
+	upload             uploadDraft
+	templates          []templateDraft
 
 	// Capture settings signals.
 	capBorderWidth    *ui.Signal[int]
@@ -500,9 +499,6 @@ func newWindowState(cfg app.Config, callbacks Callbacks) *Window {
 		defaultTextModel:   ui.NewSignal(cfg.DefaultTextModel),
 		defaultVisionModel: ui.NewSignal(cfg.DefaultVisionModel),
 		translationModels:  ui.NewSignalFunc(translationDrafts(app.NormalizeConfig(cfg).TranslationModels), nil),
-		deepLKey:           ui.NewSignal(cfg.DeepLKey),
-		anthropicKey:       ui.NewSignal(cfg.AnthropicKey),
-		anthropicModel:     ui.NewSignal(cfg.AnthropicModel),
 		translateTarget:    ui.NewSignal(cfg.TranslateTarget),
 		translationEngines: cfg.TranslationEngines,
 		ocrEngine:          ui.NewSignal(cfg.OCREngine),
@@ -2398,9 +2394,6 @@ func (w *Window) save() {
 		DefaultTextModel:   strings.TrimSpace(w.defaultTextModel.Peek()),
 		DefaultVisionModel: strings.TrimSpace(w.defaultVisionModel.Peek()),
 		TranslationModels:  w.selectedTranslationModels(),
-		DeepLKey:           strings.TrimSpace(w.deepLKey.Peek()),
-		AnthropicKey:       strings.TrimSpace(w.anthropicKey.Peek()),
-		AnthropicModel:     strings.TrimSpace(w.anthropicModel.Peek()),
 		TranslateTarget:    w.translateTarget.Peek(),
 		TranslationEngines: w.translationEngines,
 		OCREngine:          strings.TrimSpace(w.ocrEngine.Peek()),
