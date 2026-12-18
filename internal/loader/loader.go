@@ -3,9 +3,7 @@ package loader
 import (
 	"math"
 	"sync"
-	"time"
 
-	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
@@ -453,8 +451,8 @@ type Props struct {
 	Ink       func(tk *theme.Tokens) [3]uint8  // optional ink RGB (default theme text)
 }
 
-// View mounts a shared 60fps Rose-curve loader bound to stateSig.
-// The ticker stops automatically when settled (Done/Error complete or Idle) or unmounted.
+// View mounts a shared display-paced Rose-curve loader bound to stateSig.
+// The frame loop stops automatically when settled (Done/Error complete or Idle) or unmounted.
 func View(stateSig *ui.Signal[State], props Props) ui.Element {
 	size := props.Size
 	if size <= 0 {
@@ -463,64 +461,29 @@ func View(stateSig *ui.Signal[State], props Props) ui.Element {
 	eng := newEngine(stateSig.Peek())
 	var box ui.Element
 
-	stopCh := make(chan struct{})
-	var stopOnce sync.Once
-	stopTicker := func() {
-		stopOnce.Do(func() { close(stopCh) })
-	}
-
-	var wakeMu sync.Mutex
-	running := false
-
-	startLoop := func() {
-		wakeMu.Lock()
-		if running {
-			wakeMu.Unlock()
-			return
-		}
-		running = true
-		wakeMu.Unlock()
-
-		go func() {
-			defer func() {
-				wakeMu.Lock()
-				running = false
-				wakeMu.Unlock()
-			}()
-			ticker := time.NewTicker(16 * time.Millisecond)
-			defer ticker.Stop()
-			last := time.Now()
-			for {
-				select {
-				case <-stopCh:
-					return
-				case now := <-ticker.C:
-					dt := now.Sub(last).Seconds()
-					last = now
-					keepGoing := eng.step(dt)
-					mygo.RunOnMain(func() {
-						box.Repaint()
-					})
-					if !keepGoing {
-						return
-					}
-				}
-			}
-		}()
+	loop := ui.OnFrame(func(f ui.Frame) bool {
+		keepGoing := eng.step(f.Delta.Seconds())
+		box.Repaint()
+		return keepGoing
+	})
+	if stateSig.Peek() == StateIdle {
+		loop.Stop()
 	}
 
 	ui.Watch(stateSig.Get, func(next, _ State) {
 		eng.setState(next, false)
 		box.Repaint()
 		if next != StateIdle {
-			startLoop()
+			loop.Start()
+		} else {
+			loop.Stop()
 		}
 	})
 	ui.Watch(globalParamRev.Get, func(_, _ int) {
 		eng.syncParams()
 		box.Repaint()
 		if stateSig.Peek() != StateIdle {
-			startLoop()
+			loop.Start()
 		}
 	})
 	if props.ReplayRev != nil {
@@ -528,14 +491,9 @@ func View(stateSig *ui.Signal[State], props Props) ui.Element {
 			eng.setState(stateSig.Peek(), true)
 			box.Repaint()
 			if stateSig.Peek() != StateIdle {
-				startLoop()
+				loop.Start()
 			}
 		})
-	}
-	ui.OnCleanup(stopTicker)
-
-	if stateSig.Peek() != StateIdle {
-		startLoop()
 	}
 
 	return ui.Box().Ref(&box).Style(

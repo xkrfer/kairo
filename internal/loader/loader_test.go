@@ -3,6 +3,9 @@ package loader
 import (
 	"math"
 	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestSampleCurveArcLengthUniformAndBounded(t *testing.T) {
@@ -48,4 +51,25 @@ func TestEngineMorphAndTerminalLifecycle(t *testing.T) {
 	if eng.markWrite < 0.99 || eng.curveAlpha > 0.01 {
 		t.Fatalf("Done terminal invalid: markWrite=%v curveAlpha=%v", eng.markWrite, eng.curveAlpha)
 	}
+}
+
+func TestViewFrameLoopLifecycle(t *testing.T) {
+	state := ui.NewSignal(StateWorking)
+	replay := ui.NewSignal(0)
+	v := ui.NewTester(func() {
+		View(state, Props{Size: 18, ReplayRev: replay})
+	}, 64, 64)
+	defer v.Close()
+
+	for range 5 {
+		v.Advance(16 * time.Millisecond)
+	}
+	state.Set(StateDone)
+	for range 40 {
+		v.Advance(16 * time.Millisecond)
+	}
+	replay.Set(1)
+	v.Advance(16 * time.Millisecond)
+	state.Set(StateIdle)
+	v.Frame()
 }
