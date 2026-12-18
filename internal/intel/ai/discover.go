@@ -24,8 +24,8 @@ type Model struct {
 	ToolCall    bool   `json:"toolCall,omitempty"`
 }
 
-// DiscoverModels lists available models via GET /v1/models (falling back to
-// /models if /v1/models returns 404) without an API key.
+// DiscoverModels lists available models without an API key. Unversioned bases
+// try /v1/models first and fall back to /models on 404.
 func DiscoverModels(ctx context.Context, baseURL string, client *http.Client) ([]Model, error) {
 	return DiscoverModelsWithKey(ctx, baseURL, "", client)
 }
@@ -64,7 +64,7 @@ func modelDiscoveryEndpoints(base string) []string {
 	switch {
 	case strings.HasSuffix(base, "/models"):
 		return []string{base}
-	case strings.HasSuffix(base, "/v1"):
+	case hasAPIVersion(base):
 		return []string{base + "/models"}
 	case strings.HasSuffix(base, "/chat/completions"):
 		return []string{strings.TrimSuffix(base, "/chat/completions") + "/models"}

@@ -10,6 +10,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -122,27 +124,28 @@ type responsesContentPart struct {
 	ImageURL string `json:"image_url,omitempty"`
 }
 
+var apiVersionSuffix = regexp.MustCompile(`/v[0-9]+$`)
+
+// A versioned API root such as /api/paas/v4 already supplies the version.
+func hasAPIVersion(base string) bool {
+	u, err := url.Parse(base)
+	return err == nil && apiVersionSuffix.MatchString(u.EscapedPath())
+}
+
 // Endpoint returns the resolved streaming endpoint URL.
 func (c *Client) Endpoint() string {
 	base := strings.TrimRight(c.BaseURL, "/")
+	suffix := "/chat/completions"
 	if c.Provider == ProviderResponses {
-		switch {
-		case strings.HasSuffix(base, "/responses"):
-			return base
-		case strings.HasSuffix(base, "/v1"):
-			return base + "/responses"
-		default:
-			return base + "/v1/responses"
-		}
+		suffix = "/responses"
 	}
-	switch {
-	case strings.HasSuffix(base, "/chat/completions"):
+	if strings.HasSuffix(base, suffix) {
 		return base
-	case strings.HasSuffix(base, "/v1"):
-		return base + "/chat/completions"
-	default:
-		return base + "/v1/chat/completions"
 	}
+	if !hasAPIVersion(base) {
+		base += "/v1"
+	}
+	return base + suffix
 }
 
 // Check tests text generation using the configured protocol. Listing models

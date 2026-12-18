@@ -52,6 +52,24 @@ func TestDiscoverModelsParsesAPICapabilities(t *testing.T) {
 	}
 }
 
+func TestDiscoverModelsUsesExplicitAPIVersion(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/paas/v4/models" {
+			t.Errorf("unexpected discovery path: %s", r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"glm-4"}]}`))
+	}))
+	defer srv.Close()
+	for _, path := range []string{"/api/paas/v4/", "/api/paas/v4/chat/completions"} {
+		models, err := DiscoverModels(context.Background(), srv.URL+path, srv.Client())
+		if err != nil || len(models) != 1 || models[0].Name != "glm-4" {
+			t.Fatalf("%s: models=%v, err=%v", path, models, err)
+		}
+	}
+}
+
 func TestDiscoverModelsFallsBackToModelsPath(t *testing.T) {
 	var paths []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
