@@ -8,51 +8,16 @@ import (
 	"github.com/ebitengine/purego"
 )
 
-// AppKit actions run on the main thread. Allocate each callback just once:
-// purego keeps callback trampolines for the lifetime of the process.
-var selectionAction func(int32, string, uint64)
-var onSelection = purego.NewCallback(func(action int32, text unsafe.Pointer, id uint64) {
-	if selectionAction != nil {
-		selectionAction(action, borrowedString(text), id)
-	}
-})
-
-func SelectionToolbar(chinese bool, action func(int32, string, uint64)) error {
-	lib, err := loadNativeLibrary()
-	if err != nil {
-		return err
-	}
-	selectionAction = action
-	var enabled, zh int32
-	if action != nil {
-		enabled = 1
-	}
-	if chinese {
-		zh = 1
-	}
-	lib.selectionToolbar(enabled, zh, onSelection)
-	return nil
-}
-
-type PlaybackState int32
+type PlaybackState uint8
 
 const (
 	PlaybackIdle PlaybackState = iota
-	PlaybackBegin
-	PlaybackPlaying
 	PlaybackPreparing
+	PlaybackPlaying
 	PlaybackFailed
 )
 
-func SelectionPlayback(token uint64, state PlaybackState) {
-	if state == PlaybackFailed {
-		state = PlaybackIdle
-	}
-	if lib, err := loadNativeLibrary(); err == nil {
-		lib.selectionPlayback(token, int32(state))
-	}
-}
-
+// purego keeps callback trampolines for the lifetime of the process.
 var panelAction func(int32)
 var onPanel = purego.NewCallback(func(action int32) {
 	if panelAction != nil {

@@ -34,23 +34,8 @@ func TestCaptionApplicationBridge(t *testing.T) {
 	}
 }
 
-func TestLiveCallbacksCopyBorrowedDataAndDropStaleAudio(t *testing.T) {
-	var selectText func(int32, unsafe.Pointer, uint64)
-	purego.RegisterFunc(&selectText, onSelection)
-	var received string
-	selectionAction = func(action int32, text string, id uint64) {
-		if action == 2 && id == 42 {
-			received = text
-		}
-	}
-	defer func() { selectionAction = nil; audio.Store(nil) }()
-	source := append([]byte(" 例文 "), 0)
-	selectText(2, unsafe.Pointer(&source[0]), 42)
-	clear(source)
-	if received != " 例文 " {
-		t.Fatal("selection callback lost text or token")
-	}
-
+func TestCaptionAudioCopiesBorrowedDataAndDropsStalePackets(t *testing.T) {
+	defer audio.Store(nil)
 	var send func(uint64, unsafe.Pointer, int32)
 	purego.RegisterFunc(&send, onAudio)
 	samples := make(chan []byte, 1)

@@ -165,9 +165,7 @@ func NewCoordinator(cfg Config, bundles ...*i18n.Manager) *Coordinator {
 		OnSwitchModel: func(source, target, modelRef string) {
 			c.translateSession(source, target, 0, 0, modelRef, true)
 		},
-		OnSpeak: func(text string, playback func(bridge.PlaybackState)) {
-			c.speakText(text, func(_ uint64, state bridge.PlaybackState) { playback(state) })
-		},
+		OnSpeak:     c.speakText,
 		OnStopSpeak: c.StopSpeaking,
 		OnOpenURL: func(raw string) {
 			if err := bridge.OpenURL(c.ctx, raw); err != nil {
@@ -187,9 +185,6 @@ func (c *Coordinator) Close() {
 	c.StopSpeaking()
 	c.OnCaptionChange = nil
 	c.stopCaptions()
-	if c.Config().SelectionToolbar {
-		_ = bridge.SelectionToolbar(false, nil)
-	}
 	if c.Config().Output.AdaptiveClipboard {
 		bridge.SetClipboardProjection("")
 	}

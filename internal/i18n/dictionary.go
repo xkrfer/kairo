@@ -497,10 +497,6 @@ const (
 	SettingsRate                        Key = "settings.speech.rate"
 	SettingsPitch                       Key = "settings.speech.pitch"
 	SettingsVolume                      Key = "settings.speech.volume"
-	SettingsSelectionToolbar            Key = "settings.selectionToolbar"
-	SettingsSelectionToolbarDesc        Key = "settings.selectionToolbar.desc"
-	SettingsSelectionAccess             Key = "settings.selectionToolbar.access"
-	SettingsSelectionGoogle             Key = "settings.selectionToolbar.google"
 	SettingsCaptions                    Key = "settings.captions"
 	CaptionRecognition                  Key = "settings.captions.recognition"
 	CaptionApplication                  Key = "settings.captions.application"
@@ -658,7 +654,6 @@ var allKeys = []Key{
 	SettingsCapture, SettingsPin, SettingsOutput,
 	SettingsSpeech, SettingsSpeechService, SettingsSpeechHint, SettingsSpeechCustom, SettingsSpeechScript, SettingsSpeechInvalid, SettingsSpeechVoice, SettingsSpeechModel, SettingsSpeechVolc, SettingsVoiceZH, SettingsVoiceEN, SettingsRate, SettingsPitch, SettingsVolume,
 	SettingsSpeechSelect, SettingsSpeechSelectVoice, SettingsSpeechAppIDPlaceholder, SettingsSpeechTokenPlaceholder,
-	SettingsSelectionToolbar, SettingsSelectionToolbarDesc, SettingsSelectionAccess, SettingsSelectionGoogle,
 	SettingsCaptions, CaptionRecognition, CaptionApplication, CaptionApplicationHint, CaptionAllApps, CaptionAppUnavailable, CaptionAudioHint,
 	CaptionEndpoint, CaptionEndpointHint, CaptionModel, CaptionLanguage, CaptionLanguageHint, CaptionKeyRequired, CaptionInvalidASR,
 	CaptionPolish, CaptionPolishHint, CaptionPolishModel, CaptionDefaultModel, CaptionPrompt, CaptionPromptHint,
@@ -1135,10 +1130,6 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsOCRHint:                     "静默复制、批量识别和隐私遮盖始终使用本机 Vision。",
 		SettingsCapture:                     "截屏",
 		SettingsSpeech:                      "语音朗读",
-		SettingsSelectionToolbar:            "划词工具栏",
-		SettingsSelectionToolbarDesc:        "在其他应用中选中文字后，显示复制、翻译、搜索和朗读按钮。需要辅助功能权限。",
-		SettingsSelectionAccess:             "请在系统设置的「隐私与安全性」中允许 Kairo 读取选中文字。",
-		SettingsSelectionGoogle:             "点击「搜索」会在浏览器中打开 Google，并将选中文字发送给 Google。",
 		SettingsCaptions:                    "实时字幕",
 		CaptionRecognition:                  "音频来源与语音识别",
 		CaptionApplication:                  "音频来源",
@@ -1682,10 +1673,6 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsOCRHint:                     "Silent copy, batch OCR and sensitive-line masking always use local Vision.",
 		SettingsCapture:                     "Capture",
 		SettingsSpeech:                      "Text to Speech",
-		SettingsSelectionToolbar:            "Selection Toolbar",
-		SettingsSelectionToolbarDesc:        "Show Copy, Translate, Search, and Read Aloud when you select text in other apps. Requires Accessibility access.",
-		SettingsSelectionAccess:             "Allow Kairo to read selected text in System Settings under Privacy & Security.",
-		SettingsSelectionGoogle:             "Choosing Search opens Google in your browser and sends the selected text to Google.",
 		SettingsCaptions:                    "Live Captions",
 		CaptionRecognition:                  "Audio source and speech recognition",
 		CaptionApplication:                  "Audio source",

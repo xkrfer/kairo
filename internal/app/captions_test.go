@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,20 +14,11 @@ import (
 	"testing"
 )
 
-func TestToolbarSearchEncodesSelection(t *testing.T) {
-	const text = " 日本語 &x=bad#fragment\n? + https://example.org"
-	u, err := url.Parse(selectionSearch(text))
-	if err != nil || u.Scheme != "https" || u.Host != "www.google.com" || len(u.Query()) != 1 || u.Query().Get("q") != text || u.Fragment != "" {
-		t.Fatal("selection was not passed as a single search query")
-	}
-}
-
 func TestCaptionSettingsPersistWithoutExposingKey(t *testing.T) {
 	cfg := DefaultConfig()
-	if cfg.SelectionToolbar || cfg.Captions.Polish || cfg.Captions.Style.Mode != "both" {
+	if cfg.Captions.Polish || cfg.Captions.Style.Mode != "both" {
 		t.Fatal("unexpected opt-in defaults")
 	}
-	cfg.SelectionToolbar = true
 	cfg.Captions.ASR.APIKey = "sample-speech-credential"
 	cfg.Captions.Style.Opacity = 0
 	cfg.Captions.Style.Mode = "original"
@@ -39,7 +29,7 @@ func TestCaptionSettingsPersistWithoutExposingKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := LoadConfigFrom(path)
-	if err != nil || got.Captions != cfg.Captions || !got.SelectionToolbar || got.Shortcuts.CaptionLock != cfg.Shortcuts.CaptionLock {
+	if err != nil || got.Captions != cfg.Captions || got.Shortcuts.CaptionLock != cfg.Shortcuts.CaptionLock {
 		t.Fatal("caption preferences did not round trip", err)
 	}
 	data, err := os.ReadFile(path)

@@ -11,7 +11,7 @@ import (
 	"github.com/xkrfer/kairo/internal/bridge"
 )
 
-func TestToolbarWaveformFollowsSystemPlayback(t *testing.T) {
+func TestWaveformFollowsSystemPlayback(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		playing := func() bool {
@@ -31,7 +31,7 @@ func TestToolbarWaveformFollowsSystemPlayback(t *testing.T) {
 	})
 }
 
-func TestToolbarSpeechCancellationAndSynthesisFailure(t *testing.T) {
+func TestSpeechCancellationAndSynthesisFailure(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		time.AfterFunc(50*time.Millisecond, cancel)

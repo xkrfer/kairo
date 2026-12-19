@@ -83,7 +83,7 @@ func (t TTSConfig) Service() tts.Service {
 	return tts.Service{}
 }
 
-func (c *Coordinator) speakText(text string, notify func(uint64, bridge.PlaybackState)) {
+func (c *Coordinator) speakText(text string, playback func(bridge.PlaybackState)) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return
@@ -93,12 +93,10 @@ func (c *Coordinator) speakText(text string, notify func(uint64, bridge.Playback
 	lang := speechLanguage(text)
 	ctx, cancel := context.WithCancel(c.ctx)
 	gen := c.speechGen
-	playback := func(state bridge.PlaybackState) { notify(gen, state) }
 	c.speechCancel = func() {
 		cancel()
 		playback(bridge.PlaybackIdle)
 	}
-	playback(bridge.PlaybackBegin)
 	go func() {
 		defer cancel()
 		remaining := text

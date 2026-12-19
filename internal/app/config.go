@@ -353,7 +353,6 @@ type UploadConfig = upload.Config
 
 // Config holds runtime preferences. Secret fields are excluded from JSON.
 type Config struct {
-	SelectionToolbar   bool                `json:"selectionToolbar"`
 	Captions           subtitle.Config     `json:"captions"`
 	TTS                TTSConfig           `json:"tts"`
 	BaseURL            string              `json:"baseURL"`

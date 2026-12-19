@@ -151,9 +151,6 @@ func start() {
 		importPending = false
 		saveMu.Unlock()
 		bundle.SetMode(normalized.Language)
-		if previous.SelectionToolbar != normalized.SelectionToolbar || previous.Language != normalized.Language {
-			coord.ConfigureToolbar(normalized.SelectionToolbar && !previous.SelectionToolbar)
-		}
 		coord.UpdateCaptions(previous)
 		refreshTray()
 		return nil
@@ -212,9 +209,6 @@ func start() {
 	coord.OpenTranslationSettings = settingsWin.ShowTranslation
 	coord.OpenCaptionSettings = settingsWin.ShowCaptions
 	coord.OnCaptionStyle = func() { settingsWin.SyncCaptionStyle(coord.Config().Captions.Style) }
-	if cfg.SelectionToolbar {
-		coord.ConfigureToolbar(false)
-	}
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		if settingsWin != nil {
 			settingsWin.Close()

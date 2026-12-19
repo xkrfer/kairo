@@ -116,7 +116,7 @@ var sidebarGroups = []navGroup{
 	{
 		titleKey: i18n.SettingsGroupBasics,
 		items: []navItem{
-			{idx: sectionGeneral, labelKey: i18n.SettingsGeneral, icon: lucide.SlidersHorizontal, badgeBg: macSlate, keywords: "general language opacity pin login selection toolbar google 通用 语言 贴图 透明度 启动 划词工具栏 搜索"},
+			{idx: sectionGeneral, labelKey: i18n.SettingsGeneral, icon: lucide.SlidersHorizontal, badgeBg: macSlate, keywords: "general language opacity pin login 通用 语言 贴图 透明度 启动"},
 			{idx: sectionShortcuts, labelKey: i18n.SettingsShortcuts, icon: lucide.Command, badgeBg: macDark, keywords: "shortcuts hotkey keybinding capture 快捷键 截图"},
 			{idx: sectionPermissions, labelKey: i18n.SettingsPermissions, icon: lucide.ShieldCheck, badgeBg: macBlue, keywords: "permissions screen recording accessibility 权限 屏幕录制 辅助功能"},
 		},
@@ -382,7 +382,6 @@ type Window struct {
 	appearance         *ui.Signal[string]
 	pinOpacity         *ui.Signal[float64]
 	pinFollowSpaces    *ui.Signal[bool]
-	selectionToolbar   *ui.Signal[bool]
 	launchAtLogin      *ui.Signal[bool]
 	loginEnabled       bool
 	loginNotice        *ui.Signal[i18n.Key]
@@ -509,7 +508,6 @@ func newWindowState(cfg app.Config, callbacks Callbacks) *Window {
 		appearance:         ui.NewSignal(cfg.Appearance),
 		pinOpacity:         ui.NewSignal(cfg.PinOpacity),
 		pinFollowSpaces:    ui.NewSignal(cfg.PinFollowSpaces),
-		selectionToolbar:   ui.NewSignal(cfg.SelectionToolbar),
 		launchAtLogin:      ui.NewSignal(cfg.LaunchAtLogin),
 		loginEnabled:       cfg.LaunchAtLogin,
 		loginNotice:        ui.NewSignal(i18n.Key("")),
@@ -831,7 +829,6 @@ func (w *Window) trackDraftSignals() {
 	w.appearance.Get()
 	w.pinOpacity.Get()
 	w.pinFollowSpaces.Get()
-	w.selectionToolbar.Get()
 	w.captions.config()
 	w.launchAtLogin.Get()
 	w.defaultTextModel.Get()
@@ -1395,21 +1392,6 @@ func (w *Window) generalSection() {
 			w.cardDivider()
 			w.loginItemRow()
 		})
-	})
-
-	ui.Column().Style(s.Width(s.Fill)).Children(func() {
-		w.settingsCard(func() {
-			w.settingRow(i18n.SettingsSelectionToolbar, i18n.SettingsSelectionToolbarDesc, func() {
-				choice.Switch(w.selectionToolbar, choice.SwitchProps{Size: theme.Small}).Label(func() string { return w.tr(i18n.SettingsSelectionToolbar) })
-			})
-			ui.Show(func() bool { return w.selectionToolbar.Get() && !w.accessOK.Get() }, func() {
-				w.cardDivider()
-				w.settingRow(i18n.SettingsPermissionAccessibility, i18n.SettingsSelectionAccess, func() {
-					w.ghostAction(lucide.ShieldCheck(), i18n.SettingsPermissions, true, 0, func() { w.navigate(sectionPermissions) })
-				})
-			})
-		})
-		w.cardFooter(i18n.SettingsSelectionGoogle)
 	})
 
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
@@ -2655,7 +2637,6 @@ func (w *Window) save(silent bool) {
 		OCREngine:          strings.TrimSpace(w.ocrEngine.Peek()),
 		TTS:                w.speech.config(),
 		Captions:           w.captions.config().Normalize(),
-		SelectionToolbar:   w.selectionToolbar.Peek(),
 		Language:           w.langMode.Peek(),
 		Appearance:         w.appearance.Peek(),
 		PinOpacity:         w.pinOpacity.Peek(),

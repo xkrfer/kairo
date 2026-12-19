@@ -138,7 +138,7 @@ func TestCaptionSourceRefreshDoesNotBroadenCapture(t *testing.T) {
 	}
 }
 
-func TestCaptionAndToolbarSave(t *testing.T) {
+func TestCaptionAutoSave(t *testing.T) {
 	cfg := app.DefaultConfig()
 	cfg.Language = app.LanguageEN
 	path := filepath.Join(t.TempDir(), "config.json")
@@ -149,17 +149,17 @@ func TestCaptionAndToolbarSave(t *testing.T) {
 		return nil
 	}})
 	defer w.Close()
-	v := ui.NewTester(w.view, 920, 680)
+	w.navigate(sectionCaptions)
+	v := ui.NewTester(w.view, 920, 1680)
 	defer v.Close()
-	if err := v.Click("Selection Toolbar"); err != nil {
+	if err := v.Click("Bold text"); err != nil {
 		t.Fatal(err)
 	}
 	w.flushAutoSave()
 	loaded, err := app.LoadConfigFrom(path)
-	if err != nil || !loaded.SelectionToolbar {
-		t.Fatal("default caption setup blocked toolbar save", err)
+	if err != nil || !loaded.Captions.Style.Bold {
+		t.Fatal("default caption setup blocked style save", err)
 	}
-	w.navigate(sectionCaptions)
 	w.captions.endpoint.Set(" wss://custom.example/recognize?mode=asr ")
 	v.Frame()
 	w.captions.key.Set("test-only")
@@ -183,24 +183,19 @@ func TestCaptionAndToolbarSave(t *testing.T) {
 	want.ASR.Endpoint, want.ASR.Model, want.ASR.Language, want.ASR.APIKey = "wss://custom.example/recognize?mode=asr", "my-asr", "ja", "test-only"
 	want.Application, want.Translator, want.Target = "com.apple.Safari", app.AppleTranslation, app.LanguageFR
 	want.Style.Opacity, want.Style.BackgroundColor, want.Style.TranslationColor, want.Style.Outline = 0, "#121212", "#FEEEEE", false
-	if !reopened.selectionToolbar.Peek() || reopened.captions.config() != want {
-		t.Fatal("autosaved toolbar and caption settings did not survive reopening")
+	want.Style.Bold = true
+	if reopened.captions.config() != want {
+		t.Fatal("autosaved caption settings did not survive reopening")
 	}
 }
 
-func TestToolbarAndCaptionNavigation(t *testing.T) {
+func TestCaptionNavigation(t *testing.T) {
 	cfg := app.DefaultConfig()
 	cfg.Language = app.LanguageZhCN
 	w := newWindowState(cfg, Callbacks{})
 	defer w.Close()
 	v := ui.NewTester(w.view, 760, 600)
 	defer v.Close()
-	if w.selectionToolbar.Peek() || !v.HasText("Google") {
-		t.Fatal("selection toolbar must be opt-in and disclose Google Search")
-	}
-	if err := v.Click("划词工具栏"); err != nil || !w.selectionToolbar.Peek() || !v.HasText("隐私与安全性") {
-		t.Fatal(err, v.Texts())
-	}
 	w.search.Set("asr")
 	v.Frame()
 	if err := v.Click("实时字幕"); err != nil || !v.HasText("WebSocket 地址") || !v.HasText("所有应用的声音") {
