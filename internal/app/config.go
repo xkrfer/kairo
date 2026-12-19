@@ -12,6 +12,7 @@ import (
 	"github.com/xkrfer/kairo/internal/bridge"
 	"github.com/xkrfer/kairo/internal/capture"
 	"github.com/xkrfer/kairo/internal/intel/tts"
+	"github.com/xkrfer/kairo/internal/subtitle"
 	"github.com/xkrfer/kairo/internal/upload"
 )
 
@@ -87,6 +88,10 @@ type ShortcutConfig struct {
 	ManualTranslation   string `json:"manualTranslation,omitempty"`
 	Delay               string `json:"delay,omitempty"`
 	FullScreen          string `json:"fullScreen,omitempty"`
+	Captions            string `json:"captions,omitempty"`
+	CaptionPause        string `json:"captionPause,omitempty"`
+	CaptionLock         string `json:"captionLock,omitempty"`
+	CaptionMode         string `json:"captionMode,omitempty"`
 }
 
 // DefaultShortcuts returns the PRD default global shortcuts.
@@ -348,6 +353,8 @@ type UploadConfig = upload.Config
 
 // Config holds runtime preferences. Secret fields are excluded from JSON.
 type Config struct {
+	SelectionToolbar   bool                `json:"selectionToolbar"`
+	Captions           subtitle.Config     `json:"captions"`
 	TTS                TTSConfig           `json:"tts"`
 	BaseURL            string              `json:"baseURL"`
 	Provider           string              `json:"provider"`
@@ -377,6 +384,7 @@ type Config struct {
 func DefaultConfig() Config {
 	return Config{
 		TTS:             normalizeTTS(TTSConfig{}),
+		Captions:        subtitle.DefaultConfig(),
 		TranslateEngine: "",
 		OCREngine:       EngineSystem,
 		TranslateTarget: TranslateTargetAuto,
@@ -505,6 +513,11 @@ func sanitizeConfig(cfg Config) Config {
 	cfg.Model = strings.TrimSpace(cfg.Model)
 	cfg.VisionModel = strings.TrimSpace(cfg.VisionModel)
 	cfg.TranslateTarget = normalizeTranslateTarget(cfg.TranslateTarget)
+	cfg.Captions = cfg.Captions.Normalize()
+	cfg.Captions.Target = normalizeTranslateTarget(cfg.Captions.Target)
+	if cfg.Captions.Target == TranslateTargetAuto {
+		cfg.Captions.Target = LanguageZhCN
+	}
 	cfg.Language = normalizeLanguage(cfg.Language)
 	cfg.Appearance = normalizeAppearance(cfg.Appearance)
 	if cfg.PinOpacity < 0.1 || cfg.PinOpacity > 1.0 {

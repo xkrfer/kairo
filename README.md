@@ -134,6 +134,19 @@ Choose **Type to Translate** from the menu bar or edit the original text from a 
 2. Configure OpenAI-compatible models in **AI Models** and add them in **Translate**. Kairo uses one model at a time, starting with the first enabled model that supports the input. When several are available, click anywhere in the **Provider / Model** header above the translation to switch services and translate again. Changing the target language keeps the selected model. Switching back to a previous language reuses completed results in the same session. **Replace selection** is available for editable selections that support macOS Accessibility. If verification fails, copy the translation instead.
 3. In **Text to Speech**, choose macOS, Edge TTS, OpenAI, Gemini, Volcengine, or a custom JavaScript provider. Kairo falls back to macOS speech if online synthesis fails.
 
+### Selection toolbar
+
+Enable the toolbar in **Preferences → General** and grant Accessibility access. Drag to select text or double-click a word in another app to copy, translate, search Google or read aloud. Showing the toolbar reads the selection through Accessibility without changing the clipboard or making a network request. Clicking Search sends the query to your browser and Google. If an app doesn't expose a readable selection, try ⌥ D for manual translation.
+
+### Live bilingual captions
+
+1. In **Preferences → Live Captions**, configure an OpenAI Realtime transcription service. The defaults are `wss://api.openai.com/v1/realtime?intent=transcription` and `gpt-live-transcribe`. Kairo splits audio locally for this model and `gpt-transcribe`. Other models require server-side voice activity detection. For a compatible service, enter its full WebSocket URL. Only loopback addresses may use `ws://`. Enter the key in the dedicated field, never in the URL.
+2. Choose the spoken language and translation target. Bilingual mode uses a service from Translation. Choose originals only to turn off translation. Optional AI editing uses a separate model from AI Models and starts off. Drafts appear immediately. Only finalized speech goes to the editor and translator. If editing fails or times out, translation uses the original transcript.
+3. Start Live Captions from the menu bar. Check the audio source and recipients, then grant Screen & System Audio Recording permission. The default captures all system audio except Kairo, with no microphone input. Limit capture to an app by entering its bundle ID, such as `com.apple.Safari`. If the app disappears or recognition disconnects, captions pause. Resume to pick up live audio.
+4. Drag to move the panel or resize its width. Hover for mode, text size and locking controls. Locking passes clicks through to the player while captions continue. The menu bar lets you unlock, reset position, pause or stop. Preferences → Shortcuts offers start/stop, pause/resume, lock and mode bindings.
+
+Online recognition receives audio. Online editing and translation each receive text when enabled and may incur separate charges. Pausing or stopping ends capture and cancels requests. Kairo does not save audio or transcripts. Each provider has its own retention policy. Caption settings and the toolbar switch are local to this Mac. Backups exclude recognition keys.
+
 ### Privacy and storage
 
 Screenshots, annotations, pins, Vision OCR, Apple translation and system dictionary lookup work locally without an API key. Online translation sends the source text only to the selected service. Offline failures do not trigger an online fallback. AI actions and model-based OCR send text or images to configured services. Online speech services receive the text you ask them to read.

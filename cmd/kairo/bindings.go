@@ -22,6 +22,8 @@ func desiredBindings(c *app.Coordinator, sc app.ShortcutConfig, custom []ai.Acti
 		sc.LongShot: c.StartLongShot, sc.RecordArea: c.StartRecording, sc.Shelf: c.ShowShelf,
 		sc.ManualTranslation: c.ManualTranslation, sc.Delay: func() { c.DelayCapture(5) },
 		sc.FullScreen: func() { c.QuickCapture(false) },
+		sc.Captions:   c.ToggleCaptions, sc.CaptionPause: c.PauseCaptions,
+		sc.CaptionLock: c.LockCaptions, sc.CaptionMode: c.CycleCaptions,
 	}
 	delete(b, "")
 	for _, act := range custom {
