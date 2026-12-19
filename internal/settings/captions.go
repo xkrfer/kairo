@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -105,61 +104,6 @@ func (w *Window) captionSourcePicker() {
 		if expanded {
 			apps.Set(load())
 		}
-	})
-}
-
-func (w *Window) captionLocalePicker() {
-	load := func() []field.SelectOption {
-		if w.cb.AppleSpeechLocales == nil {
-			return nil
-		}
-		var rows []field.SelectOption
-		for _, locale := range w.cb.AppleSpeechLocales() {
-			if locale.Available && locale.ID != "" {
-				rows = append(rows, field.SelectOption{Value: locale.ID, Label: locale.Name})
-			}
-		}
-		return rows
-	}
-	locales := ui.NewSignalFunc[[]field.SelectOption](nil, nil)
-	loading := ui.NewSignal(false)
-	post := ui.Current().Post
-	disposed := false
-	ui.OnCleanup(func() { disposed = true })
-	refresh := func() {
-		if w.win == nil {
-			locales.Set(load())
-			return
-		}
-		if loading.Peek() {
-			return
-		}
-		loading.Set(true)
-		go func() {
-			rows := load()
-			post(func() {
-				if !disposed {
-					locales.Set(rows)
-					loading.Set(false)
-				}
-			})
-		}()
-	}
-	refresh()
-	selected := w.captions.appleLocale
-	serviceRow(w.tr(i18n.CaptionSourceLanguage), func() {
-		open := w.compactSelect(selected, locales.Get, selected.Get, s.Fill)
-		ui.Watch(open.Get, func(expanded, _ bool) {
-			if expanded {
-				refresh()
-			}
-		})
-	})
-	ui.Show(func() bool {
-		id := selected.Get()
-		return !loading.Get() && !slices.ContainsFunc(locales.Get(), func(row field.SelectOption) bool { return row.Value == id })
-	}, func() {
-		ui.Text(w.tr(i18n.CaptionAppleUnavailable)).Style(s.FontSize(12), s.TextColor(theme.TokensOf().Error), s.Padding(0, tcCardPadX, 11))
 	})
 }
 

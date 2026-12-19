@@ -60,10 +60,14 @@ final class CaptionAnalyzer: CaptionTranscriber, @unchecked Sendable {
         guard let model = await DictationTranscriber.installedLocales.first(where: match) else {
             throw CaptionAudioFailure.unsupportedLanguage
         }
+        let speech = dictation(model)
+        return try await CaptionAnalyzer(module: speech, text: { $0.text }, emit: emit, failed: failed)
+    }
+
+    static func dictation(_ locale: Locale) -> DictationTranscriber {
         var preset = DictationTranscriber.Preset.progressiveLongDictation
         preset.reportingOptions.insert(.frequentFinalization)
-        let speech = DictationTranscriber(locale: model, preset: preset)
-        return try await CaptionAnalyzer(module: speech, text: { $0.text }, emit: emit, failed: failed)
+        return DictationTranscriber(locale: locale, preset: preset)
     }
 
     private init<M: SpeechModule>(module: M, text: @escaping (M.Result) -> AttributedString,

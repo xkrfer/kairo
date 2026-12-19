@@ -49,6 +49,7 @@ type SpeechLocale struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	Available bool   `json:"available"`
+	Reserved  bool   `json:"reserved"`
 }
 
 func AppleSpeechLocales(language string) []SpeechLocale {

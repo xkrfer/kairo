@@ -67,6 +67,7 @@ type Callbacks struct {
 	RefreshPermissions     func(ctx context.Context) (bridge.PermissionState, error)
 	CaptionApplications    func() []bridge.CaptionApplication
 	AppleSpeechLocales     func() []bridge.SpeechLocale
+	UpdateSpeechAsset      func(context.Context, string, bool, func(int)) error
 	OpenPermissionSettings func(ctx context.Context, screenRecording bool) error
 	Actions                func() []ai.Action
 	SaveActions            func([]ai.Action) error
@@ -394,6 +395,7 @@ type Window struct {
 	ocrEngine          *ui.Signal[string]
 	speech             speechDraft
 	captions           captionDraft
+	speechAssets       speechAssetState
 	upload             uploadDraft
 	templates          []templateDraft
 
@@ -520,6 +522,7 @@ func newWindowState(cfg app.Config, callbacks Callbacks) *Window {
 		ocrEngine:          ui.NewSignal(cfg.OCREngine),
 		speech:             newSpeechDraft(cfg.TTS),
 		captions:           newCaptionDraft(normalized.Captions),
+		speechAssets:       newSpeechAssetState(),
 		upload:             newUploadDraft(cfg.Upload),
 		backupSelection:    make(map[int]*ui.Signal[bool]),
 		providersRev:       ui.NewSignal(0),
@@ -926,6 +929,8 @@ func (w *Window) trackDraftSignals() {
 
 func (w *Window) view() {
 	applyAppearance(w.appearance.Peek())
+	ui.Watch(w.captions.provider.Get, func(_, _ string) { w.cancelSpeechAsset() })
+	ui.Watch(w.captions.appleLocale.Get, func(_, _ string) { w.cancelSpeechAsset() })
 	ui.Watch(w.appearance.Get, func(mode, prev string) {
 		if prev == mode {
 			return

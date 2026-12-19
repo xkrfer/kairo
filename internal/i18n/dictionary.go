@@ -507,6 +507,18 @@ const (
 	CaptionAppleSpeech                  Key = "settings.captions.appleSpeech"
 	CaptionRealtime                     Key = "settings.captions.realtime"
 	CaptionSourceLanguage               Key = "settings.captions.sourceLanguage"
+	CaptionLanguages                    Key = "settings.captions.languages"
+	CaptionSearchLanguage               Key = "settings.captions.searchLanguage"
+	CaptionNoLanguage                   Key = "settings.captions.noLanguage"
+	CaptionInstalled                    Key = "settings.captions.installed"
+	CaptionDownload                     Key = "settings.captions.download"
+	CaptionDownloading                  Key = "settings.captions.downloading"
+	CaptionAssetFailed                  Key = "settings.captions.assetFailed"
+	CaptionAssetLimit                   Key = "settings.captions.assetLimit"
+	CaptionAssetHint                    Key = "settings.captions.assetHint"
+	CaptionAssetRelease                 Key = "settings.captions.assetRelease"
+	CaptionAssetReleased                Key = "settings.captions.assetReleased"
+	CaptionAssetRefresh                 Key = "settings.captions.assetRefresh"
 	CaptionAppleUnavailable             Key = "settings.captions.appleUnavailable"
 	CaptionAppleHint                    Key = "settings.captions.appleHint"
 	CaptionAudioHint                    Key = "settings.captions.audioHint"
@@ -662,6 +674,7 @@ var allKeys = []Key{
 	SettingsSpeechSelect, SettingsSpeechSelectVoice, SettingsSpeechAppIDPlaceholder, SettingsSpeechTokenPlaceholder,
 	SettingsCaptions, CaptionRecognition, CaptionApplication, CaptionApplicationHint, CaptionAllApps, CaptionAppUnavailable,
 	CaptionProvider, CaptionAppleSpeech, CaptionRealtime, CaptionSourceLanguage, CaptionAppleUnavailable, CaptionAppleHint, CaptionAudioHint,
+	CaptionLanguages, CaptionSearchLanguage, CaptionNoLanguage, CaptionInstalled, CaptionDownload, CaptionDownloading, CaptionAssetFailed, CaptionAssetLimit, CaptionAssetHint, CaptionAssetRelease, CaptionAssetReleased, CaptionAssetRefresh,
 	CaptionEndpoint, CaptionEndpointHint, CaptionModel, CaptionLanguage, CaptionLanguageHint, CaptionKeyRequired, CaptionInvalidASR,
 	CaptionPolish, CaptionPolishHint, CaptionPolishModel, CaptionDefaultModel, CaptionPrompt, CaptionPromptHint,
 	CaptionMode, CaptionBoth, CaptionOriginalOnly, CaptionTranslationOnly, CaptionTranslator, CaptionFirstService, CaptionApple, CaptionNoService, CaptionTarget,
@@ -1147,6 +1160,18 @@ var dictionaries = map[Locale]map[Key]string{
 		CaptionAppleSpeech:                  "Apple Speech（本机）",
 		CaptionRealtime:                     "OpenAI Realtime / 兼容服务",
 		CaptionSourceLanguage:               "源语言",
+		CaptionLanguages:                    "下载语言",
+		CaptionSearchLanguage:               "搜索语言或地区，如日语、ja-JP",
+		CaptionNoLanguage:                   "没有匹配的语言",
+		CaptionInstalled:                    "已安装",
+		CaptionDownload:                     "下载并使用",
+		CaptionDownloading:                  "正在下载",
+		CaptionAssetFailed:                  "操作失败，请检查网络和可用空间后重试。",
+		CaptionAssetLimit:                   "已达系统保留上限，请先取消保留其他语言。",
+		CaptionAssetHint:                    "从 Apple 下载语音模型，完成后切换源语言。取消保留可腾出名额，模型由系统管理。",
+		CaptionAssetRelease:                 "取消保留",
+		CaptionAssetReleased:                "已取消保留",
+		CaptionAssetRefresh:                 "刷新语言列表",
 		CaptionAppleUnavailable:             "本机暂时无法识别所选语言。请选择本机可用的语言，或手动切换识别服务。",
 		CaptionAppleHint:                    "音频只在本机处理。需要系统录音权限，旧版 macOS 还需语音识别权限。启用在线润色或翻译时，相应服务会收到字幕文本。",
 		CaptionAudioHint:                    "从菜单栏启动字幕并确认后，Kairo 会将所选系统音频发送至识别服务。需要系统录音权限。",
@@ -1696,6 +1721,18 @@ var dictionaries = map[Locale]map[Key]string{
 		CaptionAppleSpeech:                  "Apple Speech (on device)",
 		CaptionRealtime:                     "OpenAI Realtime / compatible",
 		CaptionSourceLanguage:               "Source language",
+		CaptionLanguages:                    "Download languages",
+		CaptionSearchLanguage:               "Search languages or regions, e.g. Japanese, ja-JP",
+		CaptionNoLanguage:                   "No matching languages",
+		CaptionInstalled:                    "Installed",
+		CaptionDownload:                     "Download and use",
+		CaptionDownloading:                  "Downloading",
+		CaptionAssetFailed:                  "Check your connection and free space, then retry.",
+		CaptionAssetLimit:                   "Reservation limit reached. Release another language first.",
+		CaptionAssetHint:                    "Downloads speech models from Apple and switches the source language when ready. Release a reservation to free a slot. macOS manages the files.",
+		CaptionAssetRelease:                 "Release reservation",
+		CaptionAssetReleased:                "Reservation released",
+		CaptionAssetRefresh:                 "Refresh languages",
 		CaptionAppleUnavailable:             "On-device recognition is unavailable for this language. Choose an installed language or switch providers manually.",
 		CaptionAppleHint:                    "Audio stays on this Mac. System audio recording access is required. Older macOS versions also require speech recognition access. Online editing and translation receive text when enabled.",
 		CaptionAudioHint:                    "Start captions from the menu bar. Once you confirm, Kairo sends the selected system audio to the recognition service. This requires system audio recording permission.",

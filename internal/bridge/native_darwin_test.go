@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -45,10 +46,25 @@ func TestAppleSpeechLocaleBridge(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for _, locale := range locales {
-		if !locale.Available || locale.ID == "" || locale.Name == "" || seen[locale.ID] {
+		if locale.ID == "" || locale.Name == "" || seen[locale.ID] {
 			t.Fatal("invalid on-device speech locale")
 		}
 		seen[locale.ID] = true
+	}
+}
+
+func TestAppleSpeechAssetRejectsMissingLocale(t *testing.T) {
+	if os.Getenv("KAIRO_NATIVE_LIB") == "" {
+		t.Skip("requires a built macOS bridge")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := UpdateSpeechAsset(ctx, "und-ZZ", false, nil); err != ErrSpeechAssetUnavailable {
+		t.Fatal(err)
+	}
+	cancel()
+	if err := UpdateSpeechAsset(ctx, "ja-JP", false, nil); err != context.Canceled {
+		t.Fatal(err)
 	}
 }
 
