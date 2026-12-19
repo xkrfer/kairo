@@ -9,8 +9,83 @@ import (
 	"github.com/xkrfer/kairo/internal/app"
 	"github.com/xkrfer/kairo/internal/bridge"
 	"github.com/xkrfer/kairo/internal/i18n"
+	"github.com/xkrfer/kairo/internal/intel/asr"
 	"github.com/xkrfer/kairo/internal/subtitle"
 )
+
+func TestCaptionRecognitionProvider(t *testing.T) {
+	cfg := app.DefaultConfig()
+	cfg.Language = app.LanguageEN
+	locales := []bridge.SpeechLocale{
+		{ID: "en-US", Name: "English (US)", Available: true},
+		{ID: "zh-CN", Name: "Mandarin (China)", Available: true},
+		{ID: "fr-FR", Name: "French (France)"},
+	}
+	w := newWindowState(cfg, Callbacks{AppleSpeechLocales: func() []bridge.SpeechLocale { return locales }})
+	defer w.Close()
+	w.navigate(sectionCaptions)
+	v := ui.NewTester(w.view, 920, 840)
+	defer v.Close()
+	click := func(label string) {
+		t.Helper()
+		if err := v.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		v.Advance(300 * time.Millisecond)
+	}
+	const apple, realtime = "Apple Speech (on device)", "OpenAI Realtime / compatible"
+	if got := w.captions.config().ASR; got.Provider != asr.Apple || got.AppleLocale != "en-US" || !v.HasText(apple) || !v.HasText("Audio stays on this Mac") {
+		t.Fatal("expected on-device recognition in US English by default", v.Texts())
+	}
+	for _, text := range []string{"WebSocket URL", "API Key", "Speech model", "Enter an API key", "sends the selected system audio"} {
+		if v.HasText(text) {
+			t.Errorf("Apple Speech shows %q", text)
+		}
+	}
+	click("English (US)")
+	if v.HasText("French (France)") || v.HasText("Auto-detect") {
+		t.Fatal("offered an unavailable or automatic language")
+	}
+	click("Mandarin (China)")
+	click(apple)
+	click(realtime)
+	if !v.HasText("WebSocket URL") || !v.HasText("Enter an API key") || !v.HasText("sends the selected system audio") || v.HasText("Source language") {
+		t.Fatal("missing Realtime fields or warnings", v.Texts())
+	}
+	click("WebSocket URL")
+	v.Key(ui.Cmd, ui.KeyA)
+	v.Type("wss://custom.example/asr")
+	click("Speech model")
+	v.Key(ui.Cmd, ui.KeyA)
+	v.Type("custom-model")
+	click("API Key")
+	v.Type("test-only")
+	click("Language")
+	v.Type("ja")
+	click(realtime)
+	click(apple)
+	want := cfg.Captions.ASR
+	want.Endpoint, want.Model = "wss://custom.example/asr", "custom-model"
+	want.AppleLocale, want.APIKey, want.Language = "zh-CN", "test-only", "ja"
+	if w.captions.config().ASR != want || !v.HasText("Mandarin (China)") || v.HasText("WebSocket URL") {
+		t.Fatal("switching to Apple Speech changed the saved locale or Realtime settings")
+	}
+	locales = locales[:1]
+	click("Mandarin (China)")
+	if !v.HasText("zh-CN") || !v.HasText("On-device recognition is unavailable") || w.captions.config().ASR != want {
+		t.Fatal("a missing locale must remain selected until the user chooses a replacement")
+	}
+	click("English (US)")
+	if v.HasText("On-device recognition is unavailable") {
+		t.Fatal("warning remained after selecting an installed language")
+	}
+	click(apple)
+	click(realtime)
+	want.Provider, want.AppleLocale = asr.Realtime, "en-US"
+	if w.captions.config().ASR != want || v.HasText("Enter an API key") {
+		t.Fatal("switching back to Realtime lost the key or language preferences")
+	}
+}
 
 func TestCaptionPreferences(t *testing.T) {
 	cfg := app.DefaultConfig()
@@ -20,7 +95,7 @@ func TestCaptionPreferences(t *testing.T) {
 		{ModelRef: app.SystemDictionary, Enabled: true}, {ModelRef: "local/editor", Enabled: false},
 		{ModelRef: "removed/model", Enabled: true}, {ModelRef: "local/translate", Enabled: true}, {ModelRef: app.AppleTranslation, Enabled: true},
 	}
-	cfg.Captions.ASR.APIKey = "test-only"
+	cfg.Captions.ASR.Provider, cfg.Captions.ASR.APIKey = asr.Realtime, "test-only"
 	w := newWindowState(cfg, Callbacks{CaptionApplications: func() []bridge.CaptionApplication {
 		return []bridge.CaptionApplication{{ID: "com.apple.Safari", Name: "Safari"}}
 	}})
@@ -165,6 +240,7 @@ func TestCaptionAutoSave(t *testing.T) {
 	w.captions.key.Set("test-only")
 	w.captions.model.Set("my-asr")
 	w.captions.language.Set(" JA ")
+	w.captions.appleLocale.Set("zh-CN")
 	w.captions.application.Set(" com.apple.Safari ")
 	w.captions.target.Set(app.LanguageFR)
 	w.captions.translator.Set(app.AppleTranslation)
@@ -181,6 +257,7 @@ func TestCaptionAutoSave(t *testing.T) {
 	defer reopened.Close()
 	want := cfg.Captions
 	want.ASR.Endpoint, want.ASR.Model, want.ASR.Language, want.ASR.APIKey = "wss://custom.example/recognize?mode=asr", "my-asr", "ja", "test-only"
+	want.ASR.AppleLocale = "zh-CN"
 	want.Application, want.Translator, want.Target = "com.apple.Safari", app.AppleTranslation, app.LanguageFR
 	want.Style.Opacity, want.Style.BackgroundColor, want.Style.TranslationColor, want.Style.Outline = 0, "#121212", "#FEEEEE", false
 	want.Style.Bold = true
@@ -198,8 +275,11 @@ func TestCaptionNavigation(t *testing.T) {
 	defer v.Close()
 	w.search.Set("asr")
 	v.Frame()
-	if err := v.Click("实时字幕"); err != nil || !v.HasText("WebSocket 地址") || !v.HasText("所有应用的声音") {
+	if err := v.Click("实时字幕"); err != nil || !v.HasText("Apple Speech（本机）") || !v.HasText("所有应用的声音") {
 		t.Fatal(err, v.Texts())
+	}
+	if !v.HasText("en-US") || !v.HasText("本机暂时无法识别所选语言") || v.HasText("WebSocket 地址") {
+		t.Fatal("missing locale information should leave Apple Speech selected and show a warning", v.Texts())
 	}
 	w.navigate(sectionShortcuts)
 	v.Frame()

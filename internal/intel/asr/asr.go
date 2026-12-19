@@ -17,15 +17,20 @@ import (
 )
 
 const (
-	DefaultEndpoint = "wss://api.openai.com/v1/realtime?intent=transcription"
-	DefaultModel    = "gpt-live-transcribe"
+	Apple              = "apple"
+	Realtime           = "realtime"
+	DefaultAppleLocale = "en-US"
+	DefaultEndpoint    = "wss://api.openai.com/v1/realtime?intent=transcription"
+	DefaultModel       = "gpt-live-transcribe"
 )
 
 type Config struct {
-	Endpoint string `json:"endpoint"`
-	APIKey   string `json:"-"`
-	Model    string `json:"model"`
-	Language string `json:"language"`
+	Provider    string `json:"provider"`
+	AppleLocale string `json:"appleLocale"`
+	Endpoint    string `json:"endpoint"`
+	APIKey      string `json:"-"`
+	Model       string `json:"model"`
+	Language    string `json:"language"`
 }
 
 // Event replaces the text for one speech turn. The final transcript may be empty.
@@ -36,11 +41,21 @@ type Event struct {
 }
 
 func (c Config) Validate() error {
+	if c.Provider == Apple {
+		tag, err := language.Parse(c.AppleLocale)
+		if err != nil || tag == language.Und {
+			return errors.New("choose a spoken language for Apple Speech")
+		}
+		return nil
+	}
 	_, err := c.normalized()
 	return err
 }
 
 func (c Config) normalized() (Config, error) {
+	if c.Provider != Realtime {
+		return Config{}, errors.New("not a Realtime transcription provider")
+	}
 	c.Endpoint = strings.TrimSpace(c.Endpoint)
 	c.APIKey = strings.TrimSpace(c.APIKey)
 	c.Model = strings.TrimSpace(c.Model)

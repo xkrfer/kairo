@@ -503,6 +503,12 @@ const (
 	CaptionApplicationHint              Key = "settings.captions.applicationHint"
 	CaptionAllApps                      Key = "settings.captions.allApps"
 	CaptionAppUnavailable               Key = "settings.captions.appUnavailable"
+	CaptionProvider                     Key = "settings.captions.provider"
+	CaptionAppleSpeech                  Key = "settings.captions.appleSpeech"
+	CaptionRealtime                     Key = "settings.captions.realtime"
+	CaptionSourceLanguage               Key = "settings.captions.sourceLanguage"
+	CaptionAppleUnavailable             Key = "settings.captions.appleUnavailable"
+	CaptionAppleHint                    Key = "settings.captions.appleHint"
 	CaptionAudioHint                    Key = "settings.captions.audioHint"
 	CaptionEndpoint                     Key = "settings.captions.endpoint"
 	CaptionEndpointHint                 Key = "settings.captions.endpointHint"
@@ -654,7 +660,8 @@ var allKeys = []Key{
 	SettingsCapture, SettingsPin, SettingsOutput,
 	SettingsSpeech, SettingsSpeechService, SettingsSpeechHint, SettingsSpeechCustom, SettingsSpeechScript, SettingsSpeechInvalid, SettingsSpeechVoice, SettingsSpeechModel, SettingsSpeechVolc, SettingsVoiceZH, SettingsVoiceEN, SettingsRate, SettingsPitch, SettingsVolume,
 	SettingsSpeechSelect, SettingsSpeechSelectVoice, SettingsSpeechAppIDPlaceholder, SettingsSpeechTokenPlaceholder,
-	SettingsCaptions, CaptionRecognition, CaptionApplication, CaptionApplicationHint, CaptionAllApps, CaptionAppUnavailable, CaptionAudioHint,
+	SettingsCaptions, CaptionRecognition, CaptionApplication, CaptionApplicationHint, CaptionAllApps, CaptionAppUnavailable,
+	CaptionProvider, CaptionAppleSpeech, CaptionRealtime, CaptionSourceLanguage, CaptionAppleUnavailable, CaptionAppleHint, CaptionAudioHint,
 	CaptionEndpoint, CaptionEndpointHint, CaptionModel, CaptionLanguage, CaptionLanguageHint, CaptionKeyRequired, CaptionInvalidASR,
 	CaptionPolish, CaptionPolishHint, CaptionPolishModel, CaptionDefaultModel, CaptionPrompt, CaptionPromptHint,
 	CaptionMode, CaptionBoth, CaptionOriginalOnly, CaptionTranslationOnly, CaptionTranslator, CaptionFirstService, CaptionApple, CaptionNoService, CaptionTarget,
@@ -1136,6 +1143,12 @@ var dictionaries = map[Locale]map[Key]string{
 		CaptionApplicationHint:              "直接采集 Mac 播放的声音。可选择所有应用的声音（不含 Kairo），或仅选择一个正在运行的应用。",
 		CaptionAllApps:                      "系统音频（所有应用）",
 		CaptionAppUnavailable:               "所选应用不可用，请启动应用或重新选择",
+		CaptionProvider:                     "识别服务",
+		CaptionAppleSpeech:                  "Apple Speech（本机）",
+		CaptionRealtime:                     "OpenAI Realtime / 兼容服务",
+		CaptionSourceLanguage:               "源语言",
+		CaptionAppleUnavailable:             "本机暂时无法识别所选语言。请选择本机可用的语言，或手动切换识别服务。",
+		CaptionAppleHint:                    "音频只在本机处理。需要系统录音权限，旧版 macOS 还需语音识别权限。启用在线润色或翻译时，相应服务会收到字幕文本。",
 		CaptionAudioHint:                    "从菜单栏启动字幕并确认后，Kairo 会将所选系统音频发送至识别服务。需要系统录音权限。",
 		CaptionEndpoint:                     "WebSocket 地址",
 		CaptionEndpointHint:                 "填写兼容 OpenAI Realtime 的完整 wss:// 地址。更改地址会清除 API Key。",
@@ -1679,6 +1692,12 @@ var dictionaries = map[Locale]map[Key]string{
 		CaptionApplicationHint:              "Capture playback directly from all apps except Kairo, or choose one running app.",
 		CaptionAllApps:                      "System audio (all apps)",
 		CaptionAppUnavailable:               "Selected app unavailable. Open it or choose another.",
+		CaptionProvider:                     "Provider",
+		CaptionAppleSpeech:                  "Apple Speech (on device)",
+		CaptionRealtime:                     "OpenAI Realtime / compatible",
+		CaptionSourceLanguage:               "Source language",
+		CaptionAppleUnavailable:             "On-device recognition is unavailable for this language. Choose an installed language or switch providers manually.",
+		CaptionAppleHint:                    "Audio stays on this Mac. System audio recording access is required. Older macOS versions also require speech recognition access. Online editing and translation receive text when enabled.",
 		CaptionAudioHint:                    "Start captions from the menu bar. Once you confirm, Kairo sends the selected system audio to the recognition service. This requires system audio recording permission.",
 		CaptionEndpoint:                     "WebSocket URL",
 		CaptionEndpointHint:                 "Enter the full wss:// URL for an OpenAI Realtime compatible service. Changing the URL clears the API key.",

@@ -9,6 +9,7 @@ import (
 
 	"github.com/xkrfer/kairo/internal/bridge"
 	"github.com/xkrfer/kairo/internal/intel/ai"
+	"github.com/xkrfer/kairo/internal/intel/asr"
 	"github.com/xkrfer/kairo/internal/intel/translate"
 	"github.com/xkrfer/kairo/internal/subtitle"
 )
@@ -100,6 +101,12 @@ func (c *Coordinator) captionServices(cfg Config) captionServices {
 		}
 		services.processors.Translate = func(ctx context.Context, text string) (string, error) {
 			src := cc.ASR.Language
+			if cc.ASR.Provider == asr.Apple {
+				src = cc.ASR.AppleLocale
+				if !strings.HasPrefix(src, "zh-") {
+					src, _, _ = strings.Cut(src, "-")
+				}
+			}
 			if src == "" {
 				src = string(translate.DetectLanguage(text))
 			} else if tag := translate.NormalizeTarget(src); tag != translate.LanguageAuto {

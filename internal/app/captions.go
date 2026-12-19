@@ -87,7 +87,11 @@ func (c *Coordinator) ToggleCaptions() {
 		if c.OpenCaptionSettings != nil {
 			c.OpenCaptionSettings()
 		}
-		bridge.ShowToast(0, tr("请检查语音识别地址、模型、语言和密钥", "Check the recognition URL, model, language and API key"), true)
+		message := tr("请检查语音识别地址、模型、语言和密钥", "Check the recognition URL, model, language and API key")
+		if cc.ASR.Provider == asr.Apple {
+			message = tr("请选择本机支持的语音语言", "Select an on-device speech language")
+		}
+		bridge.ShowToast(0, message, true)
 		return
 	}
 	services := c.captionServices(cfg)
@@ -102,7 +106,12 @@ func (c *Coordinator) ToggleCaptions() {
 			return
 		}
 	}
-	info := []string{tr("声音来源：", "Audio source: ") + scope, tr("音频发送至：", "Audio sent to: ") + serviceHost(cc.ASR.Endpoint)}
+	info := []string{tr("声音来源：", "Audio source: ") + scope}
+	if cc.ASR.Provider == asr.Apple {
+		info = append(info, tr("Apple Speech 在本机识别，音频不会上传。语言：", "Apple Speech processes audio on this Mac. Language: ")+cc.ASR.AppleLocale)
+	} else {
+		info = append(info, tr("音频发送至：", "Audio sent to: ")+serviceHost(cc.ASR.Endpoint))
+	}
 	if cc.Polish {
 		if services.processors.Polish == nil {
 			info = append(info, tr("润色模型不可用，将保留原文。", "No editing model available. Using raw text."))
@@ -125,7 +134,14 @@ func (c *Coordinator) ToggleCaptions() {
 			info = append(info, tr("仅切到双语或译文后发送文字至：", "Text only if you switch to bilingual or translated captions: ")+optional.host())
 		}
 	}
-	info = append(info, tr("需要系统录音权限。服务商可能收费。Kairo 不保存录音或字幕。", "System audio capture permission is required. Providers may charge for use. Kairo does not save audio or transcripts."))
+	if cc.ASR.Provider == asr.Apple {
+		info = append(info, tr("需要系统录音权限，旧版 macOS 还需语音识别权限。Kairo 不保存录音或字幕。", "System audio access is required. Older macOS versions also require speech recognition access. Kairo does not save audio or transcripts."))
+	} else {
+		info = append(info, tr("需要系统录音权限。Kairo 不保存录音或字幕。", "System audio capture permission is required. Kairo does not save audio or transcripts."))
+	}
+	if cc.ASR.Provider != asr.Apple || services.polish.endpoint != "" || services.translation.endpoint != "" {
+		info = append(info, tr("在线服务可能收费。", "Online services may incur charges."))
+	}
 	s := &c.captions
 	s.phase = confirming
 	s.token++
@@ -156,12 +172,11 @@ func (c *Coordinator) startCaptions(cfg Config, services captionServices) {
 	s.polishRevision, s.translationRevision = 0, 0
 	changes := make(chan subtitle.Processors, 1)
 	s.changes = changes
-	s.view = captionView{Locked: s.view.Locked, Style: cfg.Captions.Style, Status: c.captionText("正在连接…", "Connecting…")}
+	s.view = captionView{Locked: s.view.Locked, Style: cfg.Captions.Style, Status: c.captionText("正在启动字幕…", "Starting captions…")}
 	if services.processors.Translate == nil {
 		s.view.Style.Mode = "original"
 	}
 	c.renderCaptions(true)
-	pcm := make(chan []byte, 256)
 	events := make(chan subtitle.Event, 32)
 	ready := make(chan struct{})
 	status := func(code int32) {
@@ -187,7 +202,13 @@ func (c *Coordinator) startCaptions(cfg Config, services captionServices) {
 			case -3:
 				s.view.Status = tr("找不到指定应用，已暂停", "Selected app unavailable. Paused.")
 			case bridge.CaptionAudioOverflow:
-				s.view.Status = tr("连接过慢，已暂停。请重试", "Connection too slow. Paused. Retry to resume.")
+				s.view.Status = tr("处理过慢，已暂停。请重试", "Processing too slowly. Paused. Retry to resume.")
+			case bridge.SpeechPermissionDenied:
+				s.view.Status = tr("请在系统设置 → 隐私与安全性 → 语音识别中允许 Kairo，然后继续。", "Allow Kairo in System Settings → Privacy & Security → Speech Recognition, then resume.")
+			case bridge.SpeechLocaleUnavailable:
+				s.view.Status = tr("本机无法识别该语言，请检查听写语言或切换识别语言。", "On-device recognition unavailable. Check Dictation languages or choose another language.")
+			case bridge.SpeechRecognitionFailed:
+				s.view.Status = tr("本机语音识别中断，已暂停。请重试。", "On-device speech recognition stopped. Resume to retry.")
 			case -5:
 				s.view.Status = tr("识别连接中断，请检查配置或恢复重试", "Recognition disconnected. Check settings or resume to retry.")
 			default:
@@ -196,26 +217,10 @@ func (c *Coordinator) startCaptions(cfg Config, services captionServices) {
 			c.renderCaptions(true)
 		})
 	}
-	if err := bridge.CaptionAudio(token, cfg.Captions.Application, pcm, status); err != nil {
+	if err := startRecognition(ctx, token, cfg.Captions, ready, events, status); err != nil {
 		status(-2)
 		return
 	}
-	go func() {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ready:
-		}
-		_ = cfg.Captions.ASR.Stream(ctx, pcm, func(e asr.Event) {
-			select {
-			case events <- e:
-			case <-ctx.Done():
-			}
-		})
-		if ctx.Err() == nil {
-			status(-5)
-		}
-	}()
 	go subtitle.Run(ctx, events, changes, services.processors, func(line subtitle.Line) {
 		mygo.RunOnMain(func() {
 			if s.token != token || ctx.Err() != nil {
@@ -236,6 +241,37 @@ func (c *Coordinator) startCaptions(cfg Config, services captionServices) {
 			c.renderCaptions(false)
 		})
 	})
+}
+
+func startRecognition(ctx context.Context, token uint64, cfg subtitle.Config, ready <-chan struct{}, events chan<- asr.Event, status func(int32)) error {
+	switch cfg.ASR.Provider {
+	case asr.Apple:
+		return bridge.AppleCaptions(token, cfg.Application, cfg.ASR.AppleLocale, events, status)
+	case asr.Realtime:
+		pcm := make(chan []byte, 256)
+		if err := bridge.CaptionAudio(token, cfg.Application, pcm, status); err != nil {
+			return err
+		}
+		go func() {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ready:
+			}
+			_ = cfg.ASR.Stream(ctx, pcm, func(e asr.Event) {
+				select {
+				case events <- e:
+				case <-ctx.Done():
+				}
+			})
+			if ctx.Err() == nil {
+				status(-5)
+			}
+		}()
+	default:
+		return cfg.ASR.Validate()
+	}
+	return nil
 }
 
 func (c *Coordinator) expireCaption(ctx context.Context) {
@@ -267,7 +303,7 @@ func (c *Coordinator) endCapture() {
 	if s.cancel != nil {
 		s.cancel()
 		s.cancel = nil
-		_ = bridge.CaptionAudio(0, "", nil, nil)
+		bridge.StopCaptionAudio()
 	}
 	s.changes = nil
 }

@@ -33,12 +33,19 @@ type Style struct {
 }
 
 func DefaultConfig() Config {
-	return Config{ASR: asr.Config{Endpoint: asr.DefaultEndpoint, Model: asr.DefaultModel}, Target: "zh-CN",
+	return Config{ASR: asr.Config{Provider: asr.Apple, AppleLocale: asr.DefaultAppleLocale, Endpoint: asr.DefaultEndpoint, Model: asr.DefaultModel}, Target: "zh-CN",
 		Style: Style{Mode: "both", OriginalSize: 20, TranslationSize: 26, OriginalColor: "#FFFFFF", TranslationColor: "#FFEBAD", BackgroundColor: "#060C14", Opacity: 64, Outline: true}}
 }
 
 func (c Config) Normalize() Config {
 	def := DefaultConfig()
+	if c.ASR.Provider == "" {
+		c.ASR.Provider = asr.Apple
+	}
+	c.ASR.AppleLocale = strings.TrimSpace(c.ASR.AppleLocale)
+	if c.ASR.AppleLocale == "" {
+		c.ASR.AppleLocale = asr.DefaultAppleLocale
+	}
 	c.ASR.Endpoint = strings.TrimSpace(c.ASR.Endpoint)
 	c.ASR.Model = strings.TrimSpace(c.ASR.Model)
 	c.ASR.APIKey = strings.TrimSpace(c.ASR.APIKey)

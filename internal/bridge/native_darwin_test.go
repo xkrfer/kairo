@@ -12,6 +12,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/xkrfer/kairo/internal/intel/asr"
 )
 
 func TestCaptionApplicationBridge(t *testing.T) {
@@ -31,6 +32,52 @@ func TestCaptionApplicationBridge(t *testing.T) {
 			t.Fatal("invalid audio source")
 		}
 		seen[item.ID] = true
+	}
+}
+
+func TestAppleSpeechLocaleBridge(t *testing.T) {
+	if os.Getenv("KAIRO_NATIVE_LIB") == "" {
+		t.Skip("requires a built macOS bridge")
+	}
+	locales := AppleSpeechLocales("zh-CN")
+	if locales == nil {
+		t.Fatal("failed to enumerate local languages")
+	}
+	seen := map[string]bool{}
+	for _, locale := range locales {
+		if !locale.Available || locale.ID == "" || locale.Name == "" || seen[locale.ID] {
+			t.Fatal("invalid on-device speech locale")
+		}
+		seen[locale.ID] = true
+	}
+}
+
+func TestAppleSpeechBridgeKeepsTurnsAndRejectsStaleAudio(t *testing.T) {
+	defer audio.Store(nil)
+	var transcript func(uint64, uint64, unsafe.Pointer, int32, int32)
+	purego.RegisterFunc(&transcript, onTranscript)
+	var sample func(uint64, unsafe.Pointer, int32)
+	purego.RegisterFunc(&sample, onAudio)
+	events := make(chan asr.Event, 2)
+	var status int32
+	audio.Store(&audioSink{token: 7, transcripts: events, status: func(code int32) { status = code }})
+	data := []byte("字幕测试")
+	ptr := unsafe.Pointer(&data[0])
+	sample(7, ptr, int32(len(data)))
+	transcript(6, 1, ptr, 6, 1)
+	transcript(7, 2, ptr, 6, 0)
+	transcript(7, 2, ptr, int32(len(data)), 1)
+	clear(data)
+	if len(events) != 2 || status != 0 {
+		t.Fatal("unexpected callback")
+	}
+	if <-events != (asr.Event{ID: "2", Text: "字幕"}) || <-events != (asr.Event{ID: "2", Text: "字幕测试", Final: true}) {
+		t.Fatal("invalid draft or final event")
+	}
+	audio.Store(nil)
+	transcript(7, 2, ptr, 6, 1)
+	if len(events) > 0 {
+		t.Fatal("received text after stop")
 	}
 }
 

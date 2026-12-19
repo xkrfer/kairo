@@ -11,6 +11,7 @@ import (
 
 	"github.com/xkrfer/kairo/internal/bridge"
 	"github.com/xkrfer/kairo/internal/capture"
+	"github.com/xkrfer/kairo/internal/intel/asr"
 	"github.com/xkrfer/kairo/internal/intel/tts"
 	"github.com/xkrfer/kairo/internal/subtitle"
 	"github.com/xkrfer/kairo/internal/upload"
@@ -435,6 +436,7 @@ func loadConfigFrom(path string, oldStore legacyCredentialStore) (Config, error)
 	}
 	cfg := DefaultConfig()
 	cfg.TTS = TTSConfig{} // a legacy edgeEnabled value must not inherit the new provider
+	cfg.Captions.ASR.Provider = ""
 	cfg.Providers = nil
 	cfg.TranslationEngines = nil
 	file := configFile{Config: cfg}
@@ -468,6 +470,7 @@ func loadConfigFrom(path string, oldStore legacyCredentialStore) (Config, error)
 			}
 		}
 	}
+	legacyASR := cfg.Captions.ASR.Provider == ""
 	cfg = sanitizeConfig(cfg)
 	if file.Credentials != nil {
 		values, err := openCredentials(path, *file.Credentials)
@@ -475,6 +478,10 @@ func loadConfigFrom(path string, oldStore legacyCredentialStore) (Config, error)
 			return cfg, err
 		}
 		cfg.applyCredentials(values)
+	}
+	// Earlier builds wrote an empty OpenAI setup even when captions were never configured.
+	if a := cfg.Captions.ASR; legacyASR && (a.APIKey != "" || a.Endpoint != asr.DefaultEndpoint || a.Model != asr.DefaultModel || a.Language != "") {
+		cfg.Captions.ASR.Provider = asr.Realtime
 	}
 	migrate := false
 	for i, p := range legacy.Providers {

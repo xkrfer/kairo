@@ -22,6 +22,35 @@ private func captionPacket(rate: Int, channels: Int, value: Float) throws -> CMS
 }
 
 @Suite struct CaptionAudioTests {
+    @Test func sendsPCMOnlyToTheLocalModelAndStopsOnce() throws {
+        final class Model: CaptionTranscriber {
+            let audioFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: false)!
+            var frames = 0
+            var stops = 0
+            func append(_ pcm: AVAudioPCMBuffer) {
+                #expect(pcm.format == audioFormat)
+                frames += Int(pcm.frameLength)
+            }
+            func stop() { stops += 1 }
+        }
+        let model = Model()
+        var statuses: [Int32] = []
+        let capture = CaptionAudio(token: 42, pid: 0, speech: model) { _, pointer, count in
+            #expect(pointer == nil)
+            statuses.append(count)
+        }
+        let sample = try captionPacket(rate: 48_000, channels: 2, value: 0.5)
+        capture.started {}
+        for _ in 0..<20 { capture.receive(sample) }
+        let frames = model.frames
+        #expect((3_100...3_200).contains(frames))
+        capture.stop()
+        capture.receive(sample)
+        capture.stop(.recognitionFailed)
+        #expect(model.frames == frames && model.stops == 1)
+        #expect(statuses == [0])
+    }
+
     @Test func convertsStreamingAudioToLittleEndianMonoPCM16() throws {
         var bytes: [UInt8] = []
         var statuses: [Int32] = []

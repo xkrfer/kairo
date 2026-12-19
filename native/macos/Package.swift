@@ -34,6 +34,7 @@ let package = Package(
                 .linkedFramework("ScreenCaptureKit"),
                 .linkedFramework("Vision"),
                 .linkedFramework("AVFoundation"),
+                .linkedFramework("Speech"),
                 .linkedFramework("Security"),
                 .linkedFramework("ServiceManagement"),
                 .unsafeFlags(["-Xlinker", "-weak_framework", "-Xlinker", "Translation"]),

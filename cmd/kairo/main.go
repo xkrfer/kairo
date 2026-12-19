@@ -170,6 +170,7 @@ func start() {
 		},
 		Bundle:              bundle,
 		CaptionApplications: bridge.CaptionApplications,
+		AppleSpeechLocales:  func() []bridge.SpeechLocale { return bridge.AppleSpeechLocales(string(bundle.Locale())) },
 		CurrentConfig:       coord.Config,
 		SaveConfig:          applyAndSave,
 		LoginItemStatus:     bridge.LoginItemStatus,

@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -36,6 +37,7 @@ func (w *Window) SyncCaptionStyle(style subtitle.Style) {
 }
 
 type captionDraft struct {
+	provider, appleLocale                         *ui.Signal[string]
 	endpoint, key, model, language, application   *ui.Signal[string]
 	polish                                        *ui.Signal[bool]
 	polishModel, prompt, translator, target, mode *ui.Signal[string]
@@ -47,6 +49,7 @@ type captionDraft struct {
 func newCaptionDraft(c subtitle.Config) captionDraft {
 	style := c.Style
 	return captionDraft{
+		provider: ui.NewSignal(c.ASR.Provider), appleLocale: ui.NewSignal(c.ASR.AppleLocale),
 		endpoint: ui.NewSignal(c.ASR.Endpoint), key: ui.NewSignal(c.ASR.APIKey),
 		model: ui.NewSignal(c.ASR.Model), language: ui.NewSignal(c.ASR.Language), application: ui.NewSignal(c.Application),
 		polish: ui.NewSignal(c.Polish), polishModel: ui.NewSignal(c.PolishModel), prompt: ui.NewSignal(c.Prompt),
@@ -68,7 +71,10 @@ func (d captionDraft) style() subtitle.Style {
 }
 
 func (d captionDraft) recognition() asr.Config {
-	return asr.Config{Endpoint: d.endpoint.Get(), APIKey: d.key.Get(), Model: d.model.Get(), Language: d.language.Get()}
+	return asr.Config{
+		Provider: d.provider.Get(), AppleLocale: d.appleLocale.Get(),
+		Endpoint: d.endpoint.Get(), APIKey: d.key.Get(), Model: d.model.Get(), Language: d.language.Get(),
+	}
 }
 
 func (d captionDraft) config() subtitle.Config {
@@ -102,10 +108,64 @@ func (w *Window) captionSourcePicker() {
 	})
 }
 
-func (w *Window) captionsSection() {
+func (w *Window) captionLocalePicker() {
+	load := func() []field.SelectOption {
+		if w.cb.AppleSpeechLocales == nil {
+			return nil
+		}
+		var rows []field.SelectOption
+		for _, locale := range w.cb.AppleSpeechLocales() {
+			if locale.Available && locale.ID != "" {
+				rows = append(rows, field.SelectOption{Value: locale.ID, Label: locale.Name})
+			}
+		}
+		return rows
+	}
+	locales := ui.NewSignalFunc[[]field.SelectOption](nil, nil)
+	loading := ui.NewSignal(false)
+	post := ui.Current().Post
+	disposed := false
+	ui.OnCleanup(func() { disposed = true })
+	refresh := func() {
+		if w.win == nil {
+			locales.Set(load())
+			return
+		}
+		if loading.Peek() {
+			return
+		}
+		loading.Set(true)
+		go func() {
+			rows := load()
+			post(func() {
+				if !disposed {
+					locales.Set(rows)
+					loading.Set(false)
+				}
+			})
+		}()
+	}
+	refresh()
+	selected := w.captions.appleLocale
+	serviceRow(w.tr(i18n.CaptionSourceLanguage), func() {
+		open := w.compactSelect(selected, locales.Get, selected.Get, s.Fill)
+		ui.Watch(open.Get, func(expanded, _ bool) {
+			if expanded {
+				refresh()
+			}
+		})
+	})
+	ui.Show(func() bool {
+		id := selected.Get()
+		return !loading.Get() && !slices.ContainsFunc(locales.Get(), func(row field.SelectOption) bool { return row.Value == id })
+	}, func() {
+		ui.Text(w.tr(i18n.CaptionAppleUnavailable)).Style(s.FontSize(12), s.TextColor(theme.TokensOf().Error), s.Padding(0, tcCardPadX, 11))
+	})
+}
+
+func (w *Window) captionRealtimeFields() {
 	d := w.captions
 	defaults := subtitle.DefaultConfig()
-	clearKeyOnEndpointChange(d.endpoint, d.key)
 	input := func(key i18n.Key, sig *ui.Signal[string], placeholder, hint string) {
 		label := w.tr(key)
 		serviceRowWithHint(label, hint, func() {
@@ -119,33 +179,57 @@ func (w *Window) captionsSection() {
 			}
 		})
 	}
+	input(i18n.CaptionEndpoint, d.endpoint, defaults.ASR.Endpoint, w.tr(i18n.CaptionEndpointHint))
+	w.cardDivider()
+	serviceRow(w.tr(i18n.SettingsEngineKey), func() {
+		field.InputPassword(d.key, field.InputProps{Size: theme.Small, Prefix: lucide.KeyRound(), Placeholder: w.tr(i18n.SettingsEngineKeyPlaceholder)}).Label(w.tr(i18n.SettingsEngineKey))
+	})
+	w.cardDivider()
+	input(i18n.CaptionModel, d.model, defaults.ASR.Model, "")
+	w.cardDivider()
+	input(i18n.CaptionLanguage, d.language, w.tr(i18n.CaptionLanguageHint), "")
+}
+
+func (w *Window) captionsSection() {
+	d := w.captions
+	clearKeyOnEndpointChange(d.endpoint, d.key)
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
 		w.groupHeader(i18n.CaptionRecognition)
 		w.settingsCard(func() {
 			serviceRowWithHint(w.tr(i18n.CaptionApplication), w.tr(i18n.CaptionApplicationHint), w.captionSourcePicker)
 			w.cardDivider()
-			input(i18n.CaptionEndpoint, d.endpoint, defaults.ASR.Endpoint, w.tr(i18n.CaptionEndpointHint))
-			w.cardDivider()
-			serviceRow(w.tr(i18n.SettingsEngineKey), func() {
-				field.InputPassword(d.key, field.InputProps{Size: theme.Small, Prefix: lucide.KeyRound(), Placeholder: w.tr(i18n.SettingsEngineKeyPlaceholder)}).Label(w.tr(i18n.SettingsEngineKey))
+			serviceRow(w.tr(i18n.CaptionProvider), func() {
+				w.compactSelect(d.provider, func() []field.SelectOption {
+					return []field.SelectOption{
+						{Value: asr.Apple, Label: w.tr(i18n.CaptionAppleSpeech)},
+						{Value: asr.Realtime, Label: w.tr(i18n.CaptionRealtime)},
+					}
+				}, nil, s.Fill)
 			})
 			w.cardDivider()
-			input(i18n.CaptionModel, d.model, defaults.ASR.Model, "")
-			w.cardDivider()
-			input(i18n.CaptionLanguage, d.language, w.tr(i18n.CaptionLanguageHint), "")
+			ui.DynamicOn(d.provider.Get, func(provider string) {
+				if provider == asr.Apple {
+					w.captionLocalePicker()
+				} else {
+					w.captionRealtimeFields()
+				}
+			})
 		})
 		ui.Dynamic(func() {
+			if d.provider.Get() == asr.Apple {
+				w.cardFooter(i18n.CaptionAppleHint)
+				return
+			}
 			cfg := subtitle.Config{ASR: d.recognition()}.Normalize().ASR
-			if cfg.Validate() == nil {
-				return
+			if cfg.Validate() != nil {
+				if cfg.APIKey == "" && cfg.Endpoint == asr.DefaultEndpoint {
+					w.cardFooter(i18n.CaptionKeyRequired)
+				} else {
+					ui.Text(w.tr(i18n.CaptionInvalidASR)).Style(s.FontSize(12), s.TextColor(theme.TokensOf().Error), s.Padding(6, 0, 0, 0))
+				}
 			}
-			if cfg.APIKey == "" && cfg.Endpoint == defaults.ASR.Endpoint {
-				w.cardFooter(i18n.CaptionKeyRequired)
-				return
-			}
-			ui.Text(w.tr(i18n.CaptionInvalidASR)).Style(s.FontSize(12), s.TextColor(theme.TokensOf().Error), s.Padding(6, 0, 0, 0))
+			w.cardFooter(i18n.CaptionAudioHint)
 		})
-		w.cardFooter(i18n.CaptionAudioHint)
 	})
 
 	w.settingsCard(func() {

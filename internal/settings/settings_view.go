@@ -66,6 +66,7 @@ type Callbacks struct {
 	TestSpeech             func(ctx context.Context, cfg app.TTSConfig, text string, playback func(bridge.PlaybackState)) error
 	RefreshPermissions     func(ctx context.Context) (bridge.PermissionState, error)
 	CaptionApplications    func() []bridge.CaptionApplication
+	AppleSpeechLocales     func() []bridge.SpeechLocale
 	OpenPermissionSettings func(ctx context.Context, screenRecording bool) error
 	Actions                func() []ai.Action
 	SaveActions            func([]ai.Action) error

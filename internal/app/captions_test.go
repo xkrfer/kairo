@@ -12,7 +12,62 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/xkrfer/kairo/internal/intel/asr"
 )
+
+func TestCaptionProviderMigration(t *testing.T) {
+	for _, tc := range []struct{ name, endpoint, key, expected string }{
+		{"untouched", asr.DefaultEndpoint, "", asr.Apple},
+		{"configured", asr.DefaultEndpoint, "saved-test-key", asr.Realtime},
+		{"local socket", "ws://localhost:5000/asr", "", asr.Realtime},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.json")
+			cfg := DefaultConfig()
+			cfg.Captions.ASR.Endpoint = tc.endpoint
+			cfg.Captions.ASR.APIKey = tc.key
+			if err := SaveConfigTo(path, cfg); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var file map[string]any
+			if err = json.Unmarshal(data, &file); err != nil {
+				t.Fatal(err)
+			}
+			speech := file["captions"].(map[string]any)["asr"].(map[string]any)
+			delete(speech, "provider")
+			delete(speech, "appleLocale")
+			legacy, err := json.Marshal(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = os.WriteFile(path, legacy, 0600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := LoadConfigFrom(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := got.Captions.ASR
+			if a.Provider != tc.expected || a.AppleLocale != asr.DefaultAppleLocale || a.APIKey != tc.key || a.Endpoint != tc.endpoint {
+				t.Fatal("provider migration lost an existing setting")
+			}
+			got.Captions.ASR.Provider = asr.Apple
+			got.Captions.ASR.AppleLocale = "zh-CN"
+			if err = SaveConfigTo(path, got); err != nil {
+				t.Fatal(err)
+			}
+			reopened, err := LoadConfigFrom(path)
+			if err != nil || reopened.Captions.ASR != got.Captions.ASR {
+				t.Fatal("explicit Apple choice did not persist")
+			}
+		})
+	}
+}
 
 func TestCaptionSettingsPersistWithoutExposingKey(t *testing.T) {
 	cfg := DefaultConfig()
@@ -74,7 +129,8 @@ func TestCaptionServicesIndependent(t *testing.T) {
 	cfg.Providers = []AIProvider{{ID: "a", BaseURL: edit.URL, Type: ProviderOpenAI, Models: []ProviderModel{{ID: "editor"}}}, {ID: "b", BaseURL: trans.URL, Type: ProviderOpenAI, Models: []ProviderModel{{ID: "translator"}}}}
 	cfg.TranslationModels = []TranslationModel{{ModelRef: SystemDictionary, Enabled: true}, {ModelRef: "b/translator", Enabled: true}}
 	cc := &cfg.Captions
-	cc.ASR.Language = "ja"
+	cc.ASR.AppleLocale = "ja-JP"
+	cc.ASR.Language = "de"
 	cc.PolishModel = "a/editor"
 	cc.Prompt = "custom terms"
 	ctx := context.Background()

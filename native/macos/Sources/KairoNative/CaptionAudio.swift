@@ -1,7 +1,8 @@
 import AVFoundation
 @preconcurrency import ScreenCaptureKit
+import Speech
 
-private let captionQueue = DispatchQueue(label: "kairo.caption.audio")
+let captionQueue = DispatchQueue(label: "kairo.caption.audio")
 private let captions = CaptionAudioController()
 
 /// A zero token stops capture. Positive lengths borrow PCM bytes until the
@@ -22,6 +23,9 @@ enum CaptionAudioFailure: Int32, Error {
     case denied = -1
     case failed = -2
     case vanished = -3
+    case speechDenied = -6
+    case unsupportedLanguage = -7
+    case recognitionFailed = -8
 }
 
 final class CaptionAudioController: @unchecked Sendable {
@@ -59,10 +63,59 @@ final class CaptionAudio: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked
     private var phase = Phase.starting
     private var exitSource: DispatchSourceProcess?
     private var converter: AVAudioConverter?
+    private var speech: CaptionTranscriber?
+    private var preparation: Task<Void, Never>?
 
-    init(token: UInt64, pid: Int32, callback: @escaping (UInt64, UnsafePointer<UInt8>?, Int32) -> Void) {
+    fileprivate func prepareSpeech(locale: String, emit: @escaping AppleTranscriptCallback) {
+        let transcript: (UInt64, String, Bool) -> Void = { [weak self] turn, text, final in
+            guard let self, case .live = self.phase else { return }
+            text.withCString { emit(self.token, turn, $0, Int32(text.utf8.count), final ? 1 : 0) }
+        }
+        let failure: () -> Void = { [weak self] in self?.stop(.recognitionFailed) }
+        if #available(macOS 26, *) {
+            preparation = Task { [weak self] in
+                do {
+                    let stream = try await CaptionAnalyzer.make(locale: locale, emit: transcript, failed: failure)
+                    captionQueue.async { [weak self] in
+                        guard let self, case .starting = self.phase else { stream.stop(); return }
+                        self.speech = stream
+                        self.discover()
+                    }
+                } catch {
+                    let problem = (error as? CaptionAudioFailure) ?? .recognitionFailed
+                    captionQueue.async { [weak self] in self?.stop(problem) }
+                }
+            }
+            return
+        }
+        guard Bundle.main.object(forInfoDictionaryKey: "NSSpeechRecognitionUsageDescription") != nil else {
+            return stop(.speechDenied)
+        }
+        let authorize: (SFSpeechRecognizerAuthorizationStatus) -> Void = { [weak self] status in
+            captionQueue.async { [weak self] in
+                guard let self, case .starting = self.phase else { return }
+                guard status == .authorized else { return self.stop(.speechDenied) }
+                do {
+                    self.speech = try AppleCaptionSpeech(locale: locale, emit: transcript, failed: failure)
+                    self.discover()
+                } catch {
+                    self.stop(.unsupportedLanguage)
+                }
+            }
+        }
+        let status = SFSpeechRecognizer.authorizationStatus()
+        if status == .notDetermined {
+            DispatchQueue.main.async { SFSpeechRecognizer.requestAuthorization(authorize) }
+        } else {
+            authorize(status)
+        }
+    }
+
+    init(token: UInt64, pid: Int32, speech: CaptionTranscriber? = nil,
+         callback: @escaping (UInt64, UnsafePointer<UInt8>?, Int32) -> Void) {
         self.token = token
         self.pid = pid
+        self.speech = speech
         self.callback = callback
     }
 
@@ -130,6 +183,10 @@ final class CaptionAudio: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked
         }
         exitSource?.cancel()
         exitSource = nil
+        preparation?.cancel()
+        preparation = nil
+        speech?.stop()
+        speech = nil
         converter = nil
         if let failure { callback(token, nil, failure.rawValue) }
     }
@@ -154,6 +211,10 @@ final class CaptionAudio: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked
         do {
             let pcm = try convert(sample)
             guard pcm.frameLength > 0 else { return }
+            if let speech {
+                speech.append(pcm)
+                return
+            }
             withExtendedLifetime(pcm) {
                 let buffer = pcm.audioBufferList.pointee.mBuffers
                 callback(token, buffer.mData?.assumingMemoryBound(to: UInt8.self), Int32(buffer.mDataByteSize))
@@ -168,7 +229,7 @@ final class CaptionAudio: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked
         }
         let format = AVAudioFormat(cmAudioFormatDescription: description)
         if converter?.inputFormat != format {
-            let mono = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 24_000, channels: 1, interleaved: true)!
+            let mono = speech?.audioFormat ?? AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 24_000, channels: 1, interleaved: true)!
             converter = AVAudioConverter(from: format, to: mono)
             converter?.downmix = true
         }
@@ -190,5 +251,21 @@ final class CaptionAudio: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked
         }
         guard result != .error else { throw CaptionAudioFailure.failed }
         return output
+    }
+}
+
+public typealias AppleTranscriptCallback = @convention(c) (UInt64, UInt64, UnsafePointer<CChar>, Int32, Int32) -> Void
+
+@_cdecl("kairo_caption_apple")
+public func kairo_caption_apple(
+    _ token: UInt64, _ pid: Int32, _ locale: UnsafePointer<CChar>,
+    _ status: @escaping @convention(c) (UInt64, UnsafePointer<UInt8>?, Int32) -> Void,
+    _ emit: @escaping AppleTranscriptCallback
+) {
+    let identifier = String(cString: locale)
+    captionQueue.async {
+        captions.replace(token: token, pid: pid, callback: status, authorized: CGPreflightScreenCaptureAccess()) {
+            $0.prepareSpeech(locale: identifier, emit: emit)
+        }
     }
 }

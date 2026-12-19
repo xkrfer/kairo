@@ -18,6 +18,29 @@ import (
 	"github.com/xkrfer/kairo/internal/intel/asr"
 )
 
+func TestLocalAndUnknownProvidersNeverDialRealtime(t *testing.T) {
+	endpoint := mockServer(t, func(*websocket.Conn, *http.Request) { t.Error("unexpected network connection") })
+	cfg := asr.Config{Provider: asr.Apple, AppleLocale: "en-US", Endpoint: endpoint, Language: "invalid-cloud-language"}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, provider := range []string{asr.Apple, "unknown", ""} {
+		cfg.Provider = provider
+		cfg.Language = ""
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		err := cfg.Stream(ctx, nil, func(asr.Event) { t.Error("unexpected cloud transcript") })
+		cancel()
+		if err == nil {
+			t.Fatal("wrong provider routed to realtime")
+		}
+	}
+	cfg.Provider = asr.Apple
+	cfg.AppleLocale = ""
+	if cfg.Validate() == nil {
+		t.Fatal("Apple Speech requires a fixed spoken language")
+	}
+}
+
 func TestConfig(t *testing.T) {
 	for _, c := range []asr.Config{
 		{APIKey: "secret"},
@@ -26,6 +49,7 @@ func TestConfig(t *testing.T) {
 		{Endpoint: "ws://127.0.0.1"},
 		{Endpoint: "ws://[::1]"},
 	} {
+		c.Provider = asr.Realtime
 		if err := c.Validate(); err != nil {
 			t.Error(err)
 		}
@@ -43,6 +67,7 @@ func TestConfig(t *testing.T) {
 		{APIKey: "secret", Language: "en-US"}, {APIKey: "secret", Language: "zz"},
 		{APIKey: "secret", Model: "gpt-realtime-whisper"},
 	} {
+		c.Provider = asr.Realtime
 		if err := c.Validate(); err == nil || strings.Contains(err.Error(), "secret") {
 			t.Errorf("unsafe configuration returned %v", err)
 		}
@@ -115,7 +140,7 @@ func TestStream(t *testing.T) {
 	})
 	pcm := make(chan []byte, 1)
 	pcm <- []byte{0, 128, 255, 127}
-	cfg := asr.Config{Endpoint: endpoint, APIKey: "secret", Language: "EN", Model: "gpt-4o-mini-transcribe"}
+	cfg := asr.Config{Provider: asr.Realtime, Endpoint: endpoint, APIKey: "secret", Language: "EN", Model: "gpt-4o-mini-transcribe"}
 	var got []asr.Event
 	err := cfg.Stream(ctx, pcm, func(e asr.Event) {
 		got = append(got, e)
@@ -166,7 +191,7 @@ func TestLiveTranscriptionCommitsAtPause(t *testing.T) {
 		samples <- make([]byte, 4800)
 	}
 	var got []asr.Event
-	err := (asr.Config{Endpoint: endpoint, Language: "ja"}).Stream(ctx, samples, func(e asr.Event) {
+	err := (asr.Config{Provider: asr.Realtime, Endpoint: endpoint, Language: "ja"}).Stream(ctx, samples, func(e asr.Event) {
 		got = append(got, e)
 		if e.Final {
 			cancel()
@@ -198,7 +223,7 @@ func TestDelayedCommitAcknowledgment(t *testing.T) {
 	pcm <- bytes.Repeat([]byte{0, 12}, 2400)
 	close(pcm)
 	var last asr.Event
-	err := (asr.Config{Endpoint: endpoint}).Stream(ctx, pcm, func(e asr.Event) { last = e })
+	err := (asr.Config{Provider: asr.Realtime, Endpoint: endpoint}).Stream(ctx, pcm, func(e asr.Event) { last = e })
 	if err != nil || !last.Final || last.Text != "done" {
 		t.Fatal(last, err)
 	}
@@ -234,7 +259,7 @@ func TestDrainOnClose(t *testing.T) {
 	pcm <- []byte{1, 2}
 	close(pcm)
 	var got []asr.Event
-	cfg := asr.Config{Endpoint: endpoint, Model: "other"}
+	cfg := asr.Config{Provider: asr.Realtime, Endpoint: endpoint, Model: "other"}
 	err := cfg.Stream(ctx, pcm, func(e asr.Event) { got = append(got, e) })
 	want := []asr.Event{{ID: "last"}, {ID: "last", Text: "bye", Final: true}}
 	if err != nil || !slices.Equal(got, want) {
@@ -251,7 +276,7 @@ func TestRedirectRejected(t *testing.T) {
 		http.Redirect(w, r, target.URL+"?secret", http.StatusTemporaryRedirect)
 	}))
 	defer s.Close()
-	cfg := asr.Config{Endpoint: "ws" + strings.TrimPrefix(s.URL, "http") + "/secret", APIKey: "secret"}
+	cfg := asr.Config{Provider: asr.Realtime, Endpoint: "ws" + strings.TrimPrefix(s.URL, "http") + "/secret", APIKey: "secret"}
 	err := cfg.Stream(t.Context(), nil, func(asr.Event) {})
 	if err == nil || strings.Contains(err.Error(), "secret") || !strings.Contains(err.Error(), "307") {
 		t.Fatalf("handshake error = %v", err)
@@ -268,7 +293,7 @@ func TestCancelDuringUpgrade(t *testing.T) {
 	}))
 	defer s.Close()
 	defer close(stop)
-	cfg := asr.Config{Endpoint: "ws" + strings.TrimPrefix(s.URL, "http")}
+	cfg := asr.Config{Provider: asr.Realtime, Endpoint: "ws" + strings.TrimPrefix(s.URL, "http")}
 	result := make(chan error, 1)
 	go func() { result <- cfg.Stream(ctx, nil, func(asr.Event) {}) }()
 	select {
@@ -295,7 +320,7 @@ func TestLimitPendingSpeech(t *testing.T) {
 		ws.ReadMessage()
 	})
 	count := 0
-	err := (asr.Config{Endpoint: endpoint}).Stream(ctx, nil, func(asr.Event) { count++ })
+	err := (asr.Config{Provider: asr.Realtime, Endpoint: endpoint}).Stream(ctx, nil, func(asr.Event) { count++ })
 	if err == nil || ctx.Err() != nil || count == 0 || count >= 64 {
 		t.Fatalf("accepted %d pending turns, err = %v", count, err)
 	}
@@ -317,7 +342,7 @@ func TestRejectServerErrorsAndBoundMemory(t *testing.T) {
 				ws.WriteMessage(websocket.TextMessage, []byte(message))
 				ws.ReadMessage()
 			})
-			cfg := asr.Config{Endpoint: endpoint, APIKey: "secret"}
+			cfg := asr.Config{Provider: asr.Realtime, Endpoint: endpoint, APIKey: "secret"}
 			err := cfg.Stream(ctx, nil, func(asr.Event) { t.Error("unexpected event") })
 			if err == nil || ctx.Err() != nil || strings.Contains(err.Error(), "secret") {
 				t.Fatalf("server error = %v", err)
