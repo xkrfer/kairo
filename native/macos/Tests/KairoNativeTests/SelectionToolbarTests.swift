@@ -44,6 +44,28 @@ struct SelectionToolbarTests {
         #expect(selection(" 你好 👋 ")?.text == " 你好 👋 ")
     }
 
+    @Test func readsRangeOnlyAndBrowserMarkerSelectionsWithoutReplacement() throws {
+        let element = AXUIElementCreateApplication(pid)
+        let sample = "Kairo test"
+        for marker in [false, true] {
+            var range = CFRange(location: 4, length: marker ? 0 : sample.utf16.count)
+            let raw = try #require(AXValueCreate(.cfRange, &range))
+            let result = ToolbarSelection.read(pid: pid, element: element, attribute: { name in
+                switch name {
+                case kAXRoleAttribute: return (marker ? "AXWebArea" : kAXTextAreaRole) as CFString
+                case kAXSelectedTextRangeAttribute: return raw
+                case "AXSelectedTextMarkerRange" where marker: return "marker" as CFString
+                case kAXStringForRangeParameterizedAttribute where !marker: return sample as CFString
+                case "AXLengthForTextMarkerRange" where marker: return NSNumber(value: sample.utf16.count)
+                case "AXStringForTextMarkerRange" where marker: return sample as CFString
+                default: return nil
+                }
+            }, writable: { true })
+            #expect(result?.text == sample, "Missing \(marker ? "browser marker" : "range-only") selection")
+            #expect(result?.editable != true)
+        }
+    }
+
     @Test func onlyDragAndDoubleClickTriggerARead() {
         var gesture = ToolbarGesture()
         let end = NSPoint(x: 50, y: 50)
