@@ -83,11 +83,7 @@ func (t TTSConfig) Service() tts.Service {
 	return tts.Service{}
 }
 
-func (c *Coordinator) SpeakText(text string) {
-	c.speakText(text, false)
-}
-
-func (c *Coordinator) speakText(text string, toolbar bool) {
+func (c *Coordinator) speakText(text string, notify func(uint64, bridge.PlaybackState)) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return
@@ -96,15 +92,13 @@ func (c *Coordinator) speakText(text string, toolbar bool) {
 	cfg := c.Config().TTS
 	lang := speechLanguage(text)
 	ctx, cancel := context.WithCancel(c.ctx)
-	c.speechMu.Lock()
 	gen := c.speechGen
-	c.speechCancel = cancel
-	c.speechMu.Unlock()
-	var playback func(bridge.PlaybackState)
-	if toolbar {
-		playback = func(state bridge.PlaybackState) { bridge.SelectionPlayback(gen, state) }
-		playback(bridge.PlaybackBegin)
+	playback := func(state bridge.PlaybackState) { notify(gen, state) }
+	c.speechCancel = func() {
+		cancel()
+		playback(bridge.PlaybackIdle)
 	}
+	playback(bridge.PlaybackBegin)
 	go func() {
 		defer cancel()
 		remaining := text
@@ -124,22 +118,15 @@ func (c *Coordinator) speakText(text string, toolbar bool) {
 			}
 		}
 		mygo.RunOnMain(func() {
-			c.speechMu.Lock()
-			current := gen == c.speechGen && ctx.Err() == nil
-			if current {
-				c.speechCancel = nil
-			}
-			c.speechMu.Unlock()
-			if !current {
+			if gen != c.speechGen || ctx.Err() != nil {
 				return
 			}
+			c.speechCancel = nil
 			if err != nil {
 				c.reportStatusKey(i18n.PanelSpeakFailed)
-			}
-			if playback != nil {
-				playback(bridge.PlaybackIdle)
+				playback(bridge.PlaybackFailed)
 			} else {
-				c.panel.SpeechEnded(err != nil)
+				playback(bridge.PlaybackIdle)
 			}
 		})
 	}()
@@ -168,40 +155,50 @@ func (cfg TTSConfig) playOnline(ctx context.Context, text, lang string, playback
 
 // TestSpeech uses the current draft. Never fall back: a preview must play
 // the selected provider or report its failure.
-func (c *Coordinator) TestSpeech(ctx context.Context, cfg TTSConfig, text string) error {
+func (c *Coordinator) TestSpeech(ctx context.Context, cfg TTSConfig, text string, playback func(bridge.PlaybackState)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	c.StopSpeaking()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	c.speechMu.Lock()
-	gen := c.speechGen
-	c.speechCancel = cancel
-	c.speechMu.Unlock()
-	defer func() {
-		c.speechMu.Lock()
-		current := c.speechGen == gen
-		if current {
-			c.speechCancel = nil
+	lang := speechLanguage(text)
+	var gen uint64
+	var startErr error
+	mygo.RunOnMain(func() {
+		if ctx.Err() != nil || c.ctx.Err() != nil {
+			cancel()
+			return
 		}
-		c.speechMu.Unlock()
-		if current && cfg.Provider == tts.System && ctx.Err() != nil {
+		c.StopSpeaking()
+		gen = c.speechGen
+		c.speechCancel = cancel
+		if cfg.Provider == tts.System {
+			startErr = bridge.TTSSpeak(ctx, text, lang)
+		}
+	})
+	if gen == 0 {
+		return context.Canceled
+	}
+	defer mygo.RunOnMain(func() {
+		if gen != c.speechGen {
+			return
+		}
+		c.speechCancel = nil
+		if cfg.Provider == tts.System && ctx.Err() != nil {
 			_ = bridge.TTSStop(context.Background())
 		}
-	}()
-	lang := speechLanguage(text)
+	})
+	if startErr != nil {
+		return startErr
+	}
 	if cfg.Provider != tts.System {
-		_, err := cfg.playOnline(ctx, text, lang, nil)
+		_, err := cfg.playOnline(ctx, text, lang, playback)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		return err
 	}
-	if err := bridge.TTSSpeak(ctx, text, lang); err != nil {
-		return err
-	}
-	return waitForSpeech(ctx, bridge.TTSSpeaking, nil)
+	return waitForSpeech(ctx, bridge.TTSSpeaking, playback)
 }
 
 func waitForSpeech(ctx context.Context, speaking func() bool, playback func(bridge.PlaybackState)) error {
@@ -229,16 +226,13 @@ func waitForSpeech(ctx context.Context, speaking func() bool, playback func(brid
 	return ctx.Err()
 }
 
+// StopSpeaking runs on the main thread, like all changes to the active speaker.
 func (c *Coordinator) StopSpeaking() {
-	c.speechMu.Lock()
-	previous := c.speechGen
 	c.speechGen++
 	cancel := c.speechCancel
 	c.speechCancel = nil
-	c.speechMu.Unlock()
 	if cancel != nil {
 		cancel()
-		bridge.SelectionPlayback(previous, bridge.PlaybackIdle)
 	}
 	_ = bridge.TTSStop(context.Background())
 }

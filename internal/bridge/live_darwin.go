@@ -41,9 +41,13 @@ const (
 	PlaybackBegin
 	PlaybackPlaying
 	PlaybackPreparing
+	PlaybackFailed
 )
 
 func SelectionPlayback(token uint64, state PlaybackState) {
+	if state == PlaybackFailed {
+		state = PlaybackIdle
+	}
 	if lib, err := loadNativeLibrary(); err == nil {
 		lib.selectionPlayback(token, int32(state))
 	}

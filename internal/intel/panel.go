@@ -25,6 +25,7 @@ import (
 	"github.com/xkrfer/kairo/internal/intel/ocr"
 	"github.com/xkrfer/kairo/internal/intel/translate"
 	"github.com/xkrfer/kairo/internal/loader"
+	"github.com/xkrfer/kairo/internal/speechui"
 )
 
 // TextAction identifies one built-in instant AI text action.
@@ -88,7 +89,7 @@ type ResultPanelCallbacks struct {
 	OnAction              func(actionID string, source string)
 	OnRetranslate         func(source, target, modelRef string)
 	OnSwitchModel         func(source, target, modelRef string)
-	OnSpeak               func(text string)
+	OnSpeak               func(text string, playback func(bridge.PlaybackState))
 	OnStopSpeak           func()
 	OnOpenURL             func(url string)
 }
@@ -132,7 +133,7 @@ type ResultPanel struct {
 	keepLines                *ui.Signal[bool]
 	mergedText, originalText string
 	actions                  *ui.Signal[[]ai.Action]
-	speaking                 *ui.Signal[string]
+	speaking                 *ui.Signal[*panelSpeech]
 	translation              *ui.Signal[TranslationCard]
 	ocrMode                  *ui.Signal[bool]
 	qrMode                   *ui.Signal[bool]
@@ -239,7 +240,7 @@ func newPanelState(b *i18n.Manager) *ResultPanel {
 		codeMode:        ui.NewSignal(false),
 		keepLines:       ui.NewSignal(false),
 		actions:         ui.NewSignalFunc[[]ai.Action](nil, nil),
-		speaking:        ui.NewSignal(""),
+		speaking:        ui.NewSignal[*panelSpeech](nil),
 		translation:     ui.NewSignalFunc(TranslationCard{}, nil),
 		ocrMode:         ui.NewSignal(false),
 		qrMode:          ui.NewSignal(false),
@@ -349,28 +350,79 @@ func (p *ResultPanel) actionLabel(a ai.Action) string {
 	return p.text(key)
 }
 
+type panelSpeech struct {
+	id    string
+	state *ui.Signal[bridge.PlaybackState]
+}
+
 func (p *ResultPanel) stopSpeaking() {
-	if p == nil {
+	if p == nil || p.speaking == nil {
 		return
 	}
-	cb := p.callbacksSnapshot()
-	if cb.OnStopSpeak != nil {
-		cb.OnStopSpeak()
-	}
-	if p.speaking != nil {
-		if p.win != nil {
-			p.win.Update(func() { p.speaking.Set("") })
-		} else {
-			p.speaking.Set("")
+	stop := func() {
+		if p.speaking.Peek() == nil {
+			return
 		}
+		p.speaking.Set(nil)
+		if fn := p.callbacksSnapshot().OnStopSpeak; fn != nil {
+			fn()
+		}
+	}
+	if p.win != nil {
+		mygo.RunOnMain(stop)
+	} else {
+		stop()
 	}
 }
 
-// SpeechEnded is called on the main thread for the current playback only.
-func (p *ResultPanel) SpeechEnded(failed bool) {
-	p.speaking.Set("")
-	if failed {
+func (p *ResultPanel) speechButton(id string, value func() string) {
+	tk := theme.TokensOf()
+	button := ui.ButtonBase().Style(
+		s.Width(24), s.Height(24), s.NoShrink(true), s.Radius(4), s.Cursor(s.CursorPointer),
+		s.TextColor(tk.TextSecondary), s.Align(s.Center), s.Justify(s.Center),
+		s.Hover(s.Background(tk.FillTertiary), s.TextColor(tk.Text)), s.Pressed(s.Background(tk.FillSecondary)),
+	)
+	state := ui.NewMemo(func() bridge.PlaybackState {
+		if play := p.speaking.Get(); play != nil && play.id == id {
+			return play.state.Get()
+		}
+		return bridge.PlaybackIdle
+	})
+	label := func() string {
+		if state.Get() != bridge.PlaybackIdle {
+			return p.text(i18n.PanelStop)
+		}
+		return p.text(i18n.PanelSpeak)
+	}
+	button.Label(label).Tooltip(label).Children(func() { ui.DynamicOn(state.Get, speechui.Icon) })
+	button.OnClick(func() {
+		if state.Peek() != bridge.PlaybackIdle {
+			p.stopSpeaking()
+			return
+		}
+		text, speak := strings.TrimSpace(value()), p.callbacksSnapshot().OnSpeak
+		if text == "" || speak == nil {
+			return
+		}
+		play := &panelSpeech{id, ui.NewSignal(bridge.PlaybackPreparing)}
+		p.speaking.Set(play)
+		post := ui.Current().Post
+		speak(text, func(next bridge.PlaybackState) { post(func() { p.updateSpeech(play, next) }) })
+	})
+}
+
+func (p *ResultPanel) updateSpeech(play *panelSpeech, next bridge.PlaybackState) {
+	if p.speaking.Peek() != play {
+		return
+	}
+	switch next {
+	case bridge.PlaybackFailed:
 		p.status.Set(p.textNow(i18n.PanelSpeakFailed))
+		p.speaking.Set(nil)
+	case bridge.PlaybackIdle:
+		p.speaking.Set(nil)
+	case bridge.PlaybackPreparing, bridge.PlaybackPlaying:
+		play.state.Set(next)
 	}
 }
 
@@ -1008,34 +1060,7 @@ func (p *ResultPanel) panelContents(tk *theme.Tokens) {
 						ui.Text(p.source).Selectable().Style(
 							s.FontSize(12), s.LineHeight(1.45), s.TextColor(tk.TextSecondary), s.Grow(1), s.SingleLine(true),
 						)
-						ui.Dynamic(func() {
-							active := p.speaking.Get() == "source"
-							svg := lucide.Volume2()
-							title := p.textNow(i18n.PanelSpeak)
-							if active {
-								svg = lucide.SquareStop()
-								title = p.textNow(i18n.PanelStop)
-							}
-							action.ActionIcon(svg, action.ActionIconProps{
-								Size:   theme.Small,
-								Active: active,
-								Title:  title,
-							}).OnClick(func() {
-								if p.speaking.Peek() == "source" {
-									p.stopSpeaking()
-									return
-								}
-								text := strings.TrimSpace(p.source.Peek())
-								if text == "" {
-									return
-								}
-								cb := p.callbacksSnapshot()
-								if cb.OnSpeak != nil {
-									p.speaking.Set("source")
-									cb.OnSpeak(text)
-								}
-							})
-						})
+						p.speechButton("source", p.source.Peek)
 					})
 				})
 
@@ -1186,34 +1211,7 @@ func (p *ResultPanel) resultCard(tk *theme.Tokens) {
 		})
 		// Grounded bottom action row inside the result card.
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
-			ui.Dynamic(func() {
-				active := p.speaking.Get() == "body"
-				svg := lucide.Volume2()
-				title := p.textNow(i18n.PanelSpeak)
-				if active {
-					svg = lucide.SquareStop()
-					title = p.textNow(i18n.PanelStop)
-				}
-				action.ActionIcon(svg, action.ActionIconProps{
-					Size:   theme.Small,
-					Active: active,
-					Title:  title,
-				}).OnClick(func() {
-					if p.speaking.Peek() == "body" {
-						p.stopSpeaking()
-						return
-					}
-					text := strings.TrimSpace(preferredText())
-					if text == "" {
-						return
-					}
-					cb := p.callbacksSnapshot()
-					if cb.OnSpeak != nil {
-						p.speaking.Set("body")
-						cb.OnSpeak(text)
-					}
-				})
-			})
+			p.speechButton("body", preferredText)
 			copyBody := func() {
 				body := preferredText()
 				if body == "" {
@@ -1370,7 +1368,6 @@ func (p *ResultPanel) start(ctx context.Context, title, source, actionText, init
 		p.clearVision()
 		p.keepLines.Set(false)
 		p.mergedText, p.originalText = "", ""
-		p.speaking.Set("")
 		p.translation.Set(view.card)
 		p.sizeForResult(translation, view.ocrImage != nil)
 		p.ocrMode.Set(view.ocrImage != nil)
@@ -1431,7 +1428,6 @@ func (p *ResultPanel) ShowNotice(ctx context.Context, opts NoticeOptions) {
 		p.showTarget.Set(false)
 		p.barcodes.Set(nil)
 		p.clearVision()
-		p.speaking.Set("")
 		p.translation.Set(TranslationCard{})
 		p.sizeForResult(false, false)
 		p.ocrMode.Set(false)

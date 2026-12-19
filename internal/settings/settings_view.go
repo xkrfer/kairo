@@ -63,7 +63,7 @@ type Callbacks struct {
 	DiscoverModels         func(ctx context.Context, baseURL string) ([]ai.Model, error)
 	DiscoverProviderModels func(ctx context.Context, baseURL, apiKey string) ([]ai.Model, error)
 	TestProvider           func(ctx context.Context, baseURL, provider, model, apiKey string) error
-	TestSpeech             func(ctx context.Context, cfg app.TTSConfig, text string) error
+	TestSpeech             func(ctx context.Context, cfg app.TTSConfig, text string, playback func(bridge.PlaybackState)) error
 	RefreshPermissions     func(ctx context.Context) (bridge.PermissionState, error)
 	CaptionApplications    func() []bridge.CaptionApplication
 	OpenPermissionSettings func(ctx context.Context, screenRecording bool) error

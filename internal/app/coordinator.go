@@ -70,7 +70,6 @@ type Coordinator struct {
 	translationSession   *translate.Session
 	translationSelection uint64
 
-	speechMu     sync.Mutex
 	speechCancel context.CancelFunc
 	speechGen    uint64
 
@@ -166,7 +165,9 @@ func NewCoordinator(cfg Config, bundles ...*i18n.Manager) *Coordinator {
 		OnSwitchModel: func(source, target, modelRef string) {
 			c.translateSession(source, target, 0, 0, modelRef, true)
 		},
-		OnSpeak:     c.SpeakText,
+		OnSpeak: func(text string, playback func(bridge.PlaybackState)) {
+			c.speakText(text, func(_ uint64, state bridge.PlaybackState) { playback(state) })
+		},
 		OnStopSpeak: c.StopSpeaking,
 		OnOpenURL: func(raw string) {
 			if err := bridge.OpenURL(c.ctx, raw); err != nil {
@@ -183,6 +184,7 @@ func NewCoordinator(cfg Config, bundles ...*i18n.Manager) *Coordinator {
 
 // Close cancels all requests and closes windows.
 func (c *Coordinator) Close() {
+	c.StopSpeaking()
 	c.OnCaptionChange = nil
 	c.stopCaptions()
 	if c.Config().SelectionToolbar {

@@ -13,12 +13,14 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
+	"github.com/xkrfer/kairo/internal/bridge"
 	"github.com/xkrfer/kairo/internal/i18n"
 	"github.com/xkrfer/kairo/internal/intel/tts"
+	"github.com/xkrfer/kairo/internal/speechui"
 )
 
 // Build the request on the UI thread, before starting any background work.
-type checkRequest func(context.Context) error
+type checkRequest func(context.Context, func(bridge.PlaybackState)) error
 
 func (w *Window) providerTest(d *providerDraft) {
 	model := ui.NewSignal("")
@@ -60,7 +62,9 @@ func (w *Window) providerTest(d *providerDraft) {
 			if url == "" || w.cb.TestProvider == nil {
 				return nil, i18n.SettingsDetectFailed
 			}
-			return func(ctx context.Context) error { return w.cb.TestProvider(ctx, url, kind, id, key) }, ""
+			return func(ctx context.Context, _ func(bridge.PlaybackState)) error {
+				return w.cb.TestProvider(ctx, url, kind, id, key)
+			}, ""
 		})
 	})
 }
@@ -89,14 +93,17 @@ func (w *Window) speechTest(provider string) {
 					return nil, i18n.SettingsSpeechInvalid
 				}
 				text := w.trNow(i18n.SettingsSpeechSample)
-				return func(ctx context.Context) error { return w.cb.TestSpeech(ctx, cfg, text) }, ""
+				return func(ctx context.Context, playback func(bridge.PlaybackState)) error {
+					return w.cb.TestSpeech(ctx, cfg, text, playback)
+				}, ""
 			})
 		})
 	})
 }
 
 func (w *Window) checkRow(speech bool, dependencies func(), hint func() string, prepare func() (checkRequest, i18n.Key)) {
-	busy := ui.NewSignal(false)
+	state := ui.NewSignal(bridge.PlaybackIdle)
+	busy := ui.NewMemo(func() bool { return state.Get() != bridge.PlaybackIdle })
 	message := ui.NewSignal("")
 	failed := ui.NewSignal(false)
 	var cancel context.CancelFunc
@@ -107,7 +114,7 @@ func (w *Window) checkRow(speech bool, dependencies func(), hint func() string, 
 			cancel()
 			cancel = nil
 		}
-		busy.Set(false)
+		state.Set(bridge.PlaybackIdle)
 		message.Set("")
 	}
 	// A draft edit invalidates even an in-flight test. Watch applies its
@@ -139,14 +146,20 @@ func (w *Window) checkRow(speech bool, dependencies func(), hint func() string, 
 		gen := generation
 		ctx, stop := context.WithTimeout(w.ctx, 60*time.Second)
 		cancel = stop
-		busy.Set(true)
+		state.Set(bridge.PlaybackPreparing)
 		failed.Set(false)
 		message.Set(w.trNow(i18n.SettingsChecking))
 		post := ui.Current().Post
 		go func() {
 			defer stop()
 			started := time.Now()
-			err := request(ctx)
+			err := request(ctx, func(next bridge.PlaybackState) {
+				post(func() {
+					if gen == generation {
+						state.Set(next)
+					}
+				})
+			})
 			if ctx.Err() != nil {
 				err = ctx.Err()
 			}
@@ -155,8 +168,9 @@ func (w *Window) checkRow(speech bool, dependencies func(), hint func() string, 
 				if gen != generation {
 					return
 				}
+				generation++
 				cancel = nil
-				busy.Set(false)
+				state.Set(bridge.PlaybackIdle)
 				if errors.Is(err, context.Canceled) {
 					message.Set("")
 					return
@@ -177,6 +191,9 @@ func (w *Window) checkRow(speech bool, dependencies func(), hint func() string, 
 	tk := theme.TokensOf()
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
 		ui.Text(func() string {
+			if speech && state.Get() == bridge.PlaybackPlaying {
+				return hint()
+			}
 			if message.Get() != "" {
 				return message.Get()
 			}
@@ -187,12 +204,20 @@ func (w *Window) checkRow(speech bool, dependencies func(), hint func() string, 
 			}
 			return tk.Primary
 		}))
+		if speech {
+			ui.DynamicOn(busy.Get, func(running bool) {
+				label, click := i18n.SettingsTestSpeech, start
+				if running {
+					label, click = i18n.PanelStop, reset
+				}
+				w.ghostAction(nil, label, false, tcActionBtnWidth, click).Style(s.Reverse(true)).Children(func() {
+					ui.DynamicOn(state.Get, speechui.Icon)
+				})
+			})
+			return
+		}
 		ui.Show(busy, func() { w.ghostAction(lucide.SquareStop(), i18n.PanelStop, false, tcActionBtnWidth, reset) }, func() {
-			if speech {
-				w.ghostAction(lucide.CirclePlay(), i18n.SettingsTestSpeech, true, tcActionBtnWidth, start)
-			} else {
-				w.ghostAction(lucide.PlugZap(), i18n.SettingsTestAI, true, tcActionBtnWidth, start)
-			}
+			w.ghostAction(lucide.PlugZap(), i18n.SettingsTestAI, true, tcActionBtnWidth, start)
 		})
 	})
 }

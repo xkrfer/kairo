@@ -50,7 +50,7 @@ func (c *Coordinator) toolbarAction(action int32, text string, id uint64) {
 	case 3:
 		err = bridge.OpenURL(c.ctx, selectionSearch(text))
 	case 4:
-		c.speakText(text, true)
+		c.speakText(text, bridge.SelectionPlayback)
 	}
 	if err != nil {
 		c.reportStatusKey(i18n.TrayStatusActionFailed)
