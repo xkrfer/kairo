@@ -110,12 +110,15 @@ private actor ToolbarReader {
         dismiss()
     }
 
-    @objc func appChanged(_ notification: Notification) { dismiss() }
+    @objc func appChanged(_ notification: Notification) {
+        // A mouse-down in an inactive window can activate its app before mouse-up.
+        dismiss(resetGesture: false)
+    }
 
-    private func dismiss() {
+    private func dismiss(resetGesture: Bool = true) {
         pending?.cancel()
         pending = nil
-        gesture = ToolbarGesture()
+        if resetGesture { gesture = ToolbarGesture() }
         panel?.orderOut(nil)
         panel = nil
     }
@@ -125,10 +128,10 @@ private actor ToolbarReader {
     func handle(_ event: NSEvent) {
         guard event.type == .leftMouseUp else {
             dismiss()
-            if event.type == .leftMouseDown { gesture.mouseDown(at: NSEvent.mouseLocation) }
+            if event.type == .leftMouseDown { gesture.mouseDown(at: event.locationInWindow) }
             return
         }
-        let point = NSEvent.mouseLocation
+        let point = event.locationInWindow
         guard gesture.mouseUp(at: point, clickCount: event.clickCount),
               let pid = frontPID, pid != getpid() else { return }
         pending = Task { [self] in
