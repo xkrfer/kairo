@@ -18,6 +18,20 @@ public func kairo_selection_toolbar(_ enabled: Int32, _ chinese: Int32, _ callba
     }
 }
 
+enum ToolbarPlayback: Int32 {
+    case idle, begin, playing, preparing
+}
+
+@_cdecl("kairo_selection_playback")
+public func kairo_selection_playback(_ token: UInt64, _ state: Int32) {
+    guard let state = ToolbarPlayback(rawValue: state) else { return }
+    onMain {
+        MainActor.assumeIsolated {
+            selectionToolbar?.panel?.updatePlayback(token: token, state: state)
+        }
+    }
+}
+
 enum ToolbarAction: Int32, CaseIterable {
     case copy = 1, translate, search, readAloud, stop
 
@@ -27,7 +41,7 @@ enum ToolbarAction: Int32, CaseIterable {
         case .translate: return (chinese ? "翻译" : "Translate", "translate")
         case .search: return (chinese ? "使用 Google 搜索" : "Search Google", "magnifyingglass")
         case .readAloud: return (chinese ? "朗读所选文本" : "Read Aloud", "speaker.wave.2")
-        case .stop: return (chinese ? "停止朗读" : "Stop Speaking", "stop.fill")
+        case .stop: return (chinese ? "停止朗读" : "Stop Speaking", "ellipsis")
         }
     }
 
@@ -69,7 +83,7 @@ private actor ToolbarReader {
     private var monitors: [Any] = []
     private var gesture = ToolbarGesture()
     private var pending: Task<Void, Never>?
-    private var panel: ToolbarPanel?
+    private(set) var panel: ToolbarPanel?
 
     init(chinese: Bool, callback: SelectionToolbarCallback) {
         self.chinese = chinese
@@ -135,7 +149,6 @@ private actor ToolbarReader {
         pending?.cancel()
         if action == .stop {
             callback(action.rawValue, nil, 0)
-            dismiss()
             return
         }
         pending = Task {
@@ -205,6 +218,9 @@ final class ToolbarPanel: NSPanel {
     override var canBecomeMain: Bool { false }
     private let choose: (ToolbarAction) -> Void
     private let chinese: Bool
+    private var playbackToken: UInt64?
+    private var waveform: PlaybackWaveform?
+    private let speechButton = ToolbarButton()
 
     init(chinese: Bool, near point: NSPoint, in area: NSRect, choose: @escaping (ToolbarAction) -> Void) {
         self.choose = choose
@@ -229,7 +245,10 @@ final class ToolbarPanel: NSPanel {
         let buttonSize = NSSize(width: 28, height: 24)
         var x = inset
         for action in ToolbarAction.allCases where action != .stop {
-            let button = ToolbarButton(title: "", target: self, action: #selector(click(_:)))
+            let button = action == .readAloud ? speechButton : ToolbarButton()
+            button.title = ""
+            button.target = self
+            button.action = #selector(click(_:))
             button.configure(action, chinese: chinese)
             button.isBordered = false
             button.imagePosition = .imageOnly
@@ -252,9 +271,25 @@ final class ToolbarPanel: NSPanel {
         contentView = background
     }
 
+    func updatePlayback(token: UInt64, state: ToolbarPlayback) {
+        if state == .begin { playbackToken = token }
+        guard playbackToken == token else { return }
+        if state == .idle { playbackToken = nil }
+        if state == .playing {
+            guard waveform == nil else { return }
+            let bars = PlaybackWaveform(frame: speechButton.bounds.insetBy(dx: 6, dy: 5))
+            speechButton.image = nil
+            speechButton.addSubview(bars)
+            waveform = bars
+        } else {
+            waveform?.removeFromSuperview()
+            waveform = nil
+            speechButton.configure(state == .idle ? .readAloud : .stop, chinese: chinese)
+        }
+    }
+
     @objc private func click(_ button: ToolbarButton) {
         guard let action = ToolbarAction(rawValue: Int32(button.tag)) else { return }
-        if action == .readAloud { button.configure(.stop, chinese: chinese) }
         choose(action)
     }
 }

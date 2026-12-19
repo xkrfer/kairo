@@ -105,6 +105,8 @@ struct SelectionToolbarTests {
                 #expect(button.frame == frame)
             }
             let stop = try #require(buttons.last)
+            panel.updatePlayback(token: 1, state: .begin)
+            panel.updatePlayback(token: 1, state: .playing)
             #expect(stop.toolTip == (chinese ? "停止朗读" : "Stop Speaking"))
             #expect(stop.accessibilityLabel() == (chinese ? "停止朗读" : "Stop Speaking"))
             _ = stop.accessibilityPerformPress()
@@ -116,6 +118,34 @@ struct SelectionToolbarTests {
         var token: UInt64?
         _ = ToolbarAction.translate.dispatch(shown: readOnly, current: readOnly) { _, _, id in token = id }
         #expect(token == 0)
+    }
+
+    @MainActor @Test func speechFollowsPlaybackWithoutMovingButtons() throws {
+        _ = NSApplication.shared
+        var actions: [ToolbarAction] = []
+        let panel = ToolbarPanel(chinese: true, near: .zero, in: NSRect(x: 0, y: 0, width: 800, height: 600)) { actions.append($0) }
+        defer { panel.close() }
+        let button = try #require(panel.contentView?.subviews.compactMap { $0 as? NSButton }.last)
+        let frame = button.frame
+        func hasWave() -> Bool { button.subviews.contains { $0 is PlaybackWaveform } }
+        button.performClick(nil)
+        #expect(!hasWave())
+        panel.updatePlayback(token: 1, state: .begin)
+        #expect(!hasWave() && button.toolTip == "停止朗读")
+        panel.updatePlayback(token: 1, state: .playing)
+        #expect(hasWave() && button.image == nil)
+        panel.updatePlayback(token: 1, state: .preparing)
+        #expect(!hasWave() && button.image != nil)
+        panel.updatePlayback(token: 2, state: .begin)
+        panel.updatePlayback(token: 2, state: .playing)
+        panel.updatePlayback(token: 1, state: .idle)
+        #expect(hasWave() && button.frame == frame)
+        button.performClick(nil)
+        #expect(actions == [.readAloud, .stop])
+        panel.updatePlayback(token: 2, state: .idle)
+        panel.updatePlayback(token: 2, state: .playing)
+        #expect(!hasWave() && button.toolTip == "朗读所选文本" && button.image != nil)
+        #expect(button.frame == frame)
     }
 
     @MainActor @Test func toolbarRendersHoverPressAndSpeakingStates() throws {
@@ -160,8 +190,14 @@ struct SelectionToolbarTests {
             translate.highlight(false)
             translate.mouseExited(with: event)
             buttons.last?.performClick(nil)
+            panel.updatePlayback(token: 4, state: .begin)
+            let preparing = try render("preparing")
+            panel.updatePlayback(token: 4, state: .playing)
             let speaking = try render("speaking")
-            #expect(Set([normal, hovered, pressed, speaking]).count == 4)
+            #expect(Set([normal, hovered, pressed, preparing, speaking]).count == 5)
+            panel.updatePlayback(token: 4, state: .idle)
+            let finished = try render("finished")
+            #expect(finished == normal)
         }
     }
 }

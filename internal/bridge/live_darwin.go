@@ -34,6 +34,21 @@ func SelectionToolbar(chinese bool, action func(int32, string, uint64)) error {
 	return nil
 }
 
+type PlaybackState int32
+
+const (
+	PlaybackIdle PlaybackState = iota
+	PlaybackBegin
+	PlaybackPlaying
+	PlaybackPreparing
+)
+
+func SelectionPlayback(token uint64, state PlaybackState) {
+	if lib, err := loadNativeLibrary(); err == nil {
+		lib.selectionPlayback(token, int32(state))
+	}
+}
+
 var panelAction func(int32)
 var onPanel = purego.NewCallback(func(action int32) {
 	if panelAction != nil {
