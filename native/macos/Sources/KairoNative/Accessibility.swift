@@ -76,6 +76,81 @@ private struct EditableSelection {
 private let selectionLock = NSLock()
 private var lastSelection: EditableSelection?
 
+struct ToolbarSelection {
+    let pid: pid_t
+    let element: AXUIElement
+    let text: String
+    let range: NSRange?
+    let editable: Bool
+
+    static let maxLength = 16_384
+
+    func matches(_ other: ToolbarSelection) -> Bool {
+        pid == other.pid && CFEqual(element, other.element) && range == other.range && text.utf8.elementsEqual(other.text.utf8)
+    }
+
+    func saveForTranslation() -> UInt64 {
+        var selection: EditableSelection?
+        if editable, let range {
+            selection = EditableSelection(token: UInt64.random(in: 1...UInt64.max), pid: pid, element: element,
+                                          range: CFRange(location: range.location, length: range.length))
+        }
+        selectionLock.withLock { lastSelection = selection }
+        return selection?.token ?? 0
+    }
+
+    static func read(pid: pid_t, forTranslation: Bool) -> ToolbarSelection? {
+        guard pid > 0, pid != getpid(), AXIsProcessTrusted(), !Task.isCancelled else { return nil }
+        let app = AXUIElementCreateApplication(pid)
+        var focused: CFTypeRef?
+        guard AXUIElementSetMessagingTimeout(app, 0.1) == .success,
+              AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+              let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
+        let element = focused as! AXUIElement
+        var owner: pid_t = 0
+        guard AXUIElementGetPid(element, &owner) == .success, owner == pid,
+              AXUIElementSetMessagingTimeout(element, 0.1) == .success else { return nil }
+
+        return try? read(pid: pid, element: element, attribute: { name in
+            try Task.checkCancellation()
+            var value: CFTypeRef?
+            let error = AXUIElementCopyAttributeValue(element, name as CFString, &value)
+            switch error {
+            case .success: return value
+            case .attributeUnsupported, .noValue: return nil
+            default: throw NSError(domain: "AXError", code: Int(error.rawValue))
+            }
+        }, writable: {
+            var writable = DarwinBoolean(false)
+            return forTranslation && !Task.isCancelled &&
+                AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &writable) == .success && writable.boolValue
+        })
+    }
+
+    static func read(pid: pid_t, element: AXUIElement, attribute: (String) throws -> CFTypeRef?,
+                     writable: () -> Bool) rethrows -> ToolbarSelection? {
+        guard let role = try attribute(kAXRoleAttribute) as? String, role != kAXSecureTextFieldSubrole else { return nil }
+        if let subrole = try attribute(kAXSubroleAttribute) {
+            guard let name = subrole as? String, name != kAXSecureTextFieldSubrole else { return nil }
+        }
+        if let protected = try attribute(NSAccessibility.Attribute.containsProtectedContent.rawValue) {
+            guard (protected as? Bool) == false else { return nil }
+        }
+        var range: NSRange?
+        if let raw = try attribute(kAXSelectedTextRangeAttribute) {
+            var value = CFRange()
+            guard CFGetTypeID(raw) == AXValueGetTypeID(), AXValueGetValue(raw as! AXValue, .cfRange, &value),
+                  value.location >= 0, (1...maxLength).contains(value.length) else { return nil }
+            range = NSRange(location: value.location, length: value.length)
+        }
+        guard let text = try attribute(kAXSelectedTextAttribute) as? String,
+              text.utf16.count <= maxLength, !text.utf8.contains(0),
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return ToolbarSelection(pid: pid, element: element, text: text, range: range,
+                                editable: range?.length == text.utf16.count && writable())
+    }
+}
+
 @_cdecl("kairo_replace_selection")
 public func kairo_replace_selection(_ token: UInt64, _ original: UnsafePointer<CChar>?, _ replacement: UnsafePointer<CChar>?) -> Int32 {
     guard let original, let replacement, AXIsProcessTrusted() else { return 0 }

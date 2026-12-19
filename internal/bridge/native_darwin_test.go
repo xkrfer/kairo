@@ -14,6 +14,45 @@ import (
 	"github.com/ebitengine/purego"
 )
 
+func TestLiveCallbacksCopyBorrowedDataAndDropStaleAudio(t *testing.T) {
+	var selectText func(int32, unsafe.Pointer, uint64)
+	purego.RegisterFunc(&selectText, onSelection)
+	var received string
+	selectionAction = func(action int32, text string, id uint64) {
+		if action == 2 && id == 42 {
+			received = text
+		}
+	}
+	defer func() { selectionAction = nil; audio.Store(nil) }()
+	source := append([]byte(" 例文 "), 0)
+	selectText(2, unsafe.Pointer(&source[0]), 42)
+	clear(source)
+	if received != " 例文 " {
+		t.Fatal("selection callback lost text or token")
+	}
+
+	var send func(uint64, unsafe.Pointer, int32)
+	purego.RegisterFunc(&send, onAudio)
+	samples := make(chan []byte, 1)
+	var codes []int32
+	audio.Store(&audioSink{token: 2, samples: samples, status: func(code int32) { codes = append(codes, code) }})
+	packet := []byte{12, 34}
+	send(1, unsafe.Pointer(&packet[0]), 2)
+	send(1, nil, -1)
+	send(2, nil, 0)
+	send(2, unsafe.Pointer(&packet[0]), 2)
+	clear(packet)
+	if len(samples) != 1 || (<-samples)[0] != 12 || len(codes) != 1 || codes[0] != 0 {
+		t.Fatal("stale audio or borrowed buffer survived")
+	}
+	send(2, unsafe.Pointer(&packet[0]), 2)
+	send(2, unsafe.Pointer(&packet[0]), 2)
+	send(2, nil, -1)
+	if len(codes) != 2 || codes[1] != -4 || audio.Load() != nil {
+		t.Fatal("overflow did not stop accepting audio")
+	}
+}
+
 func TestRecordedFrameTrampolineCopiesBorrowedPixels(t *testing.T) {
 	var send func(unsafe.Pointer, int32, int32) int32
 	purego.RegisterFunc(&send, recordingFrame)
