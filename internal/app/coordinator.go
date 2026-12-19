@@ -60,13 +60,16 @@ const (
 // Coordinator orchestrates capture, annotation export, OCR, translation,
 // pin windows, selection grabbing and local AI.
 type Coordinator struct {
+	captions             captionSession
+	OpenCaptionSettings  func()
+	OnCaptionChange      func()
+	OnCaptionStyle       func()
 	cfgMu                sync.RWMutex
 	cfg                  Config
 	translationSource    string
 	translationSession   *translate.Session
 	translationSelection uint64
 
-	speechMu     sync.Mutex
 	speechCancel context.CancelFunc
 	speechGen    uint64
 
@@ -162,7 +165,7 @@ func NewCoordinator(cfg Config, bundles ...*i18n.Manager) *Coordinator {
 		OnSwitchModel: func(source, target, modelRef string) {
 			c.translateSession(source, target, 0, 0, modelRef, true)
 		},
-		OnSpeak:     c.SpeakText,
+		OnSpeak:     c.speakText,
 		OnStopSpeak: c.StopSpeaking,
 		OnOpenURL: func(raw string) {
 			if err := bridge.OpenURL(c.ctx, raw); err != nil {
@@ -179,6 +182,9 @@ func NewCoordinator(cfg Config, bundles ...*i18n.Manager) *Coordinator {
 
 // Close cancels all requests and closes windows.
 func (c *Coordinator) Close() {
+	c.StopSpeaking()
+	c.OnCaptionChange = nil
+	c.stopCaptions()
 	if c.Config().Output.AdaptiveClipboard {
 		bridge.SetClipboardProjection("")
 	}

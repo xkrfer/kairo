@@ -31,6 +31,12 @@ func TestTrayPinActionsAreContextual(t *testing.T) {
 		}
 		var actions []string
 		for _, item := range menu.Items() {
+			if item.ID == "captions" {
+				if len(item.Submenu) != 3 || item.Submenu[0].ID != "captions-start" || item.Submenu[2].ID != "captions-settings" {
+					t.Fatal("idle captions should offer start and settings")
+				}
+				continue
+			}
 			if item.ID == "capture-extra" {
 				if len(item.Submenu) < 3 || item.Submenu[0].Label != "延时截图 · 3 秒" || item.Submenu[2].Label != "延时截图 · 10 秒" {
 					t.Fatal("missing capture timers")

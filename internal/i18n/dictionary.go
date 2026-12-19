@@ -334,6 +334,10 @@ const (
 	SettingsShortcutScreenshotAI        Key = "settings.shortcut.screenshotAI"
 	SettingsShortcutPinFromClipboard    Key = "settings.shortcut.pinFromClipboard"
 	SettingsShortcutTogglePins          Key = "settings.shortcut.togglePins"
+	SettingsShortcutCaptions            Key = "settings.shortcut.captions"
+	SettingsShortcutCaptionPause        Key = "settings.shortcut.captionPause"
+	SettingsShortcutCaptionLock         Key = "settings.shortcut.captionLock"
+	SettingsShortcutCaptionMode         Key = "settings.shortcut.captionMode"
 	SettingsShortcutInvalid             Key = "settings.shortcut.invalid"
 	SettingsShortcutConflict            Key = "settings.shortcut.conflict"
 	SettingsShortcutHint                Key = "settings.shortcut.hint"
@@ -493,6 +497,64 @@ const (
 	SettingsRate                        Key = "settings.speech.rate"
 	SettingsPitch                       Key = "settings.speech.pitch"
 	SettingsVolume                      Key = "settings.speech.volume"
+	SettingsCaptions                    Key = "settings.captions"
+	CaptionRecognition                  Key = "settings.captions.recognition"
+	CaptionApplication                  Key = "settings.captions.application"
+	CaptionApplicationHint              Key = "settings.captions.applicationHint"
+	CaptionAllApps                      Key = "settings.captions.allApps"
+	CaptionAppUnavailable               Key = "settings.captions.appUnavailable"
+	CaptionProvider                     Key = "settings.captions.provider"
+	CaptionAppleSpeech                  Key = "settings.captions.appleSpeech"
+	CaptionRealtime                     Key = "settings.captions.realtime"
+	CaptionSourceLanguage               Key = "settings.captions.sourceLanguage"
+	CaptionLanguages                    Key = "settings.captions.languages"
+	CaptionSearchLanguage               Key = "settings.captions.searchLanguage"
+	CaptionNoLanguage                   Key = "settings.captions.noLanguage"
+	CaptionInstalled                    Key = "settings.captions.installed"
+	CaptionDownload                     Key = "settings.captions.download"
+	CaptionDownloading                  Key = "settings.captions.downloading"
+	CaptionAssetFailed                  Key = "settings.captions.assetFailed"
+	CaptionAssetLimit                   Key = "settings.captions.assetLimit"
+	CaptionAssetHint                    Key = "settings.captions.assetHint"
+	CaptionAssetRelease                 Key = "settings.captions.assetRelease"
+	CaptionAssetReleased                Key = "settings.captions.assetReleased"
+	CaptionAssetRefresh                 Key = "settings.captions.assetRefresh"
+	CaptionAppleUnavailable             Key = "settings.captions.appleUnavailable"
+	CaptionAppleHint                    Key = "settings.captions.appleHint"
+	CaptionAudioHint                    Key = "settings.captions.audioHint"
+	CaptionEndpoint                     Key = "settings.captions.endpoint"
+	CaptionEndpointHint                 Key = "settings.captions.endpointHint"
+	CaptionModel                        Key = "settings.captions.model"
+	CaptionLanguage                     Key = "settings.captions.language"
+	CaptionLanguageHint                 Key = "settings.captions.languageHint"
+	CaptionKeyRequired                  Key = "settings.captions.keyRequired"
+	CaptionInvalidASR                   Key = "settings.captions.invalidASR"
+	CaptionPolish                       Key = "settings.captions.polish"
+	CaptionPolishHint                   Key = "settings.captions.polishHint"
+	CaptionPolishModel                  Key = "settings.captions.polishModel"
+	CaptionDefaultModel                 Key = "settings.captions.defaultModel"
+	CaptionPrompt                       Key = "settings.captions.prompt"
+	CaptionPromptHint                   Key = "settings.captions.promptHint"
+	CaptionMode                         Key = "settings.captions.mode"
+	CaptionBoth                         Key = "settings.captions.both"
+	CaptionOriginalOnly                 Key = "settings.captions.originalOnly"
+	CaptionTranslationOnly              Key = "settings.captions.translationOnly"
+	CaptionTranslator                   Key = "settings.captions.translator"
+	CaptionFirstService                 Key = "settings.captions.firstService"
+	CaptionApple                        Key = "settings.captions.apple"
+	CaptionNoService                    Key = "settings.captions.noService"
+	CaptionTarget                       Key = "settings.captions.target"
+	CaptionTranslationHint              Key = "settings.captions.translationHint"
+	CaptionTranslationOff               Key = "settings.captions.translationOff"
+	CaptionPreview                      Key = "settings.captions.preview"
+	CaptionSampleOriginal               Key = "settings.captions.sampleOriginal"
+	CaptionSampleTranslation            Key = "settings.captions.sampleTranslation"
+	CaptionBackground                   Key = "settings.captions.background"
+	CaptionColorHint                    Key = "settings.captions.colorHint"
+	CaptionReverse                      Key = "settings.captions.reverse"
+	CaptionOutline                      Key = "settings.captions.outline"
+	CaptionBold                         Key = "settings.captions.bold"
+	CaptionResetStyle                   Key = "settings.captions.resetStyle"
 	SettingsTemplateInvalid             Key = "settings.template.invalid"
 	SettingsTemplates                   Key = "settings.templates"
 	SettingsTemplateName                Key = "settings.template.name"
@@ -576,6 +638,7 @@ var allKeys = []Key{
 	SettingsShortcutCapture, SettingsShortcutScreenshotTranslate, SettingsShortcutSilentOCR,
 	SettingsShortcutGrabTranslate, SettingsShortcutScreenshotAI,
 	SettingsShortcutPinFromClipboard, SettingsShortcutTogglePins,
+	SettingsShortcutCaptions, SettingsShortcutCaptionPause, SettingsShortcutCaptionLock, SettingsShortcutCaptionMode,
 	SettingsShortcutInvalid, SettingsShortcutConflict, SettingsShortcutHint,
 	SettingsPermissionScreenRecording, SettingsPermissionAccessibility, SettingsPermissionGranted,
 	SettingsPermissionNotGranted, SettingsPermissionRefresh, SettingsPermissionRefreshing, SettingsPermissionOpenScreen,
@@ -609,6 +672,14 @@ var allKeys = []Key{
 	SettingsCapture, SettingsPin, SettingsOutput,
 	SettingsSpeech, SettingsSpeechService, SettingsSpeechHint, SettingsSpeechCustom, SettingsSpeechScript, SettingsSpeechInvalid, SettingsSpeechVoice, SettingsSpeechModel, SettingsSpeechVolc, SettingsVoiceZH, SettingsVoiceEN, SettingsRate, SettingsPitch, SettingsVolume,
 	SettingsSpeechSelect, SettingsSpeechSelectVoice, SettingsSpeechAppIDPlaceholder, SettingsSpeechTokenPlaceholder,
+	SettingsCaptions, CaptionRecognition, CaptionApplication, CaptionApplicationHint, CaptionAllApps, CaptionAppUnavailable,
+	CaptionProvider, CaptionAppleSpeech, CaptionRealtime, CaptionSourceLanguage, CaptionAppleUnavailable, CaptionAppleHint, CaptionAudioHint,
+	CaptionLanguages, CaptionSearchLanguage, CaptionNoLanguage, CaptionInstalled, CaptionDownload, CaptionDownloading, CaptionAssetFailed, CaptionAssetLimit, CaptionAssetHint, CaptionAssetRelease, CaptionAssetReleased, CaptionAssetRefresh,
+	CaptionEndpoint, CaptionEndpointHint, CaptionModel, CaptionLanguage, CaptionLanguageHint, CaptionKeyRequired, CaptionInvalidASR,
+	CaptionPolish, CaptionPolishHint, CaptionPolishModel, CaptionDefaultModel, CaptionPrompt, CaptionPromptHint,
+	CaptionMode, CaptionBoth, CaptionOriginalOnly, CaptionTranslationOnly, CaptionTranslator, CaptionFirstService, CaptionApple, CaptionNoService, CaptionTarget,
+	CaptionTranslationHint, CaptionTranslationOff, CaptionPreview, CaptionSampleOriginal, CaptionSampleTranslation,
+	CaptionBackground, CaptionColorHint, CaptionReverse, CaptionOutline, CaptionBold, CaptionResetStyle,
 	SettingsTemplateInvalid, SettingsTemplates, SettingsTemplateName, SettingsTemplateGradient, SettingsTemplateColors,
 	SettingsTemplatePadding, SettingsTemplateRadius, SettingsTemplateBlur, SettingsTemplateOffset, SettingsTemplateShadow, SettingsTemplateReset,
 	SettingsActionsEmpty, SettingsShortcutsReset,
@@ -942,6 +1013,10 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsShortcutScreenshotAI:        "截图 AI",
 		SettingsShortcutPinFromClipboard:    "剪贴板贴图",
 		SettingsShortcutTogglePins:          "显示/隐藏全部贴图",
+		SettingsShortcutCaptions:            "开始或停止实时字幕",
+		SettingsShortcutCaptionPause:        "暂停或继续实时字幕",
+		SettingsShortcutCaptionLock:         "锁定或解锁字幕窗口",
+		SettingsShortcutCaptionMode:         "切换字幕显示模式",
 		SettingsShortcutInvalid:             "快捷键需包含 2–3 个按键（1–2 个修饰键 + 1 个主按键）",
 		SettingsShortcutConflict:            "快捷键与其他功能冲突",
 		SettingsShortcutHint:                "点击快捷键框并按下 2–3 个组合键录制（支持 ⌘ / ⌥ / ⌃ / ⇧），冲突时自动提示。",
@@ -1018,7 +1093,7 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsModelService:                "提供商与连接",
 		SettingsModelDefaults:               "默认模型与目标语言",
 		SettingsModelDetectDesc:             "从服务端点 /v1/models 拉取可用模型列表。",
-		SettingsPermissionScreenDesc:        "允许捕获屏幕画面以进行区域截图、贴图和 OCR。",
+		SettingsPermissionScreenDesc:        "截图、贴图和 OCR 需要录制屏幕。实时字幕需要录制系统音频。",
 		SettingsPermissionAccessibilityDesc: "允许全局快捷键响应、划词获取与窗口辅助操作。",
 		SettingsPermissionOpen:              "打开…",
 		SettingsPermissionGrant:             "授予访问权限…",
@@ -1075,6 +1150,64 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsOCRHint:                     "静默复制、批量识别和隐私遮盖始终使用本机 Vision。",
 		SettingsCapture:                     "截屏",
 		SettingsSpeech:                      "语音朗读",
+		SettingsCaptions:                    "实时字幕",
+		CaptionRecognition:                  "音频来源与语音识别",
+		CaptionApplication:                  "音频来源",
+		CaptionApplicationHint:              "直接采集 Mac 播放的声音。可选择所有应用的声音（不含 Kairo），或仅选择一个正在运行的应用。",
+		CaptionAllApps:                      "系统音频（所有应用）",
+		CaptionAppUnavailable:               "所选应用不可用，请启动应用或重新选择",
+		CaptionProvider:                     "识别服务",
+		CaptionAppleSpeech:                  "Apple Speech（本机）",
+		CaptionRealtime:                     "OpenAI Realtime / 兼容服务",
+		CaptionSourceLanguage:               "源语言",
+		CaptionLanguages:                    "下载语言",
+		CaptionSearchLanguage:               "搜索语言或地区，如日语、ja-JP",
+		CaptionNoLanguage:                   "没有匹配的语言",
+		CaptionInstalled:                    "已安装",
+		CaptionDownload:                     "下载并使用",
+		CaptionDownloading:                  "正在下载",
+		CaptionAssetFailed:                  "操作失败，请检查网络和可用空间后重试。",
+		CaptionAssetLimit:                   "已达系统保留上限，请先取消保留其他语言。",
+		CaptionAssetHint:                    "从 Apple 下载语音模型，完成后切换源语言。取消保留可腾出名额，模型由系统管理。",
+		CaptionAssetRelease:                 "取消保留",
+		CaptionAssetReleased:                "已取消保留",
+		CaptionAssetRefresh:                 "刷新语言列表",
+		CaptionAppleUnavailable:             "本机暂时无法识别所选语言。请选择本机可用的语言，或手动切换识别服务。",
+		CaptionAppleHint:                    "音频只在本机处理。需要系统录音权限，旧版 macOS 还需语音识别权限。启用在线润色或翻译时，相应服务会收到字幕文本。",
+		CaptionAudioHint:                    "从菜单栏启动字幕并确认后，Kairo 会将所选系统音频发送至识别服务。需要系统录音权限。",
+		CaptionEndpoint:                     "WebSocket 地址",
+		CaptionEndpointHint:                 "填写兼容 OpenAI Realtime 的完整 wss:// 地址。更改地址会清除 API Key。",
+		CaptionModel:                        "识别模型",
+		CaptionLanguage:                     "语音语言",
+		CaptionLanguageHint:                 "留空自动检测，或输入 ISO 639-1 代码，如 zh、en",
+		CaptionKeyRequired:                  "使用 OpenAI 识别语音前，请先填写 API Key。",
+		CaptionInvalidASR:                   "请检查 WebSocket 地址、API Key、识别模型和两位语言代码。",
+		CaptionPolish:                       "AI 润色",
+		CaptionPolishHint:                   "将转写文本发送给所选 AI 模型，修正识别错误和标点。仅显示原文时也可使用。",
+		CaptionPolishModel:                  "润色模型",
+		CaptionDefaultModel:                 "默认文本模型",
+		CaptionPrompt:                       "补充提示词",
+		CaptionPromptHint:                   "可选，例如：保留产品名称的英文拼写。",
+		CaptionMode:                         "字幕模式",
+		CaptionBoth:                         "原文和译文",
+		CaptionOriginalOnly:                 "仅原文（关闭翻译）",
+		CaptionTranslationOnly:              "仅译文",
+		CaptionTranslator:                   "翻译服务",
+		CaptionFirstService:                 "首个可用服务",
+		CaptionApple:                        "Apple 离线翻译",
+		CaptionNoService:                    "请先启用翻译服务",
+		CaptionTarget:                       "目标语言",
+		CaptionTranslationHint:              "在线翻译会收到短语和整句，必要时还会参考相邻一句，可能增加费用。Apple 离线翻译只在本机处理，需先下载语言包。",
+		CaptionTranslationOff:               "仅显示原文时，不会向翻译服务发送文本。",
+		CaptionPreview:                      "字幕样式 · 本地示例",
+		CaptionSampleOriginal:               "Welcome back!",
+		CaptionSampleTranslation:            "欢迎回来！",
+		CaptionBackground:                   "背景与不透明度",
+		CaptionColorHint:                    "请按 #RRGGBB 格式输入颜色，例如 #FFEBAD。",
+		CaptionReverse:                      "译文在上",
+		CaptionOutline:                      "文字描边",
+		CaptionBold:                         "粗体",
+		CaptionResetStyle:                   "重置字幕样式",
 		SettingsSpeechService:               "朗读服务",
 		SettingsSpeechHint:                  "在线服务会收到朗读文本。合成失败时自动切换到 macOS 系统语音。API 密钥加密保存在本地配置中。",
 		SettingsSpeechCustom:                "自定义（moejs）",
@@ -1441,6 +1574,10 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsShortcutScreenshotAI:        "Screenshot AI",
 		SettingsShortcutPinFromClipboard:    "Pin Clipboard",
 		SettingsShortcutTogglePins:          "Toggle All Pins",
+		SettingsShortcutCaptions:            "Start or Stop Live Captions",
+		SettingsShortcutCaptionPause:        "Pause or Resume Live Captions",
+		SettingsShortcutCaptionLock:         "Lock or Unlock the Caption Window",
+		SettingsShortcutCaptionMode:         "Cycle Caption Mode",
 		SettingsShortcutInvalid:             "Shortcut must use 2–3 keys (1–2 modifiers + 1 key)",
 		SettingsShortcutConflict:            "Shortcut conflicts with another action",
 		SettingsShortcutHint:                "Click a shortcut box and press 2–3 keys to record (supports ⌘ / ⌥ / ⌃ / ⇧). Conflicts are detected automatically.",
@@ -1517,7 +1654,7 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsModelService:                "Provider & Connection",
 		SettingsModelDefaults:               "Default Models & Target",
 		SettingsModelDetectDesc:             "Fetch available models from the endpoint's /v1/models.",
-		SettingsPermissionScreenDesc:        "Allows capturing screen regions for screenshots, pins, and OCR.",
+		SettingsPermissionScreenDesc:        "Screenshots, pins, and OCR use screen recording. Live Captions uses system audio recording.",
 		SettingsPermissionAccessibilityDesc: "Allows global shortcuts, text selection grab, and window actions.",
 		SettingsPermissionOpen:              "Open…",
 		SettingsPermissionGrant:             "Grant Access…",
@@ -1574,6 +1711,64 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsOCRHint:                     "Silent copy, batch OCR and sensitive-line masking always use local Vision.",
 		SettingsCapture:                     "Capture",
 		SettingsSpeech:                      "Text to Speech",
+		SettingsCaptions:                    "Live Captions",
+		CaptionRecognition:                  "Audio source and speech recognition",
+		CaptionApplication:                  "Audio source",
+		CaptionApplicationHint:              "Capture playback directly from all apps except Kairo, or choose one running app.",
+		CaptionAllApps:                      "System audio (all apps)",
+		CaptionAppUnavailable:               "Selected app unavailable. Open it or choose another.",
+		CaptionProvider:                     "Provider",
+		CaptionAppleSpeech:                  "Apple Speech (on device)",
+		CaptionRealtime:                     "OpenAI Realtime / compatible",
+		CaptionSourceLanguage:               "Source language",
+		CaptionLanguages:                    "Download languages",
+		CaptionSearchLanguage:               "Search languages or regions, e.g. Japanese, ja-JP",
+		CaptionNoLanguage:                   "No matching languages",
+		CaptionInstalled:                    "Installed",
+		CaptionDownload:                     "Download and use",
+		CaptionDownloading:                  "Downloading",
+		CaptionAssetFailed:                  "Check your connection and free space, then retry.",
+		CaptionAssetLimit:                   "Reservation limit reached. Release another language first.",
+		CaptionAssetHint:                    "Downloads speech models from Apple and switches the source language when ready. Release a reservation to free a slot. macOS manages the files.",
+		CaptionAssetRelease:                 "Release reservation",
+		CaptionAssetReleased:                "Reservation released",
+		CaptionAssetRefresh:                 "Refresh languages",
+		CaptionAppleUnavailable:             "On-device recognition is unavailable for this language. Choose an installed language or switch providers manually.",
+		CaptionAppleHint:                    "Audio stays on this Mac. System audio recording access is required. Older macOS versions also require speech recognition access. Online editing and translation receive text when enabled.",
+		CaptionAudioHint:                    "Start captions from the menu bar. Once you confirm, Kairo sends the selected system audio to the recognition service. This requires system audio recording permission.",
+		CaptionEndpoint:                     "WebSocket URL",
+		CaptionEndpointHint:                 "Enter the full wss:// URL for an OpenAI Realtime compatible service. Changing the URL clears the API key.",
+		CaptionModel:                        "Speech model",
+		CaptionLanguage:                     "Language",
+		CaptionLanguageHint:                 "Auto-detect or enter an ISO 639-1 code, e.g. en",
+		CaptionKeyRequired:                  "Enter an API key to use OpenAI speech recognition.",
+		CaptionInvalidASR:                   "Check the WebSocket URL, API key, model, and two-letter language code.",
+		CaptionPolish:                       "Polish captions with AI",
+		CaptionPolishHint:                   "Send transcripts to the selected AI model to correct recognition errors and punctuation. Works with translation off.",
+		CaptionPolishModel:                  "Editing model",
+		CaptionDefaultModel:                 "Default text model",
+		CaptionPrompt:                       "Additional instructions",
+		CaptionPromptHint:                   "Optional, e.g. Keep the original spelling of product names.",
+		CaptionMode:                         "Caption mode",
+		CaptionBoth:                         "Original and translation",
+		CaptionOriginalOnly:                 "Original only (translation off)",
+		CaptionTranslationOnly:              "Translation only",
+		CaptionTranslator:                   "Service",
+		CaptionFirstService:                 "First available",
+		CaptionApple:                        "Apple (offline)",
+		CaptionNoService:                    "Enable a translation service first",
+		CaptionTarget:                       "Target language",
+		CaptionTranslationHint:              "Online translation receives phrases, full sentences and adjacent context for revisions. Extra calls may cost more. Apple translates on this Mac with downloaded language packs.",
+		CaptionTranslationOff:               "Translation is off. Kairo sends no text to the translation service.",
+		CaptionPreview:                      "Caption style · Local preview",
+		CaptionSampleOriginal:               "Welcome back!",
+		CaptionSampleTranslation:            "欢迎回来！",
+		CaptionBackground:                   "Background and opacity",
+		CaptionColorHint:                    "Enter colors as #RRGGBB, for example #FFEBAD.",
+		CaptionReverse:                      "Show translation first",
+		CaptionOutline:                      "Outline text",
+		CaptionBold:                         "Bold text",
+		CaptionResetStyle:                   "Reset caption style",
 		SettingsSpeechService:               "Service",
 		SettingsSpeechHint:                  "Online services receive the spoken text. Kairo falls back to macOS speech on failure. API keys are encrypted in the local configuration.",
 		SettingsSpeechCustom:                "Custom (moejs)",

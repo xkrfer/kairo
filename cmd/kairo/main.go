@@ -146,10 +146,12 @@ func start() {
 			saveMu.Unlock()
 			return err
 		}
+		previous := coord.Config()
 		coord.ApplyConfig(normalized)
 		importPending = false
 		saveMu.Unlock()
 		bundle.SetMode(normalized.Language)
+		coord.UpdateCaptions(previous)
 		refreshTray()
 		return nil
 	}
@@ -166,14 +168,17 @@ func start() {
 			}
 			return finish, ""
 		},
-		Bundle:          bundle,
-		CurrentConfig:   coord.Config,
-		SaveConfig:      applyAndSave,
-		LoginItemStatus: bridge.LoginItemStatus,
-		SetLoginItem:    bridge.SetLoginItem,
-		OpenLoginItems:  bridge.OpenLoginItemSettings,
-		TestProvider:    coord.TestProvider,
-		TestSpeech:      coord.TestSpeech,
+		Bundle:              bundle,
+		CaptionApplications: bridge.CaptionApplications,
+		AppleSpeechLocales:  func() []bridge.SpeechLocale { return bridge.AppleSpeechLocales(string(bundle.Locale())) },
+		UpdateSpeechAsset:   bridge.UpdateSpeechAsset,
+		CurrentConfig:       coord.Config,
+		SaveConfig:          applyAndSave,
+		LoginItemStatus:     bridge.LoginItemStatus,
+		SetLoginItem:        bridge.SetLoginItem,
+		OpenLoginItems:      bridge.OpenLoginItemSettings,
+		TestProvider:        coord.TestProvider,
+		TestSpeech:          coord.TestSpeech,
 		PreviewLanguage: func(mode string) {
 			bundle.SetMode(mode)
 			refreshTray()
@@ -204,6 +209,8 @@ func start() {
 	})
 
 	coord.OpenTranslationSettings = settingsWin.ShowTranslation
+	coord.OpenCaptionSettings = settingsWin.ShowCaptions
+	coord.OnCaptionStyle = func() { settingsWin.SyncCaptionStyle(coord.Config().Captions.Style) }
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		if settingsWin != nil {
 			settingsWin.Close()
@@ -225,6 +232,20 @@ func start() {
 	}
 
 	counting := false
+	restoreTitle := func() {
+		if tray == nil || counting {
+			return
+		}
+		label := ""
+		if active, paused, _ := coord.CaptionState(); active {
+			label = " CC"
+			if paused {
+				label = " CC Ⅱ"
+			}
+		}
+		tray.SetTitle(label)
+	}
+	coord.OnCaptionChange = func() { refreshTray(); restoreTitle() }
 	coord.OnCountdown = func(seconds int) {
 		if tray == nil {
 			return
@@ -234,7 +255,7 @@ func start() {
 		if counting {
 			tray.SetTitle(fmt.Sprintf(" %ds · Esc", seconds))
 		} else {
-			tray.SetTitle("")
+			restoreTitle()
 		}
 	}
 	coord.SetStatusReporter(func(msg string, ok bool) {
@@ -262,7 +283,7 @@ func start() {
 				if tray == nil || counting || statusGen.Load() != gen {
 					return
 				}
-				tray.SetTitle("")
+				restoreTitle()
 				tray.SetToolTip("Kairo")
 			})
 		}()
@@ -357,6 +378,7 @@ func buildTrayMenu(coord *app.Coordinator, settingsWin *settings.Window, bundle 
 		{ID: "capture-extra", Label: bundle.TNow(i18n.ExtraCapture), Submenu: extra},
 		item("translate-capture", i18n.TrayScreenshotTranslate, sc.ScreenshotTranslate, coord.StartScreenshotTranslate),
 		item("translate-selection", i18n.TrayGrabTranslate, sc.GrabTranslate, coord.TranslateSelection),
+		captionMenu(coord, settingsWin, bundle, sc),
 		item("input-translate", i18n.ManualTranslation, sc.ManualTranslation, coord.ManualTranslation),
 		item("batch-ocr", i18n.BatchOCR, "", coord.BatchOCR),
 		item("silent-ocr", i18n.TraySilentOCR, sc.SilentOCR, coord.StartSilentOCR),

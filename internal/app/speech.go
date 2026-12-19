@@ -83,7 +83,7 @@ func (t TTSConfig) Service() tts.Service {
 	return tts.Service{}
 }
 
-func (c *Coordinator) SpeakText(text string) {
+func (c *Coordinator) speakText(text string, playback func(bridge.PlaybackState)) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return
@@ -91,39 +91,41 @@ func (c *Coordinator) SpeakText(text string) {
 	c.StopSpeaking()
 	cfg := c.Config().TTS
 	lang := speechLanguage(text)
-	if cfg.Provider == tts.System {
-		if err := bridge.TTSSpeak(c.ctx, text, lang); err != nil {
-			c.panel.SpeechEnded(true)
-			c.reportStatusKey(i18n.PanelSpeakFailed)
-		}
-		return
-	}
 	ctx, cancel := context.WithCancel(c.ctx)
-	c.speechMu.Lock()
 	gen := c.speechGen
-	c.speechCancel = cancel
-	c.speechMu.Unlock()
+	c.speechCancel = func() {
+		cancel()
+		playback(bridge.PlaybackIdle)
+	}
 	go func() {
 		defer cancel()
-		remaining, err := cfg.playOnline(ctx, text, lang)
-		mygo.RunOnMain(func() {
-			c.speechMu.Lock()
-			current := gen == c.speechGen && ctx.Err() == nil
-			if current {
-				c.speechCancel = nil
+		remaining := text
+		var err error
+		if cfg.Provider != tts.System {
+			remaining, err = cfg.playOnline(ctx, text, lang, playback)
+		}
+		if (cfg.Provider == tts.System || err != nil) && ctx.Err() == nil {
+			mygo.RunOnMain(func() {
+				err = bridge.TTSSpeak(ctx, remaining, lang)
+				if err == nil && cfg.Provider != tts.System {
+					c.reportStatusKey(i18n.PanelSpeechFallback)
+				}
+			})
+			if err == nil {
+				err = waitForSpeech(ctx, bridge.TTSSpeaking, playback)
 			}
-			c.speechMu.Unlock()
-			if !current {
+		}
+		mygo.RunOnMain(func() {
+			if gen != c.speechGen || ctx.Err() != nil {
 				return
 			}
+			c.speechCancel = nil
 			if err != nil {
-				if bridge.TTSSpeak(c.ctx, remaining, lang) == nil {
-					c.reportStatusKey(i18n.PanelSpeechFallback)
-					return
-				}
 				c.reportStatusKey(i18n.PanelSpeakFailed)
+				playback(bridge.PlaybackFailed)
+			} else {
+				playback(bridge.PlaybackIdle)
 			}
-			c.panel.SpeechEnded(err != nil)
 		})
 	}()
 }
@@ -135,9 +137,9 @@ func speechLanguage(text string) string {
 	return "en-US"
 }
 
-func (cfg TTSConfig) playOnline(ctx context.Context, text, lang string) (string, error) {
+func (cfg TTSConfig) playOnline(ctx context.Context, text, lang string, playback func(bridge.PlaybackState)) (string, error) {
 	svc := cfg.Service()
-	return playSpeech(ctx, text, func(chunk string) ([]byte, error) {
+	return playSpeech(ctx, text, playback, func(chunk string) ([]byte, error) {
 		if cfg.Provider == tts.Edge {
 			voice := cfg.VoiceEN
 			if lang == "zh-CN" {
@@ -151,66 +153,89 @@ func (cfg TTSConfig) playOnline(ctx context.Context, text, lang string) (string,
 
 // TestSpeech uses the current draft. Never fall back: a preview must play
 // the selected provider or report its failure.
-func (c *Coordinator) TestSpeech(ctx context.Context, cfg TTSConfig, text string) error {
+func (c *Coordinator) TestSpeech(ctx context.Context, cfg TTSConfig, text string, playback func(bridge.PlaybackState)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	c.StopSpeaking()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	c.speechMu.Lock()
-	gen := c.speechGen
-	c.speechCancel = cancel
-	c.speechMu.Unlock()
-	defer func() {
-		c.speechMu.Lock()
-		current := c.speechGen == gen
-		if current {
-			c.speechCancel = nil
+	lang := speechLanguage(text)
+	var gen uint64
+	var startErr error
+	mygo.RunOnMain(func() {
+		if ctx.Err() != nil || c.ctx.Err() != nil {
+			cancel()
+			return
 		}
-		c.speechMu.Unlock()
-		if current && cfg.Provider == tts.System && ctx.Err() != nil {
+		c.StopSpeaking()
+		gen = c.speechGen
+		c.speechCancel = cancel
+		if cfg.Provider == tts.System {
+			startErr = bridge.TTSSpeak(ctx, text, lang)
+		}
+	})
+	if gen == 0 {
+		return context.Canceled
+	}
+	defer mygo.RunOnMain(func() {
+		if gen != c.speechGen {
+			return
+		}
+		c.speechCancel = nil
+		if cfg.Provider == tts.System && ctx.Err() != nil {
 			_ = bridge.TTSStop(context.Background())
 		}
-	}()
-	lang := speechLanguage(text)
+	})
+	if startErr != nil {
+		return startErr
+	}
 	if cfg.Provider != tts.System {
-		_, err := cfg.playOnline(ctx, text, lang)
+		_, err := cfg.playOnline(ctx, text, lang, playback)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		return err
 	}
-	if err := bridge.TTSSpeak(ctx, text, lang); err != nil {
-		return err
-	}
+	return waitForSpeech(ctx, bridge.TTSSpeaking, playback)
+}
+
+func waitForSpeech(ctx context.Context, speaking func() bool, playback func(bridge.PlaybackState)) error {
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
-	for {
+	started := false
+	startupDeadline := time.Now().Add(time.Second)
+	for ctx.Err() == nil {
+		if speaking() {
+			if !started && playback != nil {
+				playback(bridge.PlaybackPlaying)
+			}
+			started = true
+		} else if started {
+			return nil
+		} else if time.Now().After(startupDeadline) {
+			return errors.New("speech playback did not start")
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-ticker.C:
-			if !bridge.TTSSpeaking() {
-				return ctx.Err()
-			}
 		}
 	}
+	return ctx.Err()
 }
 
+// StopSpeaking runs on the main thread, like all changes to the active speaker.
 func (c *Coordinator) StopSpeaking() {
-	c.speechMu.Lock()
 	c.speechGen++
 	cancel := c.speechCancel
 	c.speechCancel = nil
-	c.speechMu.Unlock()
 	if cancel != nil {
 		cancel()
 	}
 	_ = bridge.TTSStop(context.Background())
 }
 
-func playSpeech(ctx context.Context, text string, synthesize func(string) ([]byte, error)) (string, error) {
+func playSpeech(ctx context.Context, text string, playback func(bridge.PlaybackState), synthesize func(string) ([]byte, error)) (string, error) {
 	// Keep individual requests below the SSML message limit even after escaping.
 	runes := []rune(text)
 	for len(runes) > 0 {
@@ -235,10 +260,16 @@ func playSpeech(ctx context.Context, text string, synthesize func(string) ([]byt
 		if err != nil {
 			return string(runes), err
 		}
-		if err := playAudio(ctx, audio); err != nil {
+		if err := playAudio(ctx, audio, playback); err != nil {
+			if playback != nil && ctx.Err() == nil {
+				playback(bridge.PlaybackPreparing)
+			}
 			return string(runes), err
 		}
 		runes = runes[n:]
+		if len(runes) > 0 && playback != nil && ctx.Err() == nil {
+			playback(bridge.PlaybackPreparing)
+		}
 	}
 	return "", nil
 }
@@ -276,7 +307,7 @@ func synthesizeEdge(ctx context.Context, text, voice string, cfg TTSConfig) ([]b
 	}
 }
 
-func playAudio(ctx context.Context, audio []byte) error {
+func playAudio(ctx context.Context, audio []byte, playback func(bridge.PlaybackState)) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -294,5 +325,12 @@ func playAudio(ctx context.Context, audio []byte) error {
 	if err != nil || closeErr != nil {
 		return errors.Join(err, closeErr)
 	}
-	return exec.CommandContext(ctx, "/usr/bin/afplay", f.Name()).Run()
+	player := exec.CommandContext(ctx, "/usr/bin/afplay", f.Name())
+	if err := player.Start(); err != nil {
+		return err
+	}
+	if playback != nil {
+		playback(bridge.PlaybackPlaying)
+	}
+	return player.Wait()
 }

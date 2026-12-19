@@ -1,7 +1,6 @@
 package intel
 
 import (
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -175,24 +174,7 @@ func (p *ResultPanel) switchModel(ref string) {
 }
 
 func (p *ResultPanel) textActions(id string, value func() string) {
-	ui.Dynamic(func() {
-		active := p.speaking.Get() == id
-		svg, title := lucide.Volume2(), i18n.PanelSpeak
-		if active {
-			svg, title = lucide.SquareStop(), i18n.PanelStop
-		}
-		action.ActionIcon(svg, action.ActionIconProps{Size: theme.Small, Active: active, Title: p.text(title)}).OnClick(func() {
-			if p.speaking.Peek() == id {
-				p.stopSpeaking()
-				return
-			}
-			text := strings.TrimSpace(value())
-			if speak := p.callbacksSnapshot().OnSpeak; speak != nil && text != "" {
-				p.speaking.Set(id)
-				speak(text)
-			}
-		})
-	})
+	p.speechButton(id, value)
 	copied := ui.NewSignal(false)
 	ui.Dynamic(func() {
 		svg, title := lucide.Copy(), i18n.PanelCopy

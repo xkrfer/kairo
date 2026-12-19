@@ -9,10 +9,117 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/xkrfer/kairo/internal/intel/asr"
 )
+
+func TestCaptionApplicationBridge(t *testing.T) {
+	if os.Getenv("KAIRO_NATIVE_LIB") == "" {
+		t.Skip("requires a built macOS bridge")
+	}
+	lib, err := loadNativeLibrary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lib.captionPID("dev.kairo.invalid.test.app") >= 0 || CaptionApplicationName("dev.kairo.invalid.test.app") != "" {
+		t.Fatal("unavailable app resolved to a capture source")
+	}
+	seen := map[string]bool{}
+	for _, item := range CaptionApplications() {
+		if item.ID == "" || item.Name == "" || seen[item.ID] {
+			t.Fatal("invalid audio source")
+		}
+		seen[item.ID] = true
+	}
+}
+
+func TestAppleSpeechLocaleBridge(t *testing.T) {
+	if os.Getenv("KAIRO_NATIVE_LIB") == "" {
+		t.Skip("requires a built macOS bridge")
+	}
+	locales := AppleSpeechLocales("zh-CN")
+	if locales == nil {
+		t.Fatal("failed to enumerate local languages")
+	}
+	seen := map[string]bool{}
+	for _, locale := range locales {
+		if locale.ID == "" || locale.Name == "" || seen[locale.ID] {
+			t.Fatal("invalid on-device speech locale")
+		}
+		seen[locale.ID] = true
+	}
+}
+
+func TestAppleSpeechAssetRejectsMissingLocale(t *testing.T) {
+	if os.Getenv("KAIRO_NATIVE_LIB") == "" {
+		t.Skip("requires a built macOS bridge")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := UpdateSpeechAsset(ctx, "und-ZZ", false, nil); err != ErrSpeechAssetUnavailable {
+		t.Fatal(err)
+	}
+	cancel()
+	if err := UpdateSpeechAsset(ctx, "ja-JP", false, nil); err != context.Canceled {
+		t.Fatal(err)
+	}
+}
+
+func TestAppleSpeechBridgeKeepsTurnsAndRejectsStaleAudio(t *testing.T) {
+	defer audio.Store(nil)
+	var transcript func(uint64, uint64, unsafe.Pointer, int32, int32)
+	purego.RegisterFunc(&transcript, onTranscript)
+	var sample func(uint64, unsafe.Pointer, int32)
+	purego.RegisterFunc(&sample, onAudio)
+	events := make(chan asr.Event, 2)
+	var status int32
+	audio.Store(&audioSink{token: 7, transcripts: events, status: func(code int32) { status = code }})
+	data := []byte("字幕测试")
+	ptr := unsafe.Pointer(&data[0])
+	sample(7, ptr, int32(len(data)))
+	transcript(6, 1, ptr, 6, 1)
+	transcript(7, 2, ptr, 6, 0)
+	transcript(7, 2, ptr, int32(len(data)), 1)
+	clear(data)
+	if len(events) != 2 || status != 0 {
+		t.Fatal("unexpected callback")
+	}
+	if <-events != (asr.Event{ID: "2", Text: "字幕"}) || <-events != (asr.Event{ID: "2", Text: "字幕测试", Final: true}) {
+		t.Fatal("invalid draft or final event")
+	}
+	audio.Store(nil)
+	transcript(7, 2, ptr, 6, 1)
+	if len(events) > 0 {
+		t.Fatal("received text after stop")
+	}
+}
+
+func TestCaptionAudioCopiesBorrowedDataAndDropsStalePackets(t *testing.T) {
+	defer audio.Store(nil)
+	var send func(uint64, unsafe.Pointer, int32)
+	purego.RegisterFunc(&send, onAudio)
+	samples := make(chan []byte, 1)
+	var codes []int32
+	audio.Store(&audioSink{token: 2, samples: samples, status: func(code int32) { codes = append(codes, code) }})
+	packet := []byte{12, 34}
+	send(1, unsafe.Pointer(&packet[0]), 2)
+	send(1, nil, -1)
+	send(2, nil, 0)
+	send(2, unsafe.Pointer(&packet[0]), 2)
+	clear(packet)
+	if len(samples) != 1 || (<-samples)[0] != 12 || len(codes) != 1 || codes[0] != 0 {
+		t.Fatal("stale audio or borrowed buffer survived")
+	}
+	send(2, unsafe.Pointer(&packet[0]), 2)
+	send(2, unsafe.Pointer(&packet[0]), 2)
+	send(2, nil, -1)
+	if len(codes) != 2 || codes[1] != -4 || audio.Load() != nil {
+		t.Fatal("overflow did not stop accepting audio")
+	}
+}
 
 func TestRecordedFrameTrampolineCopiesBorrowedPixels(t *testing.T) {
 	var send func(unsafe.Pointer, int32, int32) int32

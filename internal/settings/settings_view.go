@@ -45,7 +45,8 @@ const (
 	sectionSpeech      = 11
 	sectionBackup      = 12
 	sectionUpload      = 13
-	sectionCount       = sectionUpload + 1
+	sectionCaptions    = 14
+	sectionCount       = sectionCaptions + 1
 )
 
 // Callbacks wires the preferences window to the application shell.
@@ -62,8 +63,11 @@ type Callbacks struct {
 	DiscoverModels         func(ctx context.Context, baseURL string) ([]ai.Model, error)
 	DiscoverProviderModels func(ctx context.Context, baseURL, apiKey string) ([]ai.Model, error)
 	TestProvider           func(ctx context.Context, baseURL, provider, model, apiKey string) error
-	TestSpeech             func(ctx context.Context, cfg app.TTSConfig, text string) error
+	TestSpeech             func(ctx context.Context, cfg app.TTSConfig, text string, playback func(bridge.PlaybackState)) error
 	RefreshPermissions     func(ctx context.Context) (bridge.PermissionState, error)
+	CaptionApplications    func() []bridge.CaptionApplication
+	AppleSpeechLocales     func() []bridge.SpeechLocale
+	UpdateSpeechAsset      func(context.Context, string, bool, func(int)) error
 	OpenPermissionSettings func(ctx context.Context, screenRecording bool) error
 	Actions                func() []ai.Action
 	SaveActions            func([]ai.Action) error
@@ -135,6 +139,7 @@ var sidebarGroups = []navGroup{
 			{idx: sectionOCR, labelKey: i18n.SettingsOCR, icon: lucide.ScanText, badgeBg: macOrange, keywords: "ocr vision text recognition 识别 文字提取"},
 			{idx: sectionTranslate, labelKey: i18n.SettingsTranslate, icon: lucide.Languages, badgeBg: macTeal, keywords: "translate system target language 翻译 系统翻译 目标语言"},
 			{idx: sectionSpeech, labelKey: i18n.SettingsSpeech, icon: lucide.Volume2, badgeBg: macBlue, keywords: "edge tts openai gemini volcengine moejs voice speech audio 语音 朗读 音色 语速 火山引擎"},
+			{idx: sectionCaptions, labelKey: i18n.SettingsCaptions, icon: lucide.Captions, badgeBg: macIndigo, keywords: "live captions subtitles real-time audio asr transcription websocket polish translation 实时字幕 语音识别 系统音频 转写 润色 翻译"},
 			{idx: sectionActions, labelKey: i18n.SettingsActions, icon: lucide.WandSparkles, badgeBg: macIndigo, keywords: "actions prompt custom builtin explain summarize 动作 提示词"},
 		},
 	},
@@ -389,6 +394,8 @@ type Window struct {
 	translationEngines []app.TranslationEngine
 	ocrEngine          *ui.Signal[string]
 	speech             speechDraft
+	captions           captionDraft
+	speechAssets       speechAssetState
 	upload             uploadDraft
 	templates          []templateDraft
 
@@ -489,6 +496,7 @@ func newWindowState(cfg app.Config, callbacks Callbacks) *Window {
 		bundle = i18n.NewManager(cfg.Language, nil)
 	}
 	baseCtx, cancel := context.WithCancel(context.Background())
+	normalized := app.NormalizeConfig(cfg)
 	w := &Window{
 		cb:                 callbacks,
 		bundle:             bundle,
@@ -508,11 +516,13 @@ func newWindowState(cfg app.Config, callbacks Callbacks) *Window {
 		loginNotice:        ui.NewSignal(i18n.Key("")),
 		defaultTextModel:   ui.NewSignal(cfg.DefaultTextModel),
 		defaultVisionModel: ui.NewSignal(cfg.DefaultVisionModel),
-		translationModels:  ui.NewSignalFunc(translationDrafts(app.NormalizeConfig(cfg).TranslationModels), nil),
+		translationModels:  ui.NewSignalFunc(translationDrafts(normalized.TranslationModels), nil),
 		translateTarget:    ui.NewSignal(cfg.TranslateTarget),
 		translationEngines: cfg.TranslationEngines,
 		ocrEngine:          ui.NewSignal(cfg.OCREngine),
 		speech:             newSpeechDraft(cfg.TTS),
+		captions:           newCaptionDraft(normalized.Captions),
+		speechAssets:       newSpeechAssetState(),
 		upload:             newUploadDraft(cfg.Upload),
 		backupSelection:    make(map[int]*ui.Signal[bool]),
 		providersRev:       ui.NewSignal(0),
@@ -823,6 +833,7 @@ func (w *Window) trackDraftSignals() {
 	w.appearance.Get()
 	w.pinOpacity.Get()
 	w.pinFollowSpaces.Get()
+	w.captions.config()
 	w.launchAtLogin.Get()
 	w.defaultTextModel.Get()
 	w.defaultVisionModel.Get()
@@ -918,6 +929,8 @@ func (w *Window) trackDraftSignals() {
 
 func (w *Window) view() {
 	applyAppearance(w.appearance.Peek())
+	ui.Watch(w.captions.provider.Get, func(_, _ string) { w.cancelSpeechAsset() })
+	ui.Watch(w.captions.appleLocale.Get, func(_, _ string) { w.cancelSpeechAsset() })
 	ui.Watch(w.appearance.Get, func(mode, prev string) {
 		if prev == mode {
 			return
@@ -1126,6 +1139,8 @@ func (w *Window) contentPane() {
 						w.ocrSection()
 					case sectionSpeech:
 						w.speechSection()
+					case sectionCaptions:
+						w.captionsSection()
 					case sectionShortcuts:
 						w.shortcutsSection()
 					case sectionPermissions:
@@ -1218,7 +1233,7 @@ type selectOption struct {
 	labelKey i18n.Key
 }
 
-func (w *Window) compactSelect(sig *ui.Signal[string], options func() []field.SelectOption, placeholder func() string, width s.Length) {
+func (w *Window) compactSelect(sig *ui.Signal[string], options func() []field.SelectOption, placeholder func() string, width s.Length) *ui.Signal[bool] {
 	open := ui.NewSignal(false)
 	ui.Box().Style(s.Width(width), s.NoShrink(true)).Children(func() {
 		tk := theme.TokensOf()
@@ -1298,6 +1313,7 @@ func (w *Window) compactSelect(sig *ui.Signal[string], options func() []field.Se
 			}).Style(s.Width(s.Fill), s.MaxHeight(260))
 		})
 	})
+	return open
 }
 
 func (w *Window) inlineSelect(sig *ui.Signal[string], options []selectOption, width float32) {
@@ -1691,26 +1707,28 @@ func (w *Window) providerCard(draft *providerDraft) {
 	})
 }
 
+var translationLanguages = []selectOption{
+	{app.LanguageZhCN, i18n.SettingsTargetZhCN},
+	{app.LanguageZhTW, i18n.SettingsTargetZhTW},
+	{app.LanguageEN, i18n.SettingsTargetEnglish},
+	{app.LanguageJA, i18n.SettingsTargetJA},
+	{app.LanguageKO, i18n.SettingsTargetKO},
+	{app.LanguageFR, i18n.SettingsTargetFR},
+	{app.LanguageDE, i18n.SettingsTargetDE},
+	{app.LanguageES, i18n.SettingsTargetES},
+	{app.LanguageRU, i18n.SettingsTargetRU},
+	{app.LanguagePT, i18n.SettingsTargetPT},
+	{app.LanguageIT, i18n.SettingsTargetIT},
+}
+
 func (w *Window) translateSection() {
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
 		w.settingsCard(func() {
 			w.translationList()
 			w.cardDivider()
 			w.settingRow(i18n.SettingsTranslateTarget, "", func() {
-				w.inlineSelect(w.translateTarget, []selectOption{
-					{app.TranslateTargetAuto, i18n.SettingsTargetAuto},
-					{app.LanguageZhCN, i18n.SettingsTargetZhCN},
-					{app.LanguageZhTW, i18n.SettingsTargetZhTW},
-					{app.LanguageEN, i18n.SettingsTargetEnglish},
-					{app.LanguageJA, i18n.SettingsTargetJA},
-					{app.LanguageKO, i18n.SettingsTargetKO},
-					{app.LanguageFR, i18n.SettingsTargetFR},
-					{app.LanguageDE, i18n.SettingsTargetDE},
-					{app.LanguageES, i18n.SettingsTargetES},
-					{app.LanguageRU, i18n.SettingsTargetRU},
-					{app.LanguagePT, i18n.SettingsTargetPT},
-					{app.LanguageIT, i18n.SettingsTargetIT},
-				}, 240)
+				targets := append([]selectOption{{app.TranslateTargetAuto, i18n.SettingsTargetAuto}}, translationLanguages...)
+				w.inlineSelect(w.translateTarget, targets, 240)
 			})
 		})
 		w.cardFooter(i18n.SettingsTranslateHint)
@@ -1757,6 +1775,14 @@ func shortcutVisual(fieldID app.ShortcutField) (*ui.SVG, s.Color) {
 		return lucide.Clipboard(), macPink
 	case app.ShortcutTogglePins:
 		return lucide.Pin(), macSlate
+	case app.ShortcutCaptions:
+		return lucide.Captions(), macIndigo
+	case app.ShortcutCaptionPause:
+		return lucide.Pause(), macIndigo
+	case app.ShortcutCaptionLock:
+		return lucide.Lock(), macIndigo
+	case app.ShortcutCaptionMode:
+		return lucide.Languages(), macIndigo
 	default:
 		return lucide.Keyboard(), macDark
 	}
@@ -1847,6 +1873,14 @@ func shortcutLabelKey(fieldID app.ShortcutField) i18n.Key {
 		return i18n.SettingsShortcutPinFromClipboard
 	case app.ShortcutTogglePins:
 		return i18n.SettingsShortcutTogglePins
+	case app.ShortcutCaptions:
+		return i18n.SettingsShortcutCaptions
+	case app.ShortcutCaptionPause:
+		return i18n.SettingsShortcutCaptionPause
+	case app.ShortcutCaptionLock:
+		return i18n.SettingsShortcutCaptionLock
+	case app.ShortcutCaptionMode:
+		return i18n.SettingsShortcutCaptionMode
 	default:
 		return i18n.SettingsShortcuts
 	}
@@ -1886,6 +1920,12 @@ func (w *Window) nextProviderID() string {
 	if w.translationModels != nil {
 		for _, row := range w.translationModels.Peek() {
 			id, _, _ := app.ParseModelRef(row.ref)
+			used[id] = true
+		}
+	}
+	for _, ref := range []*ui.Signal[string]{w.captions.polishModel, w.captions.translator} {
+		if ref != nil {
+			id, _, _ := app.ParseModelRef(ref.Peek())
 			used[id] = true
 		}
 	}
@@ -2602,6 +2642,7 @@ func (w *Window) save(silent bool) {
 		TranslationEngines: w.translationEngines,
 		OCREngine:          strings.TrimSpace(w.ocrEngine.Peek()),
 		TTS:                w.speech.config(),
+		Captions:           w.captions.config().Normalize(),
 		Language:           w.langMode.Peek(),
 		Appearance:         w.appearance.Peek(),
 		PinOpacity:         w.pinOpacity.Peek(),
@@ -2707,6 +2748,9 @@ func (w *Window) save(silent bool) {
 		}
 	}
 	committed = true
+	if w.win == nil {
+		return
+	}
 	w.win.Update(func() {
 		if w.cb.RetryShortcuts != nil {
 			w.unavailableKeys.Set(w.cb.RetryShortcuts())

@@ -1,6 +1,7 @@
 package intel
 
 import (
+	"bytes"
 	"image"
 	"os"
 	"strings"
@@ -124,8 +125,12 @@ func TestOCRSelectionForCopyAndTranslation(t *testing.T) {
 	p.mergedText = "你好，Kairo world"
 	p.originalText = "你好，Kairo\nworld"
 	p.showVisionText()
-	var copied, draft string
-	p.SetCallbacks(ResultPanelCallbacks{OnCopy: func(text string) { copied = text }, OnEditSource: func(text string) { draft = text }})
+	var copied, draft, spoken string
+	p.SetCallbacks(ResultPanelCallbacks{
+		OnCopy:       func(text string) { copied = text },
+		OnEditSource: func(text string) { draft = text },
+		OnSpeak:      func(text string, _ func(bridge.PlaybackState)) { spoken = text },
+	})
 	v := ui.NewTester(p.view, 500, 400)
 	defer v.Close()
 	click := func(s string) {
@@ -149,6 +154,11 @@ func TestOCRSelectionForCopyAndTranslation(t *testing.T) {
 	if !strings.HasPrefix(selection, "你好") || selection == p.mergedText {
 		t.Fatal(selection)
 	}
+	click("朗读")
+	if spoken != selection {
+		t.Fatal("speech ignored OCR selection", spoken)
+	}
+	click("停止")
 	click("复制")
 	click("编辑后翻译")
 	if copied != selection || draft != copied {
@@ -391,7 +401,7 @@ func TestTranslationCardLayoutAndRetry(t *testing.T) {
 		t.Fatal("alternative model must not render a second result")
 	}
 	var spoken, copied string
-	p.SetCallbacks(ResultPanelCallbacks{OnSpeak: func(text string) { spoken = text }, OnCopy: func(text string) { copied = text }})
+	p.SetCallbacks(ResultPanelCallbacks{OnSpeak: func(text string, _ func(bridge.PlaybackState)) { spoken = text }, OnCopy: func(text string) { copied = text }})
 	// The card footer is right-aligned with its own status, independently of the source.
 	footer, ok := v.Find(card.Status)
 	answer, _ := v.Find(p.output.value())
@@ -400,7 +410,8 @@ func TestTranslationCardLayoutAndRetry(t *testing.T) {
 	}
 	v.ClickAt(ui.Point{X: answer.X + 12, Y: footer.Y + footer.H/2})
 	v.ClickAt(ui.Point{X: answer.X + 40, Y: footer.Y + footer.H/2})
-	if spoken != p.output.value() || copied != spoken || p.speaking.Peek() != a.ID {
+	stop, active := v.Find("停止")
+	if spoken != p.output.value() || copied != spoken || !active || stop.X < answer.X-1 {
 		t.Fatalf("wrong card actions: %q %q", spoken, copied)
 	}
 	var retry string
@@ -413,6 +424,83 @@ func TestTranslationCardLayoutAndRetry(t *testing.T) {
 	}
 	if retry != a.ID {
 		t.Fatalf("retry used the wrong model: %s", retry)
+	}
+}
+
+func TestSpeechFollowsCurrentResultButton(t *testing.T) {
+	for _, kind := range []string{"translation", "ocr", "ai"} {
+		t.Run(kind, func(t *testing.T) {
+			p := newPanelState(i18n.NewManager("zh-CN", nil))
+			p.source.Set("Where is the train station?")
+			p.output.reset("火车站在哪里？")
+			p.showTranslation.Set(kind == "translation")
+			p.showSource.Set(kind != "ocr")
+			p.ocrMode.Set(kind == "ocr")
+			p.translation.Set(TranslationCard{TranslationModel: TranslationModel{ID: "test", Name: "Apple"}, Done: true})
+			var signals []func(bridge.PlaybackState)
+			var spoken []string
+			stops := 0
+			p.SetCallbacks(ResultPanelCallbacks{OnSpeak: func(text string, notify func(bridge.PlaybackState)) {
+				signals = append(signals, notify)
+				spoken = append(spoken, text)
+			}, OnStopSpeak: func() { stops++ }})
+			v := ui.NewTester(p.view, 680, 364)
+			defer v.Close()
+			click := func(name string) {
+				t.Helper()
+				if err := v.Click(name); err != nil {
+					t.Fatal(err)
+				}
+				v.MoveTo(ui.Point{})
+				v.Frame()
+			}
+			click("朗读")
+			if len(signals) != 1 {
+				t.Fatal("speech request missing")
+			}
+			first, ok := v.Find("停止")
+			if !ok {
+				t.Fatal("cannot stop during preparation")
+			}
+			signals[0](bridge.PlaybackPlaying)
+			v.Frame()
+			img := v.Image()
+			v.Advance(200 * time.Millisecond)
+			if bytes.Equal(img.Pix, v.Image().Pix) {
+				t.Fatal("playing icon was static")
+			}
+			if kind != "ocr" {
+				click("朗读")
+				if len(signals) != 2 || spoken[0] != p.source.Peek() || spoken[1] != p.output.value() {
+					t.Fatal("wrong text on switching source", spoken)
+				}
+				signals[1](bridge.PlaybackPlaying)
+				signals[0](bridge.PlaybackFailed)
+				v.Frame()
+				second, ok := v.Find("停止")
+				if !ok || second == first || p.status.Peek() != "" {
+					t.Fatal("a late result changed the new playback")
+				}
+			}
+			click("停止")
+			signals[len(signals)-1](bridge.PlaybackPlaying)
+			v.Frame()
+			if _, ok := v.Find("停止"); ok || stops != 1 {
+				t.Fatal("stopped button reactivated")
+			}
+			click("朗读")
+			signals[len(signals)-1](bridge.PlaybackIdle)
+			v.Frame()
+			if _, ok := v.Find("停止"); ok {
+				t.Fatal("completion failed to restore speaker")
+			}
+			click("朗读")
+			signals[len(signals)-1](bridge.PlaybackFailed)
+			v.Frame()
+			if _, ok := v.Find("停止"); ok || p.status.Peek() != p.textNow(i18n.PanelSpeakFailed) {
+				t.Fatal("speech failure left a stale player")
+			}
+		})
 	}
 }
 
