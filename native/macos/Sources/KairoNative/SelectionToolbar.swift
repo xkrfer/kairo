@@ -21,13 +21,13 @@ public func kairo_selection_toolbar(_ enabled: Int32, _ chinese: Int32, _ callba
 enum ToolbarAction: Int32, CaseIterable {
     case copy = 1, translate, search, readAloud, stop
 
-    func title(chinese: Bool) -> String {
+    func presentation(chinese: Bool) -> (title: String, symbol: String, help: String?) {
         switch self {
-        case .copy: return chinese ? "拷贝" : "Copy"
-        case .translate: return chinese ? "翻译" : "Translate"
-        case .search: return chinese ? "谷歌搜索" : "Search Google"
-        case .readAloud: return chinese ? "朗读" : "Read Aloud"
-        case .stop: return chinese ? "停止" : "Stop"
+        case .copy: return (chinese ? "拷贝" : "Copy", "doc.on.doc", nil)
+        case .translate: return (chinese ? "翻译" : "Translate", "translate", nil)
+        case .search: return (chinese ? "搜索" : "Search", "magnifyingglass", chinese ? "使用 Google 搜索" : "Search Google")
+        case .readAloud: return (chinese ? "朗读" : "Speak", "speaker.wave.2", chinese ? "朗读所选文本" : "Read Aloud")
+        case .stop: return (chinese ? "停止" : "Stop", "stop.fill", chinese ? "停止朗读" : "Stop Speaking")
         }
     }
 
@@ -150,17 +150,59 @@ private actor ToolbarReader {
     }
 }
 
+private final class ToolbarBackground: NSVisualEffectView {
+    override func updateLayer() {
+        super.updateLayer()
+        layer?.borderColor = NSColor.separatorColor.cgColor
+    }
+}
+
 private final class ToolbarButton: NSButton {
+    private var hovered = false
+
+    func configure(_ action: ToolbarAction, chinese: Bool) {
+        let item = action.presentation(chinese: chinese)
+        tag = Int(action.rawValue)
+        title = item.title
+        toolTip = item.help
+        setAccessibilityLabel(item.help ?? item.title)
+        image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil)
+        if action == .translate && image == nil {
+            image = NSImage(systemSymbolName: "character.bubble", accessibilityDescription: nil)
+        }
+        var configuration = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+        if action == .stop { configuration = configuration.applying(.init(paletteColors: [.systemRed])) }
+        symbolConfiguration = configuration
+    }
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseEntered(with event: NSEvent) {
+        hovered = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovered = false
+        needsDisplay = true
+    }
+
+    override func updateLayer() {
+        super.updateLayer()
+        let opacity: CGFloat = isHighlighted ? 0.16 : hovered ? 0.09 : 0
+        layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(opacity).cgColor
+    }
 }
 
 final class ToolbarPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
     private let choose: (ToolbarAction) -> Void
+    private let chinese: Bool
 
     init(chinese: Bool, near point: NSPoint, in area: NSRect, choose: @escaping (ToolbarAction) -> Void) {
         self.choose = choose
+        self.chinese = chinese
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isReleasedWhenClosed = false
         isOpaque = false
@@ -171,25 +213,34 @@ final class ToolbarPanel: NSPanel {
         collectionBehavior = [.transient, .ignoresCycle, .fullScreenAuxiliary, .canJoinAllSpaces]
         animationBehavior = .none
 
-        let background = NSVisualEffectView()
+        let background = ToolbarBackground()
         background.material = .popover
         background.state = .active
         background.wantsLayer = true
-        background.layer?.cornerRadius = 10
+        background.layer?.cornerCurve = .continuous
+        background.layer?.cornerRadius = 13
+        background.layer?.borderWidth = 0.5
         background.layer?.masksToBounds = true
-        var x: CGFloat = 5
+        var x: CGFloat = 4
         for action in ToolbarAction.allCases where action != .stop {
-            let button = ToolbarButton(title: action.title(chinese: chinese), target: self, action: #selector(click(_:)))
-            button.tag = Int(action.rawValue)
-            button.bezelStyle = .accessoryBar
+            let button = ToolbarButton(title: "", target: self, action: #selector(click(_:)))
+            button.configure(action, chinese: chinese)
+            button.isBordered = false
+            button.imagePosition = .imageLeading
+            button.imageHugsTitle = true
+            button.contentTintColor = .labelColor
             button.font = .systemFont(ofSize: 13, weight: .medium)
             button.refusesFirstResponder = true
-            button.frame = NSRect(x: x, y: 5, width: ceil(button.intrinsicContentSize.width) + 6, height: 26)
-            if action == .readAloud { button.alternateTitle = ToolbarAction.stop.title(chinese: chinese) }
+            button.frame = NSRect(x: x, y: 4, width: ceil(button.intrinsicContentSize.width) + 12, height: 28)
+            button.wantsLayer = true
+            button.layer?.cornerCurve = .continuous
+            button.layer?.cornerRadius = 9
+            button.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                                  owner: button, userInfo: nil))
             background.addSubview(button)
             x = button.frame.maxX + 2
         }
-        let size = NSSize(width: x + 3, height: 36)
+        let size = NSSize(width: x + 2, height: 36)
         let y = point.y + 16 + size.height <= area.maxY ? point.y + 16 : point.y - 20 - size.height
         let origin = NSPoint(x: max(area.minX, min(round(point.x - size.width / 2), area.maxX - size.width)),
                              y: max(area.minY, min(y, area.maxY - size.height)))
@@ -197,12 +248,9 @@ final class ToolbarPanel: NSPanel {
         contentView = background
     }
 
-    @objc private func click(_ button: NSButton) {
+    @objc private func click(_ button: ToolbarButton) {
         guard let action = ToolbarAction(rawValue: Int32(button.tag)) else { return }
-        if action == .readAloud {
-            button.title = button.alternateTitle
-            button.tag = Int(ToolbarAction.stop.rawValue)
-        }
+        if action == .readAloud { button.configure(.stop, chinese: chinese) }
         choose(action)
     }
 }

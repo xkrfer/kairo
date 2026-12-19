@@ -90,16 +90,23 @@ struct SelectionToolbarTests {
             #expect(!panel.frame.contains(point))
             let view = try #require(panel.contentView)
             let buttons = view.subviews.compactMap { $0 as? NSButton }
-            let titles = chinese ? ["拷贝", "翻译", "谷歌搜索", "朗读"] : ["Copy", "Translate", "Search Google", "Read Aloud"]
+            let titles = chinese ? ["拷贝", "翻译", "搜索", "朗读"] : ["Copy", "Translate", "Search", "Speak"]
             #expect(buttons.map(\.title) == titles)
+            let names = chinese ? ["拷贝", "翻译", "使用 Google 搜索", "朗读所选文本"] : ["Copy", "Translate", "Search Google", "Read Aloud"]
+            #expect(buttons.compactMap { $0.accessibilityLabel() } == names)
+            #expect(buttons.first { $0.title == titles[2] }?.toolTip == names[2])
             for button in buttons {
                 #expect(view.bounds.contains(button.frame))
+                #expect(button.image != nil && !button.isBordered)
                 #expect(button.acceptsFirstMouse(for: nil))
-                _ = button.sendAction(button.action, to: button.target)
+                let frame = button.frame
+                _ = button.accessibilityPerformPress()
+                #expect(button.frame == frame)
             }
             let stop = try #require(buttons.last)
             #expect(stop.title == (chinese ? "停止" : "Stop"))
-            _ = stop.sendAction(stop.action, to: stop.target)
+            #expect(stop.accessibilityLabel() == (chinese ? "停止朗读" : "Stop Speaking"))
+            _ = stop.accessibilityPerformPress()
             #expect(calls.map(\.0) == [1, 2, 3, 4, 5])
             #expect(calls.map(\.1) == [text, text, text, text, nil])
             #expect(calls.filter { $0.2 != 0 }.map(\.0) == [2])
@@ -108,5 +115,52 @@ struct SelectionToolbarTests {
         var token: UInt64?
         _ = ToolbarAction.translate.dispatch(shown: readOnly, current: readOnly) { _, _, id in token = id }
         #expect(token == 0)
+    }
+
+    @MainActor @Test func toolbarRendersHoverPressAndSpeakingStates() throws {
+        _ = NSApplication.shared
+        let directory = ProcessInfo.processInfo.environment["KAIRO_TOOLBAR_PNG_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        if let directory { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
+        for dark in [false, true] {
+            let panel = ToolbarPanel(chinese: true, near: .zero, in: NSRect(x: 0, y: 0, width: 800, height: 600)) { _ in }
+            defer { panel.close() }
+            panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            let view = try #require(panel.contentView)
+            let buttons = view.subviews.compactMap { $0 as? NSButton }
+            func render(_ state: String) throws -> Data {
+                panel.displayIfNeeded()
+                view.layoutSubtreeIfNeeded()
+                view.displayIfNeeded()
+                let size = view.bounds.size
+                let rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2),
+                    pixelsHigh: Int(size.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                    isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+                rep.size = size
+                let context = try #require(NSGraphicsContext(bitmapImageRep: rep))
+                let layer = try #require(view.layer)
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = context
+                layer.render(in: context.cgContext)
+                NSGraphicsContext.restoreGraphicsState()
+                let png = try #require(rep.representation(using: .png, properties: [:]))
+                if let directory {
+                    try png.write(to: directory.appendingPathComponent("toolbar-\(dark ? "dark" : "light")-\(state).png"))
+                }
+                return png
+            }
+            let normal = try render("normal")
+            let translate = try #require(buttons.first { $0.title == "翻译" })
+            let event = try #require(NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
+            translate.mouseEntered(with: event)
+            let hovered = try render("hovered")
+            translate.highlight(true)
+            let pressed = try render("pressed")
+            translate.highlight(false)
+            translate.mouseExited(with: event)
+            buttons.last?.performClick(nil)
+            let speaking = try render("speaking")
+            #expect(Set([normal, hovered, pressed, speaking]).count == 4)
+        }
     }
 }
