@@ -12,9 +12,61 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/xkrfer/kairo/internal/intel/asr"
+	"github.com/xkrfer/kairo/internal/subtitle"
 )
+
+func TestCaptionHistoryAcrossPauseAndLateReplacements(t *testing.T) {
+	start := time.Now()
+	s := captionSession{started: start, rows: map[int]captionRow{}}
+	s.apply(subtitle.Line{Order: 1, Original: "one"}, start.Add(time.Second))
+	s.apply(subtitle.Line{Order: 2, Original: "two"}, start.Add(2*time.Second))
+	s.apply(subtitle.Line{Order: 1, Original: "one", Translation: "一"}, start.Add(3*time.Second))
+	s.offset = s.last
+	s.apply(subtitle.Line{Order: 1, Original: "three"}, start.Add(35*time.Second))
+	if len(s.rows) != 3 || s.rows[1].Seconds != 1 || s.rows[1].Translation != "一" || s.rows[2].Original != "two" || s.view.Row.Order != 3 {
+		t.Fatal(s.rows)
+	}
+	s.apply(subtitle.Line{Order: 1}, start.Add(36*time.Second))
+	if len(s.rows) != 2 || s.last != 3 {
+		t.Fatal(s.rows)
+	}
+}
+
+func TestCaptionRevisionUsesOnlyApprovedTranslator(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Messages []struct{ Content string } }
+		var data map[string]string
+		if json.NewDecoder(r.Body).Decode(&req) != nil || len(req.Messages) != 2 || !strings.Contains(req.Messages[0].Content, "zh-CN") || json.Unmarshal([]byte(req.Messages[1].Content), &data) != nil || len(data) != 3 || data["original"] != "bank" || data["translation"] != "银行" || data["following"] != "of the river" {
+			t.Error("unexpected context payload")
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"岸\"}}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer server.Close()
+	c := &Coordinator{aiHTTP: server.Client()}
+	cfg := DefaultConfig()
+	cfg.Providers = []AIProvider{{ID: "a", BaseURL: server.URL, Type: ProviderOpenAI, Models: []ProviderModel{{ID: "translator"}}}}
+	cfg.TranslationModels = []TranslationModel{{ModelRef: "a/translator", Enabled: true}, {ModelRef: AppleTranslation, Enabled: true}}
+	p := c.captionServices(cfg).processors
+	if p.Polish != nil || p.Refine == nil {
+		t.Fatal("context revision incorrectly depends on editing")
+	}
+	if result, err := p.Refine(t.Context(), "bank", "银行", "of the river"); err != nil || result != "岸" {
+		t.Fatal(result, err)
+	}
+	cfg.Captions.Translator = AppleTranslation
+	if c.captionServices(cfg).processors.Refine != nil {
+		t.Fatal("offline translator must not send context")
+	}
+	cfg.Captions.Translator = "a/translator"
+	cfg.Captions.Style.Mode = "original"
+	if c.captionServices(cfg).processors.Refine != nil {
+		t.Fatal("original-only mode must not send context")
+	}
+}
 
 func TestCaptionProviderMigration(t *testing.T) {
 	for _, tc := range []struct{ name, endpoint, key, expected string }{

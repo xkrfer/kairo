@@ -7,10 +7,13 @@ import Testing
 
     private func state(mode: String = "both", reverse: Bool = false, locked: Bool = false,
                        paused: Bool = false, chinese: Bool = false, status: String = "",
-                       original: String = "Good morning", translation: String = "早上好") throws -> CaptionState {
+                       original: String = "Good morning", translation: String = "早上好", order: Int = 1,
+                       ended: Bool = false, failed: Bool = false, pending: Bool = false) throws -> CaptionState {
         let data = try JSONSerialization.data(withJSONObject: [
             "visible": true, "locked": locked, "paused": paused, "chinese": chinese,
-            "original": original, "translation": translation, "status": status,
+            "status": status, "ended": ended, "offset": 0,
+            "row": ["original": original, "translation": translation, "order": order, "seconds": order * 5,
+                    "pending": pending, "polishFailed": false, "translationFailed": failed],
             "style": ["mode": mode, "originalSize": 20, "translationSize": 26,
                       "originalColor": "#FFFFFF", "translationColor": "#FFEBAD", "backgroundColor": "#060C14",
                       "opacity": 64, "reverse": reverse, "outline": true, "bold": true],
@@ -19,8 +22,10 @@ import Testing
     }
 
     private func labels(_ view: NSView) -> [NSTextField] {
-        view.subviews.flatMap(\.subviews).compactMap { $0 as? NSTextField }
-            .filter { !$0.isHidden }.sorted { $0.frame.minY > $1.frame.minY }
+        let groups = (view as! CaptionView).history.documentView!.subviews.sorted { $0.frame.minY < $1.frame.minY }
+        return groups.flatMap { group in
+            group.subviews.compactMap { $0 as? CaptionLabel }.filter { !$0.isHidden }.sorted { $0.frame.minY < $1.frame.minY }
+        }
     }
 
     @Test func bilingualStyleAndStatus() throws {
@@ -35,7 +40,8 @@ import Testing
         #expect(labels(view).map(\.stringValue) == ["Good morning", "早上好"])
         let bilingual = panel.frame
         view.update(try state(reverse: true, paused: true, status: "Paused")) { _ in }
-        #expect(labels(view).map(\.stringValue) == ["早上好", "Good morning", "Paused"])
+        #expect(labels(view).map(\.stringValue) == ["早上好", "Good morning"])
+        #expect(view.subviews.flatMap(\.subviews).compactMap { $0 as? NSTextField }.first?.stringValue == "Paused")
         let translated = try #require(labels(view).first)
         let attrs = translated.attributedStringValue.attributes(at: 0, effectiveRange: nil)
         let font = try #require(attrs[.font] as? NSFont)
@@ -43,15 +49,16 @@ import Testing
         let color = try #require((attrs[.foregroundColor] as? NSColor)?.usingColorSpace(.sRGB))
         #expect(abs(color.blueComponent - 173.0 / 255) < 0.001)
         #expect((attrs[.strokeWidth] as? NSNumber)?.doubleValue ?? 0 < 0)
-        let alpha = try #require(translated.superview?.layer?.backgroundColor?.alpha)
+        let alpha = try #require(view.history.superview?.layer?.backgroundColor?.alpha)
         #expect(abs(alpha - 0.64) < 0.001)
         view.update(try state(mode: "translation")) { _ in }
         #expect(labels(view).map(\.stringValue) == ["早上好"])
-        #expect(panel.frame.height < bilingual.height && panel.frame.minY == bilingual.minY)
+        #expect(panel.frame == bilingual)
         view.update(try state(mode: "original")) { _ in }
         #expect(labels(view).map(\.stringValue) == ["Good morning"])
         view.update(try state(status: "Connecting…", original: "", translation: "")) { _ in }
-        #expect(labels(view).map(\.stringValue) == ["Connecting…"])
+        #expect(labels(view).isEmpty)
+        #expect(view.subviews.flatMap(\.subviews).compactMap { $0 as? NSTextField }.first?.stringValue == "Connecting…")
     }
 
     @Test func hoverActionsAndLock() throws {
@@ -126,7 +133,7 @@ import Testing
         #expect(top.midY > area.midY && abs(top.midX - area.midX) <= 0.5 && top.width == saved.width)
         view.update(try state(original: String(repeating: "many words ", count: 500) + "newest",
                               translation: String(repeating: "很长的句子", count: 500) + "结束👩🏽‍💻")) { _ in }
-        #expect(panel.frame.maxY == top.maxY && panel.frame.height > top.height)
+        #expect(panel.frame == top)
         #expect(panel.frame.height <= area.height * 0.55 && area.contains(panel.frame))
         #expect(labels(view).first?.stringValue.hasSuffix("newest") == true)
         #expect(labels(view).last?.stringValue.hasSuffix("结束👩🏽‍💻") == true)
@@ -135,6 +142,63 @@ import Testing
         view.update(try state()) { _ in }
         view.position(.reset)
         #expect(panel.frame == start)
+    }
+
+    @Test func scrollBackDefersRevisionsAndKeepsNewPairs() throws {
+        _ = NSApplication.shared
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let panel = CaptionView.panel(try state(), defaults: defaults) { _ in }
+        defer { panel.close() }
+        let view = try #require(panel.contentView as? CaptionView)
+        let history = view.history
+        let frame = panel.frame
+        for id in 2...30 {
+            view.update(try state(original: "Sentence \(id)", translation: "第 \(id) 句", order: id)) { _ in }
+        }
+        #expect(panel.frame == frame)
+        #expect(history.following && history.contentView.bounds.minY > 0)
+        #expect(history.documentView!.subviews.count < 10)
+        #expect(labels(view).last?.stringValue == "第 30 句")
+        history.contentView.scroll(to: .zero)
+        #expect(!history.following)
+        view.update(try state(translation: "早安")) { _ in }
+        view.update(try state(original: "Next", translation: "", order: 31, pending: true)) { _ in }
+        view.update(try state(original: "Next", translation: "下一句", order: 31)) { _ in }
+        #expect(history.unread == 1 && history.contentView.bounds.minY == 0)
+        #expect(labels(view)[1].stringValue == "早上好")
+        #expect(history.transcript.hasPrefix("Good morning\n早安\n\nSentence 2"))
+        #expect(history.transcript.hasSuffix("Next\n下一句"))
+        let jump = try #require(view.subviews.flatMap(\.subviews).compactMap { $0 as? NSButton }.first { $0.title.contains("Back to live") })
+        _ = jump.sendAction(jump.action, to: jump.target)
+        #expect(history.following && history.unread == 0 && jump.isHidden)
+        #expect(labels(view).last?.stringValue == "下一句")
+        view.update(try state(original: "Next", translation: "下一句", order: 31, ended: true)) { _ in }
+        #expect(view.subviews.flatMap(\.subviews).contains { !$0.isHiddenOrHasHiddenAncestor && $0.toolTip == "Close and Clear Captions" })
+        #expect(history.transcript.components(separatedBy: "\n\n").count == 31)
+    }
+
+    @Test func outOfOrderTranslationRetryAndHeightRestore() throws {
+        _ = NSApplication.shared
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let panel = CaptionView.panel(try state(order: 2), defaults: defaults) { _ in }
+        defer { panel.close() }
+        let view = try #require(panel.contentView as? CaptionView)
+        var actions: [Int32] = []
+        view.update(try state(original: "Hello", translation: "", failed: true)) { actions.append($0) }
+        #expect(view.history.transcript == "Hello\n\nGood morning\n早上好")
+        let retry = try #require(view.history.documentView!.subviews.flatMap(\.subviews).compactMap { $0 as? NSButton }.first { !$0.isHidden })
+        _ = retry.sendAction(retry.action, to: retry.target)
+        #expect(actions == [-1])
+        let expand = try #require(view.subviews.flatMap(\.subviews).compactMap { $0 as? NSButton }.first { $0.tag == 10 })
+        let height = panel.frame.height
+        _ = expand.sendAction(expand.action, to: expand.target)
+        #expect(panel.frame.height > height)
+        let restored = CaptionView.panel(try state(), defaults: defaults) { _ in }
+        defer { restored.close() }
+        #expect(restored.frame.height == panel.frame.height)
+        _ = expand.sendAction(expand.action, to: expand.target)
+        #expect(panel.frame.height == height)
     }
 
     @Test func screenChangesPreserveRelativePlacementAndClamp() {
@@ -147,5 +211,31 @@ import Testing
         #expect(next.contains(placement.frame(in: next, height: 900)))
         let small = CGRect(x: 10, y: 10, width: 300, height: 240)
         #expect(small.contains(placement.frame(in: small, height: 200)))
+    }
+
+    @Test func longSessionOnlyMountsVisibleRowsAndCanScrollToBottom() throws {
+        _ = NSApplication.shared
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let panel = CaptionView.panel(try state(), defaults: defaults) { _ in }
+        defer { panel.close() }
+        let view = try #require(panel.contentView as? CaptionView)
+        let history = view.history
+        let initial = try state()
+        for i in 2...1_000 {
+            let row = CaptionState.Row(order: i, seconds: i * 4, original: "Sentence \(i)", translation: "第 \(i) 句",
+                                       pending: false, polishFailed: false, translationFailed: false)
+            let next = CaptionState(chinese: false, locked: false, paused: false, ended: false, offset: 0,
+                                    row: row, status: "", style: initial.style)
+            history.apply(next)
+        }
+        #expect(history.documentView!.subviews.count < 10)
+        history.contentView.scroll(to: .zero)
+        #expect(!history.following)
+        view.update(try state(translation: "早安")) { _ in }
+        let bottom = history.documentView!.frame.height - history.contentSize.height
+        history.contentView.scroll(to: CGPoint(x: 0, y: bottom))
+        #expect(history.following && history.transcript.hasPrefix("Good morning\n早安"))
+        #expect(history.transcript.components(separatedBy: "\n\n").count == 1_000)
+        #expect(labels(view).last?.stringValue == "第 1000 句")
     }
 }

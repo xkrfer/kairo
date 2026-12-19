@@ -20,21 +20,31 @@ const (
 	confirming
 	listening
 	paused
+	reviewing
 )
 
+type captionRow struct {
+	subtitle.Line
+	Seconds int `json:"seconds"`
+}
+
 type captionView struct {
-	Visible     bool           `json:"visible"`
-	Chinese     bool           `json:"chinese"`
-	Original    string         `json:"original"`
-	Translation string         `json:"translation"`
-	Status      string         `json:"status"`
-	Locked      bool           `json:"locked"`
-	Paused      bool           `json:"paused"`
-	Style       subtitle.Style `json:"style"`
+	Visible bool           `json:"visible"`
+	Chinese bool           `json:"chinese"`
+	Row     *captionRow    `json:"row,omitempty"`
+	Ended   bool           `json:"ended"`
+	Offset  int            `json:"offset"`
+	Status  string         `json:"status"`
+	Locked  bool           `json:"locked"`
+	Paused  bool           `json:"paused"`
+	Style   subtitle.Style `json:"style"`
 }
 
 type captionSession struct {
-	expiry                              *time.Timer
+	started                             time.Time
+	rows                                map[int]captionRow
+	offset, last                        int
+	retry                               chan int
 	phase                               captionPhase
 	token                               uint64
 	cancel                              context.CancelFunc
@@ -49,6 +59,14 @@ func (c *Coordinator) CaptionState() (active, suspended, locked bool) {
 	return s.phase == listening || s.phase == paused, s.phase == paused, s.view.Locked
 }
 
+func (c *Coordinator) ReviewingCaptions() bool { return c.captions.phase == reviewing }
+
+func (c *Coordinator) CloseCaptionHistory() {
+	if c.ReviewingCaptions() {
+		c.stopCaptions()
+	}
+}
+
 func (c *Coordinator) captionText(zh, en string) string {
 	if c.bundle.Locale() == i18n.LocaleZhCN {
 		return zh
@@ -59,12 +77,12 @@ func (c *Coordinator) captionText(zh, en string) string {
 func (c *Coordinator) renderCaptions(menu bool) {
 	s := &c.captions
 	s.view.Visible, s.view.Paused, _ = c.CaptionState()
+	s.view.Ended = s.phase == reviewing
+	s.view.Offset = s.offset
+	s.view.Visible = s.view.Visible || s.view.Ended
 	s.view.Chinese = c.bundle.Locale() == i18n.LocaleZhCN
-	view := s.view
-	if view.Style.Mode == "both" && view.Translation == view.Original {
-		view.Translation = ""
-	}
-	data, _ := json.Marshal(view)
+	data, _ := json.Marshal(s.view)
+	s.view.Row = nil // History stays in the panel; send only the changed row.
 	var fn func(int32)
 	if s.view.Visible {
 		fn = c.captionAction
@@ -76,8 +94,8 @@ func (c *Coordinator) renderCaptions(menu bool) {
 }
 
 func (c *Coordinator) ToggleCaptions() {
-	if c.captions.phase != idle {
-		c.stopCaptions()
+	if c.captions.phase != idle && c.captions.phase != reviewing {
+		c.finishCaptions()
 		return
 	}
 	cfg := c.Config()
@@ -135,14 +153,19 @@ func (c *Coordinator) ToggleCaptions() {
 		}
 	}
 	if cc.ASR.Provider == asr.Apple {
-		info = append(info, tr("需要系统录音权限，旧版 macOS 还需语音识别权限。Kairo 不保存录音或字幕。", "System audio access is required. Older macOS versions also require speech recognition access. Kairo does not save audio or transcripts."))
+		info = append(info, tr("需要系统录音权限，旧版 macOS 还需语音识别权限。", "System audio access is required. Older macOS versions also require speech recognition access."))
 	} else {
-		info = append(info, tr("需要系统录音权限。Kairo 不保存录音或字幕。", "System audio capture permission is required. Kairo does not save audio or transcripts."))
+		info = append(info, tr("需要系统录音权限。", "System audio capture permission is required."))
+	}
+	info = append(info, tr("字幕仅在内存中保留，关闭窗口或新开一场时清空。不保存录音。", "Captions stay in memory until you close the window or start another session. No audio is saved."))
+	if services.translation.endpoint != "" {
+		info = append(info, tr("在线翻译可能发送短语、整句和相邻一句用于修订，增加调用次数。", "Online translation may send drafts, full sentences and adjacent context for revision, increasing request counts."))
 	}
 	if cc.ASR.Provider != asr.Apple || services.polish.endpoint != "" || services.translation.endpoint != "" {
 		info = append(info, tr("在线服务可能收费。", "Online services may incur charges."))
 	}
 	s := &c.captions
+	previous := s.phase
 	s.phase = confirming
 	s.token++
 	token := s.token
@@ -153,8 +176,11 @@ func (c *Coordinator) ToggleCaptions() {
 			if s.token != token || s.phase != confirming {
 				return
 			}
-			s.phase = idle
+			s.phase = previous
 			if err == nil && result.Button == 0 && c.ctx.Err() == nil {
+				if previous == reviewing {
+					c.stopCaptions()
+				}
 				s.approvedTranslation = services.translation.endpoint
 				c.startCaptions(cfg, services)
 			}
@@ -164,6 +190,11 @@ func (c *Coordinator) ToggleCaptions() {
 
 func (c *Coordinator) startCaptions(cfg Config, services captionServices) {
 	s := &c.captions
+	if s.phase != paused {
+		s.started = time.Now()
+		s.rows = make(map[int]captionRow)
+	}
+	s.offset = s.last
 	s.token++
 	token := s.token
 	ctx, cancel := context.WithCancel(c.ctx)
@@ -172,6 +203,7 @@ func (c *Coordinator) startCaptions(cfg Config, services captionServices) {
 	s.polishRevision, s.translationRevision = 0, 0
 	changes := make(chan subtitle.Processors, 1)
 	s.changes = changes
+	s.retry = make(chan int, 16)
 	s.view = captionView{Locked: s.view.Locked, Style: cfg.Captions.Style, Status: c.captionText("正在启动字幕…", "Starting captions…")}
 	if services.processors.Translate == nil {
 		s.view.Style.Mode = "original"
@@ -186,7 +218,7 @@ func (c *Coordinator) startCaptions(cfg Config, services captionServices) {
 			}
 			if code == 0 {
 				close(ready)
-				if s.view.Original == "" {
+				if s.last == s.offset {
 					s.view.Status = c.captionText("正在听取系统声音…", "Listening for audio…")
 					c.renderCaptions(false)
 				}
@@ -221,23 +253,12 @@ func (c *Coordinator) startCaptions(cfg Config, services captionServices) {
 		status(-2)
 		return
 	}
-	go subtitle.Run(ctx, events, changes, services.processors, func(line subtitle.Line) {
+	go subtitle.Run(ctx, events, changes, s.retry, services.processors, func(line subtitle.Line) {
 		mygo.RunOnMain(func() {
 			if s.token != token || ctx.Err() != nil {
 				return
 			}
-			v := &s.view
-			if v.Style.Mode == "translation" && line.Translation == "" && !line.TranslationFailed && v.Translation != "" {
-				return
-			}
-			v.Original, v.Translation, v.Status = line.Original, line.Translation, ""
-			if line.PolishFailed {
-				v.Status = c.captionText("润色失败，使用原文", "Showing unedited text")
-			}
-			if line.TranslationFailed {
-				v.Status = c.captionText("翻译失败，请检查服务或语言包", "Translation failed. Check service or language packs.")
-			}
-			c.expireCaption(ctx)
+			s.apply(line, time.Now())
 			c.renderCaptions(false)
 		})
 	})
@@ -274,31 +295,25 @@ func startRecognition(ctx context.Context, token uint64, cfg subtitle.Config, re
 	return nil
 }
 
-func (c *Coordinator) expireCaption(ctx context.Context) {
-	s := &c.captions
-	if s.expiry != nil {
-		s.expiry.Stop()
+func (s *captionSession) apply(line subtitle.Line, now time.Time) {
+	line.Order += s.offset
+	s.last = max(s.last, line.Order)
+	row, ok := s.rows[line.Order]
+	if !ok {
+		row.Seconds = int(now.Sub(s.started) / time.Second)
 	}
-	var timer *time.Timer
-	timer = time.AfterFunc(7*time.Second, func() {
-		mygo.RunOnMain(func() {
-			if ctx.Err() != nil || s.expiry != timer {
-				return
-			}
-			s.view.Original, s.view.Translation = "", ""
-			s.expiry = nil
-			c.renderCaptions(false)
-		})
-	})
-	s.expiry = timer
+	row.Line = line
+	if line.Original == "" {
+		delete(s.rows, line.Order)
+	} else {
+		s.rows[line.Order] = row
+	}
+	s.view.Row = &row
+	s.view.Status = ""
 }
 
 func (c *Coordinator) endCapture() {
 	s := &c.captions
-	if s.expiry != nil {
-		s.expiry.Stop()
-		s.expiry = nil
-	}
 	s.token++
 	if s.cancel != nil {
 		s.cancel()
@@ -306,6 +321,20 @@ func (c *Coordinator) endCapture() {
 		bridge.StopCaptionAudio()
 	}
 	s.changes = nil
+	s.retry = nil
+}
+
+func (c *Coordinator) finishCaptions() {
+	s := &c.captions
+	if len(s.rows) == 0 {
+		c.stopCaptions()
+		return
+	}
+	c.endCapture()
+	s.phase = reviewing
+	s.view.Locked = false
+	s.view.Status = c.captionText("已停止 · 关闭后清空字幕", "Stopped · Closing clears captions")
+	c.renderCaptions(true)
 }
 
 func (c *Coordinator) stopCaptions() {
@@ -314,8 +343,7 @@ func (c *Coordinator) stopCaptions() {
 		return
 	}
 	c.endCapture()
-	s.phase = idle
-	s.view = captionView{}
+	*s = captionSession{token: s.token}
 	c.renderCaptions(true)
 }
 
@@ -342,7 +370,20 @@ func (c *Coordinator) LockCaptions() {
 func (c *Coordinator) CycleCaptions() { c.captionAction(4) }
 
 func (c *Coordinator) captionAction(action int32) {
+	if c.ReviewingCaptions() {
+		if action == 2 {
+			c.stopCaptions()
+		}
+		return
+	}
 	if active, _, _ := c.CaptionState(); !active {
+		return
+	}
+	if action < 0 {
+		select {
+		case c.captions.retry <- -int(action) - c.captions.offset:
+		default:
+		}
 		return
 	}
 	cfg := c.Config()
@@ -352,7 +393,7 @@ func (c *Coordinator) captionAction(action int32) {
 		c.PauseCaptions()
 		return
 	case 2:
-		c.stopCaptions()
+		c.finishCaptions()
 		return
 	case 3:
 		c.LockCaptions()
@@ -407,7 +448,7 @@ func (c *Coordinator) captionAction(action int32) {
 // Saving a different audio scope or network destination requires a new start.
 func (c *Coordinator) UpdateCaptions(prev Config) {
 	s := &c.captions
-	if s.phase == idle {
+	if s.phase == idle || s.phase == reviewing {
 		return
 	}
 	cfg := c.Config()
@@ -416,14 +457,13 @@ func (c *Coordinator) UpdateCaptions(prev Config) {
 	newTranslator := after.translation.endpoint != "" && s.approvedTranslation != after.translation.endpoint
 	newEditor := after.polish.endpoint != "" && before.polish.endpoint != after.polish.endpoint
 	if s.phase == confirming || old.ASR != cc.ASR || old.Application != cc.Application || newEditor || newTranslator {
-		c.stopCaptions()
+		c.finishCaptions()
 		bridge.ShowToast(0, c.captionText("服务或采音范围已更改，请重新开始字幕", "Service or audio source changed. Restart captions."), true)
 		return
 	}
 	s.view.Style = cc.Style
 	if after.processors.Translate == nil {
 		s.view.Style.Mode = "original"
-		s.view.Translation = ""
 	}
 	if before.polish != after.polish || before.translation != after.translation {
 		if before.polish != after.polish {
@@ -431,7 +471,6 @@ func (c *Coordinator) UpdateCaptions(prev Config) {
 		}
 		if before.translation != after.translation {
 			s.translationRevision++
-			s.view.Translation = ""
 		}
 		after.processors.PolishRevision = s.polishRevision
 		after.processors.TranslationRevision = s.translationRevision

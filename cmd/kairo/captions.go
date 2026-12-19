@@ -35,10 +35,13 @@ func captionMenu(c *app.Coordinator, prefs *settings.Window, bundle *i18n.Manage
 			root.Submenu = append(root.Submenu,
 				item("top", tr("顶部居中", "Top Center"), "", func() { bridge.CaptionPosition(1) }),
 				item("bottom", tr("底部居中", "Bottom Center"), "", func() { bridge.CaptionPosition(2) }),
-				item("reset", tr("重置位置和宽度", "Reset Position and Width"), "", func() { bridge.CaptionPosition(3) }))
+				item("reset", tr("重置位置和大小", "Reset Position and Size"), "", func() { bridge.CaptionPosition(3) }))
 		}
 	} else {
 		root.Submenu = []*mygo.MenuItem{item("start", tr("开始实时字幕…", "Start Live Captions…"), sc.Captions, c.ToggleCaptions)}
+		if c.ReviewingCaptions() {
+			root.Submenu = append(root.Submenu, item("close", tr("关闭并清空字幕", "Close and Clear Captions"), "", c.CloseCaptionHistory))
+		}
 	}
 	root.Submenu = append(root.Submenu, mygo.Separator(), item("settings", tr("字幕设置…", "Caption Settings…"), "", func() { prefs.ShowCaptions() }))
 	return root
