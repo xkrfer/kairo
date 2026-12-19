@@ -47,6 +47,7 @@ struct SelectionToolbarTests {
     @Test func readsRangeOnlyAndBrowserMarkerSelectionsWithoutReplacement() throws {
         let element = AXUIElementCreateApplication(pid)
         let sample = "Kairo test"
+        let markerRange = AXTextMarkerRangeCreateWithBytes(nil, [4], 1, [14], 1)
         for marker in [false, true] {
             var range = CFRange(location: 4, length: marker ? 0 : sample.utf16.count)
             let raw = try #require(AXValueCreate(.cfRange, &range))
@@ -54,15 +55,101 @@ struct SelectionToolbarTests {
                 switch name {
                 case kAXRoleAttribute: return (marker ? "AXWebArea" : kAXTextAreaRole) as CFString
                 case kAXSelectedTextRangeAttribute: return raw
-                case "AXSelectedTextMarkerRange" where marker: return "marker" as CFString
-                case kAXStringForRangeParameterizedAttribute where !marker: return sample as CFString
-                case "AXLengthForTextMarkerRange" where marker: return NSNumber(value: sample.utf16.count)
-                case "AXStringForTextMarkerRange" where marker: return sample as CFString
+                case kAXSelectedTextAttribute where marker: return "" as CFString
+                case "AXSelectedTextMarkerRange" where marker: return markerRange
                 default: return nil
+                }
+            }, parameterized: { name, parameter in
+                switch name {
+                case kAXStringForRangeParameterizedAttribute where !marker:
+                    #expect(CFEqual(parameter, raw))
+                    return sample as CFString
+                case "AXLengthForTextMarkerRange" where marker:
+                    #expect(CFEqual(parameter, markerRange))
+                    return NSNumber(value: sample.utf16.count)
+                case "AXStringForTextMarkerRange" where marker:
+                    #expect(CFEqual(parameter, markerRange))
+                    return sample as CFString
+                default:
+                    Issue.record("Unexpected request for \(name)")
+                    return nil
                 }
             }, writable: { true })
             #expect(result?.text == sample, "Missing \(marker ? "browser marker" : "range-only") selection")
             #expect(result?.editable != true)
+            #expect(result?.saveForTranslation() == 0)
+        }
+    }
+
+    @Test func directTextWithAnUnusableRangeRemainsReadOnly() throws {
+        for value in [CFRange(location: 4, length: 0), CFRange(location: -1, length: 4)] {
+            var range = value
+            let raw = try #require(AXValueCreate(.cfRange, &range))
+            let result = ToolbarSelection.read(pid: pid, element: AXUIElementCreateApplication(pid), attribute: { name in
+                switch name {
+                case kAXRoleAttribute: return "AXWebArea" as CFString
+                case kAXSelectedTextRangeAttribute: return raw
+                case kAXSelectedTextAttribute: return "word" as CFString
+                default: return nil
+                }
+            }, writable: { true })
+            #expect(result?.text == "word")
+            #expect(result?.editable == false)
+        }
+    }
+
+    @Test func secureAndOversizedSelectionsSkipFallbackReads() throws {
+        for blocked in [kAXSubroleAttribute, "AXContainsProtectedContent", kAXSelectedTextRangeAttribute] {
+            var range = CFRange(location: 0, length: blocked == kAXSelectedTextRangeAttribute ? 16_385 : 4)
+            let raw = try #require(AXValueCreate(.cfRange, &range))
+            let result = ToolbarSelection.read(pid: pid, element: AXUIElementCreateApplication(pid), attribute: { name in
+                switch name {
+                case kAXRoleAttribute: return kAXTextFieldRole as CFString
+                case kAXSubroleAttribute where blocked == name: return kAXSecureTextFieldSubrole as CFString
+                case "AXContainsProtectedContent" where blocked == name: return kCFBooleanTrue
+                case kAXSelectedTextRangeAttribute: return raw
+                case kAXSelectedTextAttribute, "AXSelectedTextMarkerRange": Issue.record("Read blocked selection")
+                default: break
+                }
+                return nil
+            }, parameterized: { name, _ in
+                Issue.record("Requested \(name) for blocked selection")
+                return nil
+            }, writable: { true })
+            #expect(result == nil)
+        }
+    }
+
+    @Test func rejectsInvalidMarkerLengthsBeforeRequestingText() {
+        let lengths: [CFTypeRef] = [0, -1, 16_385, 1.5, true, "4"] as [AnyObject]
+        for length in lengths {
+            let result = ToolbarSelection.read(pid: pid, element: AXUIElementCreateApplication(pid), attribute: { name in
+                switch name {
+                case kAXRoleAttribute: return "AXWebArea" as CFString
+                case "AXSelectedTextMarkerRange": return AXTextMarkerRangeCreateWithBytes(nil, [0], 1, [4], 1)
+                default: return nil
+                }
+            }, parameterized: { name, _ in
+                if name == "AXLengthForTextMarkerRange" { return length }
+                Issue.record("Read marker text with invalid length \(length)")
+                return "word" as CFString
+            }, writable: { true })
+            #expect(result == nil)
+        }
+    }
+
+    @Test func validatesMarkerTextWhenLengthIsUnsupported() {
+        for text in ["word", " \n", "a\0b", String(repeating: "👋", count: 8_193)] {
+            let result = ToolbarSelection.read(pid: pid, element: AXUIElementCreateApplication(pid), attribute: { name in
+                switch name {
+                case kAXRoleAttribute: return "AXWebArea" as CFString
+                case "AXSelectedTextMarkerRange": return AXTextMarkerRangeCreateWithBytes(nil, [0], 1, [4], 1)
+                default: return nil
+                }
+            }, parameterized: { name, _ in
+                name == "AXStringForTextMarkerRange" ? text as CFString : nil
+            }, writable: { true })
+            #expect(result?.text == (text == "word" ? "word" : nil))
         }
     }
 

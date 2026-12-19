@@ -90,13 +90,11 @@ struct ToolbarSelection {
     }
 
     func saveForTranslation() -> UInt64 {
-        var selection: EditableSelection?
-        if editable, let range {
-            selection = EditableSelection(token: UInt64.random(in: 1...UInt64.max), pid: pid, element: element,
+        guard editable, let range else { return 0 }
+        let selection = EditableSelection(token: UInt64.random(in: 1...UInt64.max), pid: pid, element: element,
                                           range: CFRange(location: range.location, length: range.length))
-        }
         selectionLock.withLock { lastSelection = selection }
-        return selection?.token ?? 0
+        return selection.token
     }
 
     static func read(pid: pid_t, forTranslation: Bool) -> ToolbarSelection? {
@@ -111,15 +109,23 @@ struct ToolbarSelection {
         guard AXUIElementGetPid(element, &owner) == .success, owner == pid,
               AXUIElementSetMessagingTimeout(element, 0.1) == .success else { return nil }
 
-        return try? read(pid: pid, element: element, attribute: { name in
+        func value(_ name: String, parameter: CFTypeRef? = nil) throws -> CFTypeRef? {
             try Task.checkCancellation()
             var value: CFTypeRef?
-            let error = AXUIElementCopyAttributeValue(element, name as CFString, &value)
+            let error: AXError
+            if let parameter {
+                error = AXUIElementCopyParameterizedAttributeValue(element, name as CFString, parameter, &value)
+            } else {
+                error = AXUIElementCopyAttributeValue(element, name as CFString, &value)
+            }
             switch error {
             case .success: return value
-            case .attributeUnsupported, .noValue: return nil
+            case .attributeUnsupported, .parameterizedAttributeUnsupported, .noValue: return nil
             default: throw NSError(domain: "AXError", code: Int(error.rawValue))
             }
+        }
+        return try? read(pid: pid, element: element, attribute: { try value($0) }, parameterized: {
+            try value($0, parameter: $1)
         }, writable: {
             var writable = DarwinBoolean(false)
             return forTranslation && !Task.isCancelled &&
@@ -128,6 +134,7 @@ struct ToolbarSelection {
     }
 
     static func read(pid: pid_t, element: AXUIElement, attribute: (String) throws -> CFTypeRef?,
+                     parameterized: ((String, CFTypeRef) throws -> CFTypeRef?)? = nil,
                      writable: () -> Bool) rethrows -> ToolbarSelection? {
         guard let role = try attribute(kAXRoleAttribute) as? String, role != kAXSecureTextFieldSubrole else { return nil }
         if let subrole = try attribute(kAXSubroleAttribute) {
@@ -136,18 +143,38 @@ struct ToolbarSelection {
         if let protected = try attribute(NSAccessibility.Attribute.containsProtectedContent.rawValue) {
             guard (protected as? Bool) == false else { return nil }
         }
+        let raw = try attribute(kAXSelectedTextRangeAttribute)
+        var value = CFRange()
         var range: NSRange?
-        if let raw = try attribute(kAXSelectedTextRangeAttribute) {
-            var value = CFRange()
-            guard CFGetTypeID(raw) == AXValueGetTypeID(), AXValueGetValue(raw as! AXValue, .cfRange, &value),
-                  value.location >= 0, (1...maxLength).contains(value.length) else { return nil }
-            range = NSRange(location: value.location, length: value.length)
+        if let raw, CFGetTypeID(raw) == AXValueGetTypeID(), AXValueGetValue(raw as! AXValue, .cfRange, &value) {
+            guard value.length <= maxLength else { return nil }
+            if value.length > 0, value.location >= 0, value.location <= Int.max - value.length {
+                range = NSRange(location: value.location, length: value.length)
+            }
         }
-        guard let text = try attribute(kAXSelectedTextAttribute) as? String,
-              text.utf16.count <= maxLength, !text.utf8.contains(0),
-              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        return ToolbarSelection(pid: pid, element: element, text: text, range: range,
-                                editable: range?.length == text.utf16.count && writable())
+
+        func selection(_ text: String, range: NSRange?, direct: Bool = false) -> ToolbarSelection? {
+            guard text.utf16.count <= maxLength, !text.utf8.contains(0),
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return ToolbarSelection(pid: pid, element: element, text: text, range: range,
+                                    editable: direct && range?.length == text.utf16.count && writable())
+        }
+
+        if let text = try attribute(kAXSelectedTextAttribute) as? String, !text.isEmpty {
+            return selection(text, range: range, direct: true)
+        }
+        if let raw, let range,
+           let text = try parameterized?(kAXStringForRangeParameterizedAttribute, raw) as? String, !text.isEmpty {
+            return selection(text, range: range)
+        }
+        guard let marker = try attribute("AXSelectedTextMarkerRange"),
+              CFGetTypeID(marker) == AXTextMarkerRangeGetTypeID() else { return nil }
+        if let rawLength = try parameterized?("AXLengthForTextMarkerRange", marker) {
+            guard CFGetTypeID(rawLength) == CFNumberGetTypeID(), let length = rawLength as? Int,
+                  (1...maxLength).contains(length) else { return nil }
+        }
+        guard let text = try parameterized?("AXStringForTextMarkerRange", marker) as? String else { return nil }
+        return selection(text, range: nil)
     }
 }
 
