@@ -76,12 +76,12 @@ private actor ToolbarReader {
     }
 }
 
-@MainActor private final class SelectionToolbar: NSObject {
+@MainActor final class SelectionToolbar: NSObject {
     private let reader = ToolbarReader()
     private let callback: SelectionToolbarCallback
     private let chinese: Bool
     private var monitors: [Any] = []
-    private var gesture = ToolbarGesture()
+    private(set) var gesture = ToolbarGesture()
     private var pending: Task<Void, Never>?
     private(set) var panel: ToolbarPanel?
 
@@ -110,7 +110,7 @@ private actor ToolbarReader {
         dismiss()
     }
 
-    @objc private func appChanged(_ notification: Notification) { dismiss() }
+    @objc func appChanged(_ notification: Notification) { dismiss() }
 
     private func dismiss() {
         pending?.cancel()
@@ -122,7 +122,7 @@ private actor ToolbarReader {
 
     private var frontPID: pid_t? { NSWorkspace.shared.frontmostApplication?.processIdentifier }
 
-    private func handle(_ event: NSEvent) {
+    func handle(_ event: NSEvent) {
         guard event.type == .leftMouseUp else {
             dismiss()
             if event.type == .leftMouseDown { gesture.mouseDown(at: NSEvent.mouseLocation) }
