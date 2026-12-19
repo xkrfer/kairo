@@ -91,9 +91,16 @@ func (c *Coordinator) ToggleCaptions() {
 		return
 	}
 	services := c.captionServices(cfg)
-	scope := cc.Application
-	if scope == "" {
-		scope = tr("全部系统声音（不含 Kairo）", "All system audio except Kairo")
+	scope := tr("全部系统声音（不含 Kairo）", "All system audio except Kairo")
+	if cc.Application != "" {
+		scope = bridge.CaptionApplicationName(cc.Application)
+		if scope == "" {
+			if c.OpenCaptionSettings != nil {
+				c.OpenCaptionSettings()
+			}
+			bridge.ShowToast(0, c.bundle.TNow(i18n.CaptionAppUnavailable), true)
+			return
+		}
 	}
 	info := []string{tr("声音来源：", "Audio source: ") + scope, tr("音频发送至：", "Audio sent to: ") + serviceHost(cc.ASR.Endpoint)}
 	if cc.Polish {

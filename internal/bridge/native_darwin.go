@@ -51,12 +51,13 @@ type nativePickDirectoryFunc func(defaultDir, outError unsafe.Pointer) unsafe.Po
 type nativeRevealInFinderFunc func(path unsafe.Pointer) int32
 
 type nativeLibrary struct {
-	selectionToolbar func(int32, int32, uintptr)
-	captionAudio     func(uint64, int32, uintptr)
-	captionPID       func(string) int32
-	captionPanel     func(string, uintptr)
-	captionPosition  func(int32)
-	handle           uintptr
+	selectionToolbar    func(int32, int32, uintptr)
+	captionAudio        func(uint64, int32, uintptr)
+	captionPID          func(string) int32
+	captionApplications func() unsafe.Pointer
+	captionPanel        func(string, uintptr)
+	captionPosition     func(int32)
+	handle              uintptr
 
 	captureDisplay         nativeCaptureDisplayFunc
 	recordArea             func(uint32, int32, int32, int32, int32, float64, int32, uintptr, string)
@@ -148,6 +149,7 @@ func bindNativeSymbols(lib *nativeLibrary, handle uintptr) (err error) {
 	purego.RegisterLibFunc(&lib.selectionToolbar, handle, "kairo_selection_toolbar")
 	purego.RegisterLibFunc(&lib.captionAudio, handle, "kairo_caption_audio")
 	purego.RegisterLibFunc(&lib.captionPID, handle, "kairo_caption_pid")
+	purego.RegisterLibFunc(&lib.captionApplications, handle, "kairo_caption_applications")
 	purego.RegisterLibFunc(&lib.captionPanel, handle, "kairo_caption_panel")
 	purego.RegisterLibFunc(&lib.captionPosition, handle, "kairo_caption_position")
 	purego.RegisterLibFunc(&lib.recordArea, handle, "kairo_record_area_configured")

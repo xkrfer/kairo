@@ -65,6 +65,7 @@ type Callbacks struct {
 	TestProvider           func(ctx context.Context, baseURL, provider, model, apiKey string) error
 	TestSpeech             func(ctx context.Context, cfg app.TTSConfig, text string) error
 	RefreshPermissions     func(ctx context.Context) (bridge.PermissionState, error)
+	CaptionApplications    func() []bridge.CaptionApplication
 	OpenPermissionSettings func(ctx context.Context, screenRecording bool) error
 	Actions                func() []ai.Action
 	SaveActions            func([]ai.Action) error
@@ -1229,7 +1230,7 @@ type selectOption struct {
 	labelKey i18n.Key
 }
 
-func (w *Window) compactSelect(sig *ui.Signal[string], options func() []field.SelectOption, placeholder func() string, width s.Length) {
+func (w *Window) compactSelect(sig *ui.Signal[string], options func() []field.SelectOption, placeholder func() string, width s.Length) *ui.Signal[bool] {
 	open := ui.NewSignal(false)
 	ui.Box().Style(s.Width(width), s.NoShrink(true)).Children(func() {
 		tk := theme.TokensOf()
@@ -1309,6 +1310,7 @@ func (w *Window) compactSelect(sig *ui.Signal[string], options func() []field.Se
 			}).Style(s.Width(s.Fill), s.MaxHeight(260))
 		})
 	})
+	return open
 }
 
 func (w *Window) inlineSelect(sig *ui.Signal[string], options []selectOption, width float32) {

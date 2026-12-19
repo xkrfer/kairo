@@ -506,6 +506,7 @@ const (
 	CaptionApplication                  Key = "settings.captions.application"
 	CaptionApplicationHint              Key = "settings.captions.applicationHint"
 	CaptionAllApps                      Key = "settings.captions.allApps"
+	CaptionAppUnavailable               Key = "settings.captions.appUnavailable"
 	CaptionAudioHint                    Key = "settings.captions.audioHint"
 	CaptionEndpoint                     Key = "settings.captions.endpoint"
 	CaptionEndpointHint                 Key = "settings.captions.endpointHint"
@@ -658,7 +659,7 @@ var allKeys = []Key{
 	SettingsSpeech, SettingsSpeechService, SettingsSpeechHint, SettingsSpeechCustom, SettingsSpeechScript, SettingsSpeechInvalid, SettingsSpeechVoice, SettingsSpeechModel, SettingsSpeechVolc, SettingsVoiceZH, SettingsVoiceEN, SettingsRate, SettingsPitch, SettingsVolume,
 	SettingsSpeechSelect, SettingsSpeechSelectVoice, SettingsSpeechAppIDPlaceholder, SettingsSpeechTokenPlaceholder,
 	SettingsSelectionToolbar, SettingsSelectionToolbarDesc, SettingsSelectionAccess, SettingsSelectionGoogle,
-	SettingsCaptions, CaptionRecognition, CaptionApplication, CaptionApplicationHint, CaptionAllApps, CaptionAudioHint,
+	SettingsCaptions, CaptionRecognition, CaptionApplication, CaptionApplicationHint, CaptionAllApps, CaptionAppUnavailable, CaptionAudioHint,
 	CaptionEndpoint, CaptionEndpointHint, CaptionModel, CaptionLanguage, CaptionLanguageHint, CaptionKeyRequired, CaptionInvalidASR,
 	CaptionPolish, CaptionPolishHint, CaptionPolishModel, CaptionDefaultModel, CaptionPrompt, CaptionPromptHint,
 	CaptionMode, CaptionBoth, CaptionOriginalOnly, CaptionTranslationOnly, CaptionTranslator, CaptionFirstService, CaptionApple, CaptionNoService, CaptionTarget,
@@ -1140,9 +1141,10 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsSelectionGoogle:             "点击「搜索」会在浏览器中打开 Google，并将选中文字发送给 Google。",
 		SettingsCaptions:                    "实时字幕",
 		CaptionRecognition:                  "音频来源与语音识别",
-		CaptionApplication:                  "仅限指定应用",
-		CaptionApplicationHint:              "输入应用的 Bundle ID，例如 com.apple.Safari。留空则采集除 Kairo 外所有应用的声音。",
-		CaptionAllApps:                      "所有应用",
+		CaptionApplication:                  "音频来源",
+		CaptionApplicationHint:              "直接采集 Mac 播放的声音。可选择所有应用的声音（不含 Kairo），或仅选择一个正在运行的应用。",
+		CaptionAllApps:                      "系统音频（所有应用）",
+		CaptionAppUnavailable:               "所选应用不可用，请启动应用或重新选择",
 		CaptionAudioHint:                    "从菜单栏启动字幕并确认后，Kairo 会将所选系统音频发送至识别服务。需要系统录音权限。",
 		CaptionEndpoint:                     "WebSocket 地址",
 		CaptionEndpointHint:                 "填写兼容 OpenAI Realtime 的完整 wss:// 地址。更改地址会清除 API Key。",
@@ -1686,9 +1688,10 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsSelectionGoogle:             "Choosing Search opens Google in your browser and sends the selected text to Google.",
 		SettingsCaptions:                    "Live Captions",
 		CaptionRecognition:                  "Audio source and speech recognition",
-		CaptionApplication:                  "Limit to app",
-		CaptionApplicationHint:              "Enter a bundle ID, such as com.apple.Safari. Leave blank for audio from all apps except Kairo.",
-		CaptionAllApps:                      "All apps",
+		CaptionApplication:                  "Audio source",
+		CaptionApplicationHint:              "Capture playback directly from all apps except Kairo, or choose one running app.",
+		CaptionAllApps:                      "System audio (all apps)",
+		CaptionAppUnavailable:               "Selected app unavailable. Open it or choose another.",
 		CaptionAudioHint:                    "Start captions from the menu bar. Once you confirm, Kairo sends the selected system audio to the recognition service. This requires system audio recording permission.",
 		CaptionEndpoint:                     "WebSocket URL",
 		CaptionEndpointHint:                 "Enter the full wss:// URL for an OpenAI Realtime compatible service. Changing the URL clears the API key.",

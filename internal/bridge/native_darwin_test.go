@@ -14,6 +14,26 @@ import (
 	"github.com/ebitengine/purego"
 )
 
+func TestCaptionApplicationBridge(t *testing.T) {
+	if os.Getenv("KAIRO_NATIVE_LIB") == "" {
+		t.Skip("requires a built macOS bridge")
+	}
+	lib, err := loadNativeLibrary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lib.captionPID("dev.kairo.invalid.test.app") >= 0 || CaptionApplicationName("dev.kairo.invalid.test.app") != "" {
+		t.Fatal("unavailable app resolved to a capture source")
+	}
+	seen := map[string]bool{}
+	for _, item := range CaptionApplications() {
+		if item.ID == "" || item.Name == "" || seen[item.ID] {
+			t.Fatal("invalid audio source")
+		}
+		seen[item.ID] = true
+	}
+}
+
 func TestLiveCallbacksCopyBorrowedDataAndDropStaleAudio(t *testing.T) {
 	var selectText func(int32, unsafe.Pointer, uint64)
 	purego.RegisterFunc(&selectText, onSelection)

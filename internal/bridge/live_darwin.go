@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"encoding/json"
 	"sync/atomic"
 	"unsafe"
 
@@ -51,6 +52,32 @@ func CaptionPosition(position int32) {
 	if lib, err := loadNativeLibrary(); err == nil {
 		lib.captionPosition(position)
 	}
+}
+
+type CaptionApplication struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func CaptionApplications() []CaptionApplication {
+	lib, err := loadNativeLibrary()
+	if err != nil {
+		return nil
+	}
+	var apps []CaptionApplication
+	if json.Unmarshal([]byte(takeCString(lib, lib.captionApplications())), &apps) != nil {
+		return nil
+	}
+	return apps
+}
+
+func CaptionApplicationName(id string) string {
+	for _, app := range CaptionApplications() {
+		if app.ID == id {
+			return app.Name
+		}
+	}
+	return ""
 }
 
 const CaptionAudioOverflow int32 = -4

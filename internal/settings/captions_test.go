@@ -7,6 +7,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/xkrfer/kairo/internal/app"
+	"github.com/xkrfer/kairo/internal/bridge"
+	"github.com/xkrfer/kairo/internal/i18n"
 	"github.com/xkrfer/kairo/internal/subtitle"
 )
 
@@ -19,7 +21,9 @@ func TestCaptionPreferences(t *testing.T) {
 		{ModelRef: "removed/model", Enabled: true}, {ModelRef: "local/translate", Enabled: true}, {ModelRef: app.AppleTranslation, Enabled: true},
 	}
 	cfg.Captions.ASR.APIKey = "test-only"
-	w := newWindowState(cfg, Callbacks{})
+	w := newWindowState(cfg, Callbacks{CaptionApplications: func() []bridge.CaptionApplication {
+		return []bridge.CaptionApplication{{ID: "com.apple.Safari", Name: "Safari"}}
+	}})
 	defer w.Close()
 	w.navigate(sectionCaptions)
 	v := ui.NewTester(w.view, 920, 1680)
@@ -49,8 +53,8 @@ func TestCaptionPreferences(t *testing.T) {
 	click("Local / editor")
 	click("Additional instructions")
 	v.Type("Keep product names.")
-	click("Limit to app")
-	v.Type("com.apple.Safari")
+	click("System audio (all apps)")
+	click("Safari")
 	click("Language")
 	v.Type("en")
 	click("Bold text")
@@ -93,6 +97,44 @@ func TestCaptionPreferences(t *testing.T) {
 	v.Type("https://wrong.example")
 	if w.captions.config().ASR.APIKey != "" || !v.HasText("Check the WebSocket URL") {
 		t.Fatal("changing endpoint must drop the old key and flag an invalid URL")
+	}
+}
+
+func TestCaptionSourceRefreshDoesNotBroadenCapture(t *testing.T) {
+	cfg := app.DefaultConfig()
+	cfg.Language = app.LanguageZhCN
+	cfg.Captions.Application = "com.apple.Safari"
+	var running []bridge.CaptionApplication
+	w := newWindowState(cfg, Callbacks{CaptionApplications: func() []bridge.CaptionApplication { return running }})
+	defer w.Close()
+	w.navigate(sectionCaptions)
+	v := ui.NewTester(w.view, 760, 600)
+	defer v.Close()
+	click := func(name string) {
+		t.Helper()
+		if err := v.Click(name); err != nil {
+			t.Fatal(err)
+		}
+		v.Advance(300 * time.Millisecond)
+	}
+	missing := w.trNow(i18n.CaptionAppUnavailable)
+	if !v.HasText(missing) || w.captions.config().Application != cfg.Captions.Application {
+		t.Fatal("unavailable app must stay selected")
+	}
+	running = []bridge.CaptionApplication{{ID: "org.videolan.vlc", Name: "VLC"}}
+	click(missing)
+	click("VLC")
+	if w.captions.config().Application != "org.videolan.vlc" || v.HasText("org.videolan.vlc") {
+		t.Fatal("choose by name and persist by ID")
+	}
+	running = nil
+	click("VLC")
+	if w.captions.config().Application != "org.videolan.vlc" {
+		t.Fatal("refresh widened audio scope")
+	}
+	click(w.trNow(i18n.CaptionAllApps))
+	if w.captions.config().Application != "" {
+		t.Fatal("system audio must be selectable explicitly")
 	}
 }
 

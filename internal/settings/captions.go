@@ -79,6 +79,29 @@ func (d captionDraft) config() subtitle.Config {
 	}
 }
 
+func (w *Window) captionSourcePicker() {
+	load := func() []bridge.CaptionApplication {
+		if w.cb.CaptionApplications == nil {
+			return nil
+		}
+		return w.cb.CaptionApplications()
+	}
+	apps := ui.NewSignalFunc(load(), nil)
+	options := func() []field.SelectOption {
+		rows := []field.SelectOption{{Label: w.tr(i18n.CaptionAllApps)}}
+		for _, app := range apps.Get() {
+			rows = append(rows, field.SelectOption{Value: app.ID, Label: app.Name})
+		}
+		return rows
+	}
+	open := w.compactSelect(w.captions.application, options, func() string { return w.tr(i18n.CaptionAppUnavailable) }, s.Fill)
+	ui.Watch(open.Get, func(expanded, _ bool) {
+		if expanded {
+			apps.Set(load())
+		}
+	})
+}
+
 func (w *Window) captionsSection() {
 	d := w.captions
 	defaults := subtitle.DefaultConfig()
@@ -99,7 +122,7 @@ func (w *Window) captionsSection() {
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
 		w.groupHeader(i18n.CaptionRecognition)
 		w.settingsCard(func() {
-			input(i18n.CaptionApplication, d.application, w.tr(i18n.CaptionAllApps), w.tr(i18n.CaptionApplicationHint))
+			serviceRowWithHint(w.tr(i18n.CaptionApplication), w.tr(i18n.CaptionApplicationHint), w.captionSourcePicker)
 			w.cardDivider()
 			input(i18n.CaptionEndpoint, d.endpoint, defaults.ASR.Endpoint, w.tr(i18n.CaptionEndpointHint))
 			w.cardDivider()

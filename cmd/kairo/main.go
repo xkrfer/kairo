@@ -171,14 +171,15 @@ func start() {
 			}
 			return finish, ""
 		},
-		Bundle:          bundle,
-		CurrentConfig:   coord.Config,
-		SaveConfig:      applyAndSave,
-		LoginItemStatus: bridge.LoginItemStatus,
-		SetLoginItem:    bridge.SetLoginItem,
-		OpenLoginItems:  bridge.OpenLoginItemSettings,
-		TestProvider:    coord.TestProvider,
-		TestSpeech:      coord.TestSpeech,
+		Bundle:              bundle,
+		CaptionApplications: bridge.CaptionApplications,
+		CurrentConfig:       coord.Config,
+		SaveConfig:          applyAndSave,
+		LoginItemStatus:     bridge.LoginItemStatus,
+		SetLoginItem:        bridge.SetLoginItem,
+		OpenLoginItems:      bridge.OpenLoginItemSettings,
+		TestProvider:        coord.TestProvider,
+		TestSpeech:          coord.TestSpeech,
 		PreviewLanguage: func(mode string) {
 			bundle.SetMode(mode)
 			refreshTray()
