@@ -21,13 +21,13 @@ public func kairo_selection_toolbar(_ enabled: Int32, _ chinese: Int32, _ callba
 enum ToolbarAction: Int32, CaseIterable {
     case copy = 1, translate, search, readAloud, stop
 
-    func presentation(chinese: Bool) -> (title: String, symbol: String, help: String?) {
+    func presentation(chinese: Bool) -> (label: String, symbol: String) {
         switch self {
-        case .copy: return (chinese ? "拷贝" : "Copy", "doc.on.doc", nil)
-        case .translate: return (chinese ? "翻译" : "Translate", "translate", nil)
-        case .search: return (chinese ? "搜索" : "Search", "magnifyingglass", chinese ? "使用 Google 搜索" : "Search Google")
-        case .readAloud: return (chinese ? "朗读" : "Speak", "speaker.wave.2", chinese ? "朗读所选文本" : "Read Aloud")
-        case .stop: return (chinese ? "停止" : "Stop", "stop.fill", chinese ? "停止朗读" : "Stop Speaking")
+        case .copy: return (chinese ? "拷贝" : "Copy", "doc.on.doc")
+        case .translate: return (chinese ? "翻译" : "Translate", "translate")
+        case .search: return (chinese ? "使用 Google 搜索" : "Search Google", "magnifyingglass")
+        case .readAloud: return (chinese ? "朗读所选文本" : "Read Aloud", "speaker.wave.2")
+        case .stop: return (chinese ? "停止朗读" : "Stop Speaking", "stop.fill")
         }
     }
 
@@ -118,7 +118,7 @@ private actor ToolbarReader {
         guard gesture.mouseUp(at: point, clickCount: event.clickCount),
               let pid = frontPID, pid != getpid() else { return }
         pending = Task { [self] in
-            try? await Task.sleep(for: .milliseconds(75))
+            try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled, frontPID == pid,
                   let selection = await reader.read(pid: pid, forTranslation: false),
                   !Task.isCancelled, frontPID == pid,
@@ -150,10 +150,17 @@ private actor ToolbarReader {
     }
 }
 
-private final class ToolbarBackground: NSVisualEffectView {
+private final class ToolbarBackground: NSView {
+    override var wantsUpdateLayer: Bool { true }
+
     override func updateLayer() {
-        super.updateLayer()
+        layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.96).cgColor
         layer?.borderColor = NSColor.separatorColor.cgColor
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 }
 
@@ -163,33 +170,32 @@ private final class ToolbarButton: NSButton {
     func configure(_ action: ToolbarAction, chinese: Bool) {
         let item = action.presentation(chinese: chinese)
         tag = Int(action.rawValue)
-        title = item.title
-        toolTip = item.help
-        setAccessibilityLabel(item.help ?? item.title)
+        toolTip = item.label
+        setAccessibilityLabel(item.label)
         image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil)
         if action == .translate && image == nil {
             image = NSImage(systemSymbolName: "character.bubble", accessibilityDescription: nil)
         }
-        var configuration = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
-        if action == .stop { configuration = configuration.applying(.init(paletteColors: [.systemRed])) }
-        symbolConfiguration = configuration
+        symbolConfiguration = .init(pointSize: 12, weight: .regular)
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseEntered(with event: NSEvent) {
         hovered = true
+        contentTintColor = .labelColor
         needsDisplay = true
     }
 
     override func mouseExited(with event: NSEvent) {
         hovered = false
+        contentTintColor = .secondaryLabelColor
         needsDisplay = true
     }
 
     override func updateLayer() {
         super.updateLayer()
-        let opacity: CGFloat = isHighlighted ? 0.16 : hovered ? 0.09 : 0
+        let opacity: CGFloat = isHighlighted ? 0.13 : hovered ? 0.07 : 0
         layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(opacity).cgColor
     }
 }
@@ -207,40 +213,38 @@ final class ToolbarPanel: NSPanel {
         isReleasedWhenClosed = false
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = true
+        hasShadow = false
         hidesOnDeactivate = false
         level = .popUpMenu
         collectionBehavior = [.transient, .ignoresCycle, .fullScreenAuxiliary, .canJoinAllSpaces]
         animationBehavior = .none
 
         let background = ToolbarBackground()
-        background.material = .popover
-        background.state = .active
         background.wantsLayer = true
         background.layer?.cornerCurve = .continuous
-        background.layer?.cornerRadius = 13
+        background.layer?.cornerRadius = 10
         background.layer?.borderWidth = 0.5
         background.layer?.masksToBounds = true
-        var x: CGFloat = 4
+        let inset: CGFloat = 3
+        let buttonSize = NSSize(width: 28, height: 24)
+        var x = inset
         for action in ToolbarAction.allCases where action != .stop {
             let button = ToolbarButton(title: "", target: self, action: #selector(click(_:)))
             button.configure(action, chinese: chinese)
             button.isBordered = false
-            button.imagePosition = .imageLeading
-            button.imageHugsTitle = true
-            button.contentTintColor = .labelColor
-            button.font = .systemFont(ofSize: 13, weight: .medium)
+            button.imagePosition = .imageOnly
+            button.contentTintColor = .secondaryLabelColor
             button.refusesFirstResponder = true
-            button.frame = NSRect(x: x, y: 4, width: ceil(button.intrinsicContentSize.width) + 12, height: 28)
+            button.frame = NSRect(origin: NSPoint(x: x, y: inset), size: buttonSize)
             button.wantsLayer = true
             button.layer?.cornerCurve = .continuous
-            button.layer?.cornerRadius = 9
+            button.layer?.cornerRadius = 7
             button.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                                                   owner: button, userInfo: nil))
             background.addSubview(button)
-            x = button.frame.maxX + 2
+            x = button.frame.maxX
         }
-        let size = NSSize(width: x + 2, height: 36)
+        let size = NSSize(width: x + inset, height: buttonSize.height + 2 * inset)
         let y = point.y + 16 + size.height <= area.maxY ? point.y + 16 : point.y - 20 - size.height
         let origin = NSPoint(x: max(area.minX, min(round(point.x - size.width / 2), area.maxX - size.width)),
                              y: max(area.minY, min(y, area.maxY - size.height)))

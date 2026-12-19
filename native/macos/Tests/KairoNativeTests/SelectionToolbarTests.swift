@@ -90,21 +90,22 @@ struct SelectionToolbarTests {
             #expect(!panel.frame.contains(point))
             let view = try #require(panel.contentView)
             let buttons = view.subviews.compactMap { $0 as? NSButton }
-            let titles = chinese ? ["拷贝", "翻译", "搜索", "朗读"] : ["Copy", "Translate", "Search", "Speak"]
-            #expect(buttons.map(\.title) == titles)
+            #expect(!panel.hasShadow && panel.frame.width <= 120 && panel.frame.height <= 32)
             let names = chinese ? ["拷贝", "翻译", "使用 Google 搜索", "朗读所选文本"] : ["Copy", "Translate", "Search Google", "Read Aloud"]
             #expect(buttons.compactMap { $0.accessibilityLabel() } == names)
-            #expect(buttons.first { $0.title == titles[2] }?.toolTip == names[2])
+            #expect(buttons.compactMap(\.toolTip) == names)
             for button in buttons {
                 #expect(view.bounds.contains(button.frame))
                 #expect(button.image != nil && !button.isBordered)
+                #expect(button.title.isEmpty && button.imagePosition == .imageOnly)
+                #expect(button.frame.width >= 24 && button.frame.height >= 24)
                 #expect(button.acceptsFirstMouse(for: nil))
                 let frame = button.frame
                 _ = button.accessibilityPerformPress()
                 #expect(button.frame == frame)
             }
             let stop = try #require(buttons.last)
-            #expect(stop.title == (chinese ? "停止" : "Stop"))
+            #expect(stop.toolTip == (chinese ? "停止朗读" : "Stop Speaking"))
             #expect(stop.accessibilityLabel() == (chinese ? "停止朗读" : "Stop Speaking"))
             _ = stop.accessibilityPerformPress()
             #expect(calls.map(\.0) == [1, 2, 3, 4, 5])
@@ -149,7 +150,7 @@ struct SelectionToolbarTests {
                 return png
             }
             let normal = try render("normal")
-            let translate = try #require(buttons.first { $0.title == "翻译" })
+            let translate = try #require(buttons.first { $0.accessibilityLabel() == "翻译" })
             let event = try #require(NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [],
                 timestamp: 0, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
             translate.mouseEntered(with: event)
