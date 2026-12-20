@@ -31,10 +31,6 @@ const (
 	ShortcutManualTranslation   ShortcutField = "manualTranslation"
 	ShortcutDelay               ShortcutField = "delay"
 	ShortcutFullScreen          ShortcutField = "fullScreen"
-	ShortcutCaptions            ShortcutField = "captions"
-	ShortcutCaptionPause        ShortcutField = "captionPause"
-	ShortcutCaptionLock         ShortcutField = "captionLock"
-	ShortcutCaptionMode         ShortcutField = "captionMode"
 )
 
 // ShortcutFieldOrder lists all shortcut fields in UI order.
@@ -47,7 +43,6 @@ var ShortcutFieldOrder = []ShortcutField{
 	ShortcutPinFromClipboard,
 	ShortcutTogglePins,
 	ShortcutRepeat, ShortcutLongShot, ShortcutRecordArea, ShortcutShelf, ShortcutManualTranslation, ShortcutDelay, ShortcutFullScreen,
-	ShortcutCaptions, ShortcutCaptionPause, ShortcutCaptionLock, ShortcutCaptionMode,
 }
 
 func (field ShortcutField) Optional() bool { return DefaultShortcuts().Value(field) == "" }
@@ -83,14 +78,6 @@ func (s ShortcutConfig) Value(field ShortcutField) string {
 		return s.Delay
 	case ShortcutFullScreen:
 		return s.FullScreen
-	case ShortcutCaptions:
-		return s.Captions
-	case ShortcutCaptionPause:
-		return s.CaptionPause
-	case ShortcutCaptionLock:
-		return s.CaptionLock
-	case ShortcutCaptionMode:
-		return s.CaptionMode
 	default:
 		return ""
 	}
@@ -127,14 +114,6 @@ func (s *ShortcutConfig) Set(field ShortcutField, value string) {
 		s.Delay = value
 	case ShortcutFullScreen:
 		s.FullScreen = value
-	case ShortcutCaptions:
-		s.Captions = value
-	case ShortcutCaptionPause:
-		s.CaptionPause = value
-	case ShortcutCaptionLock:
-		s.CaptionLock = value
-	case ShortcutCaptionMode:
-		s.CaptionMode = value
 	}
 }
 

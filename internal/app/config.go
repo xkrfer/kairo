@@ -11,9 +11,7 @@ import (
 
 	"github.com/xkrfer/kairo/internal/bridge"
 	"github.com/xkrfer/kairo/internal/capture"
-	"github.com/xkrfer/kairo/internal/intel/asr"
 	"github.com/xkrfer/kairo/internal/intel/tts"
-	"github.com/xkrfer/kairo/internal/subtitle"
 	"github.com/xkrfer/kairo/internal/upload"
 )
 
@@ -89,10 +87,6 @@ type ShortcutConfig struct {
 	ManualTranslation   string `json:"manualTranslation,omitempty"`
 	Delay               string `json:"delay,omitempty"`
 	FullScreen          string `json:"fullScreen,omitempty"`
-	Captions            string `json:"captions,omitempty"`
-	CaptionPause        string `json:"captionPause,omitempty"`
-	CaptionLock         string `json:"captionLock,omitempty"`
-	CaptionMode         string `json:"captionMode,omitempty"`
 }
 
 // DefaultShortcuts returns the PRD default global shortcuts.
@@ -354,7 +348,6 @@ type UploadConfig = upload.Config
 
 // Config holds runtime preferences. Secret fields are excluded from JSON.
 type Config struct {
-	Captions           subtitle.Config     `json:"captions"`
 	TTS                TTSConfig           `json:"tts"`
 	BaseURL            string              `json:"baseURL"`
 	Provider           string              `json:"provider"`
@@ -384,7 +377,6 @@ type Config struct {
 func DefaultConfig() Config {
 	return Config{
 		TTS:             normalizeTTS(TTSConfig{}),
-		Captions:        subtitle.DefaultConfig(),
 		TranslateEngine: "",
 		OCREngine:       EngineSystem,
 		TranslateTarget: TranslateTargetAuto,
@@ -436,7 +428,6 @@ func loadConfigFrom(path string, oldStore legacyCredentialStore) (Config, error)
 	}
 	cfg := DefaultConfig()
 	cfg.TTS = TTSConfig{} // a legacy edgeEnabled value must not inherit the new provider
-	cfg.Captions.ASR.Provider = ""
 	cfg.Providers = nil
 	cfg.TranslationEngines = nil
 	file := configFile{Config: cfg}
@@ -470,7 +461,6 @@ func loadConfigFrom(path string, oldStore legacyCredentialStore) (Config, error)
 			}
 		}
 	}
-	legacyASR := cfg.Captions.ASR.Provider == ""
 	cfg = sanitizeConfig(cfg)
 	if file.Credentials != nil {
 		values, err := openCredentials(path, *file.Credentials)
@@ -478,10 +468,6 @@ func loadConfigFrom(path string, oldStore legacyCredentialStore) (Config, error)
 			return cfg, err
 		}
 		cfg.applyCredentials(values)
-	}
-	// Earlier builds wrote an empty OpenAI setup even when captions were never configured.
-	if a := cfg.Captions.ASR; legacyASR && (a.APIKey != "" || a.Endpoint != asr.DefaultEndpoint || a.Model != asr.DefaultModel || a.Language != "") {
-		cfg.Captions.ASR.Provider = asr.Realtime
 	}
 	migrate := false
 	for i, p := range legacy.Providers {
@@ -519,11 +505,6 @@ func sanitizeConfig(cfg Config) Config {
 	cfg.Model = strings.TrimSpace(cfg.Model)
 	cfg.VisionModel = strings.TrimSpace(cfg.VisionModel)
 	cfg.TranslateTarget = normalizeTranslateTarget(cfg.TranslateTarget)
-	cfg.Captions = cfg.Captions.Normalize()
-	cfg.Captions.Target = normalizeTranslateTarget(cfg.Captions.Target)
-	if cfg.Captions.Target == TranslateTargetAuto {
-		cfg.Captions.Target = LanguageZhCN
-	}
 	cfg.Language = normalizeLanguage(cfg.Language)
 	cfg.Appearance = normalizeAppearance(cfg.Appearance)
 	if cfg.PinOpacity < 0.1 || cfg.PinOpacity > 1.0 {

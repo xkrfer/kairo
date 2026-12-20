@@ -30,6 +30,35 @@ func TestCaptureAndSpeechPreferencesRoundTrip(t *testing.T) {
 	}
 }
 
+func TestRetiredCaptionPreferencesAreIgnoredOnUpgrade(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	previous := `{
+		"captions":{"asr":{"provider":"apple","appleLocale":"ja-JP"},"style":{"mode":"both"}},
+		"shortcuts":{"captions":"Alt+J","captionPause":"Alt+P","captionLock":"Alt+L","captionMode":"Alt+M","grabTranslate":"Alt+D"},
+		"translateTarget":"zh-CN","tts":{"provider":"system"}
+	}`
+	if err := os.WriteFile(path, []byte(previous), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfigFrom(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Shortcuts.GrabTranslate != "Alt+D" || cfg.TranslateTarget != LanguageZhCN || cfg.TTS.Provider != "system" {
+		t.Fatal("upgrading changed selection translation or speech settings")
+	}
+	if err := SaveConfigTo(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), `"caption`) {
+		t.Fatal("obsolete settings or shortcuts survived a save")
+	}
+}
+
 func TestGeminiDefaultMigration(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	old := `{"tts":{"gemini":{"endpoint":"https://generativelanguage.googleapis.com/v1beta","model":"gemini-2.5-flash-preview-tts","voice":"Puck"}}}`

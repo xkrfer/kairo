@@ -37,7 +37,5 @@
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Kairo uses the microphone for narration only when you enable it for a screen recording.</string>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Kairo uses Apple Speech to transcribe the selected system audio on this Mac when you start Live Captions.</string>
 </dict>
 </plist>
