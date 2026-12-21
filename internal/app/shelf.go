@@ -17,6 +17,8 @@ import (
 	"github.com/xkrfer/kairo/internal/bridge"
 	"github.com/xkrfer/kairo/internal/capture"
 	"github.com/xkrfer/kairo/internal/i18n"
+	"github.com/xkrfer/kairo/internal/layout"
+	"github.com/xkrfer/kairo/internal/notification"
 	"github.com/xkrfer/kairo/internal/pin"
 	"github.com/xkrfer/kairo/internal/spacing"
 )
@@ -68,7 +70,9 @@ func (c *Coordinator) addShelf(img *image.NRGBA) {
 		return
 	}
 	if !c.history.Store(img) {
-		bridge.ShowToast(0, c.bundle.TNow(i18n.ShelfFull), true)
+		message := c.bundle.TNow(i18n.ShelfFull)
+		bridge.ShowToast(0, message, true)
+		c.addNotification(message, notification.Action{Label: c.bundle.TNow(i18n.NotificationOpenShelf), Run: c.ShowShelf})
 		return
 	}
 	c.ShowShelf()
@@ -137,7 +141,9 @@ func (c *Coordinator) ShowShelf() {
 		go func() {
 			img := joinImages(images, across, c.Config().Capture.HistoryMiB<<20)
 			if img == nil {
-				bridge.ShowToast(0, tr(i18n.ShelfFull), true)
+				message := tr(i18n.ShelfFull)
+				bridge.ShowToast(0, message, true)
+				c.addNotification(message, notification.Action{Label: tr(i18n.NotificationOpenShelf), Run: c.ShowShelf})
 				return
 			}
 			mygo.RunOnMain(func() { c.pinCentered(img) })
@@ -380,7 +386,7 @@ func shelfView(rev *ui.Signal[int], tr func(i18n.Key) string, act shelfActions) 
 				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tk.Split), s.NoShrink(true))
 
 				// Main scrollable stage.
-				ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Background(stageBg)).Children(func() {
+				layout.Configure(ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Background(stageBg)), tk).Children(func() {
 					ui.DynamicOn(rev.Get, func(_ int) {
 						items := act.items()
 						if len(items) == 0 {

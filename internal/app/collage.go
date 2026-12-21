@@ -15,6 +15,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	"github.com/xkrfer/kairo/internal/capture"
 	"github.com/xkrfer/kairo/internal/i18n"
+	"github.com/xkrfer/kairo/internal/layout"
 	"github.com/xkrfer/kairo/internal/pin"
 	"github.com/xkrfer/kairo/internal/spacing"
 	xdraw "golang.org/x/image/draw"
@@ -196,7 +197,7 @@ func (c *Coordinator) collageView(input []*image.NRGBA, closeWindow func()) func
 					})
 				})
 				ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12)).Children(func() {
-					ui.ScrollView().Style(s.Width(192), s.Height(s.Fill)).Children(func() {
+					layout.Configure(ui.ScrollView().Style(s.Width(192), s.Height(s.Fill)), tk).Children(func() {
 						for i, img := range items {
 							ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(4)).Children(func() {
 								variant := action.Default

@@ -17,7 +17,6 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/choice"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/field"
-	"github.com/lobehub/lobe-mygo/pkg/layout"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
@@ -27,7 +26,9 @@ import (
 	"github.com/xkrfer/kairo/internal/bridge"
 	"github.com/xkrfer/kairo/internal/i18n"
 	"github.com/xkrfer/kairo/internal/intel/ai"
+	"github.com/xkrfer/kairo/internal/layout"
 	"github.com/xkrfer/kairo/internal/loader"
+	"github.com/xkrfer/kairo/internal/notification"
 	"github.com/xkrfer/kairo/internal/spacing"
 )
 
@@ -69,6 +70,7 @@ type Callbacks struct {
 	Actions                func() []ai.Action
 	SaveActions            func([]ai.Action) error
 	OpenURL                func(raw string) error
+	Notifications          *notification.Store
 }
 
 type actionDraft struct {
@@ -442,12 +444,16 @@ type Window struct {
 	actionsRev      *ui.Signal[int]
 	actionsErr      *ui.Signal[string]
 
-	permKnown      *ui.Signal[bool]
-	permRefreshing *ui.Signal[bool]
-	permLoader     *ui.Signal[loader.State]
-	screenOK       *ui.Signal[bool]
-	accessOK       *ui.Signal[bool]
-	permError      *ui.Signal[bool]
+	permKnown                *ui.Signal[bool]
+	permRefreshing           *ui.Signal[bool]
+	permLoader               *ui.Signal[loader.State]
+	screenOK                 *ui.Signal[bool]
+	accessOK                 *ui.Signal[bool]
+	permError                *ui.Signal[bool]
+	notifications            *notification.Store
+	notificationRev          *ui.Signal[int]
+	notificationOpen         *ui.Signal[bool]
+	unsubscribeNotifications func()
 
 	opMu          sync.Mutex
 	cancelOps     []context.CancelFunc
@@ -481,6 +487,16 @@ func NewWindow(cfg app.Config, callbacks Callbacks) *Window {
 		w.cancelRunning()
 	})
 	w.win.OnFocus(func() { w.win.Update(func() { w.refreshLoginItem(false) }) })
+	if w.notifications != nil {
+		w.unsubscribeNotifications = w.notifications.Subscribe(func() {
+			mygo.RunOnMain(func() {
+				if w.win != nil {
+					w.notificationRev.Set(w.notificationRev.Peek() + 1)
+					w.refreshNotificationTitle()
+				}
+			})
+		})
+	}
 	return w
 }
 
@@ -531,6 +547,9 @@ func newWindowState(cfg app.Config, callbacks Callbacks) *Window {
 		screenOK:           ui.NewSignal(false),
 		accessOK:           ui.NewSignal(false),
 		permError:          ui.NewSignal(false),
+		notifications:      callbacks.Notifications,
+		notificationRev:    ui.NewSignal(0),
+		notificationOpen:   ui.NewSignal(false),
 	}
 	w.resetCaptureDraft(cfg.Capture)
 	w.resetPinDraft(cfg.Pin)
@@ -661,6 +680,12 @@ func iconBadge(svg *ui.SVG, bg s.Color, boxSize, iconSize, radius float32) ui.El
 func (w *Window) setStatus(msg string, isNotice bool) {
 	w.saveStatus.Set(msg)
 	w.saveIsError.Set(isNotice)
+	if isNotice && msg != "" && w.notifications != nil {
+		w.notifications.Add(w.trNow(i18n.NotificationTitle), msg, notification.Action{
+			Label: w.trNow(i18n.NotificationOpenSettings),
+			Run:   func() { w.Show(0) },
+		})
+	}
 	if msg == "" || w.win == nil {
 		return
 	}
@@ -742,14 +767,39 @@ func (w *Window) accentButton(svg *ui.SVG, key i18n.Key, onClick func()) ui.Elem
 func (w *Window) Show(sectionIndex int) {
 	mygo.RunOnMain(func() {
 		w.win.Update(func() {
+			w.notificationOpen.Set(false)
 			w.navigate(sectionIndex)
-			w.win.SetTitle(w.trNow(i18n.SettingsTitle))
+			w.refreshNotificationTitle()
 			w.win.Show()
 			w.win.Focus()
 		})
 		w.refreshPermissions()
 	})
 }
+
+func (w *Window) refreshNotificationTitle() {
+	title := w.trNow(i18n.SettingsTitle)
+	if w.notifications != nil && w.notifications.Count() > 0 {
+		title = fmt.Sprintf("%s · %d", title, w.notifications.Count())
+	}
+	w.win.SetTitle(title)
+}
+
+// ShowNotifications opens preferences and leaves the notification panel open.
+func (w *Window) ShowNotifications() {
+	if w == nil || w.win == nil {
+		return
+	}
+	mygo.RunOnMain(func() {
+		w.notificationOpen.Set(true)
+		w.refreshNotificationTitle()
+		w.win.Show()
+		w.win.Focus()
+	})
+}
+
+// ShowShortcuts opens the shortcuts section for a missing-key notification.
+func (w *Window) ShowShortcuts() { w.Show(sectionShortcuts) }
 
 // Hide hides the preferences window without destroying it.
 func (w *Window) Hide() {
@@ -771,6 +821,10 @@ func (w *Window) Close() {
 		w.cancel()
 	}
 	w.cancelRunning()
+	if w.unsubscribeNotifications != nil {
+		w.unsubscribeNotifications()
+		w.unsubscribeNotifications = nil
+	}
 	if w.win != nil {
 		w.win.Destroy()
 	}
@@ -1077,6 +1131,8 @@ func (w *Window) contentPane() {
 				})
 			})
 
+			w.notificationControl()
+
 			ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
 				ui.Dynamic(func() {
 					tk := theme.TokensOf()
@@ -1141,6 +1197,113 @@ func (w *Window) contentPane() {
 				})
 			})
 		}).Style(s.Grow(1), s.Basis(0), s.Width(s.Fill), s.MinHeight(0))
+	})
+}
+
+func (w *Window) notificationControl() {
+	if w.notifications == nil {
+		return
+	}
+	tk := theme.TokensOf()
+	trigger := ui.ButtonBase().Style(
+		s.Width(30), s.Height(tcControlHeight), s.Radius(7),
+		s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
+		s.TextColor(tk.TextSecondary), s.Hover(s.Background(tk.FillTertiary), s.TextColor(tk.Text)),
+	).Children(func() {
+		ui.Icon(lucide.Bell()).Style(s.FontSize(14))
+		ui.Show(func() bool {
+			w.notificationRev.Get()
+			return w.notifications.Count() > 0
+		}, func() {
+			ui.Box().Style(
+				s.MinWidth(15), s.Height(15), s.Padding(0, 4), s.Radius(8),
+				s.Background(tk.Primary), s.Align(s.Center), s.Justify(s.Center),
+				s.Position(s.Absolute), s.Top(-3), s.Right(-4),
+			).Children(func() {
+				ui.Text(func() string { return fmt.Sprintf("%d", w.notifications.Count()) }).Style(
+					s.FontSize(9), s.FontWeight(600), s.TextColor(s.RGB(255, 255, 255)), s.SingleLine(true),
+				)
+			})
+		})
+	})
+	overlay.Popover(trigger, w.notificationOpen, overlay.PopoverProps{
+		Placement: overlay.Bottom,
+		Style:     s.Of(s.Width(344), s.Padding(12), s.Radius(16)),
+	}, func() { w.notificationPanel() })
+}
+
+func (w *Window) notificationPanel() {
+	tk := theme.TokensOf()
+	ui.Column().Style(s.Width(s.Fill), s.MaxHeight(520), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(28), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text(w.tr(i18n.Notifications)).Style(s.Grow(1), s.FontSize(14), s.FontWeight(600), s.TextColor(tk.Text))
+			ui.Show(func() bool {
+				w.notificationRev.Get()
+				return w.notifications.Count() > 0
+			}, func() {
+				ui.ButtonBase().Style(
+					s.Height(26), s.Padding(0, 8), s.Radius(6), s.Cursor(s.CursorPointer),
+					s.TextColor(tk.TextSecondary), s.Hover(s.Background(tk.FillTertiary), s.TextColor(tk.Text)),
+				).OnClick(w.notifications.Clear).Children(func() {
+					ui.Text(w.tr(i18n.NotificationClearAll)).Style(s.FontSize(11.5), s.SingleLine(true))
+				})
+			})
+		})
+		layout.ScrollArea(layout.ScrollAreaProps{Fade: true}, func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+				ui.DynamicOn(w.notificationRev.Get, func(_ int) {
+					items := w.notifications.List()
+					if len(items) == 0 {
+						ui.Column().Style(s.Width(s.Fill), s.Height(120), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+							ui.Icon(lucide.BellOff()).Style(s.FontSize(20), s.TextColor(tk.TextTertiary))
+							ui.Text(w.tr(i18n.NotificationsEmpty)).Style(s.FontSize(12), s.TextColor(tk.TextTertiary))
+						})
+						return
+					}
+					for _, item := range items {
+						w.notificationCard(item)
+					}
+				})
+			})
+		}).Style(s.Width(s.Fill), s.Height(440), s.MinHeight(0))
+	})
+}
+
+func (w *Window) notificationCard(item notification.Item) {
+	tk := theme.TokensOf()
+	ui.Column().Style(
+		s.Width(s.Fill), s.Padding(12), s.Gap(6), s.Radius(16),
+		s.Background(tk.BgContainer), s.BorderWidth(1), s.BorderColor(tk.Split),
+	).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(8)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
+				ui.Text(item.Title).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(tk.Text), s.SingleLine(true))
+				ui.Text(item.CreatedAt.Format("15:04")).Style(s.FontSize(10.5), s.TextColor(tk.TextTertiary), s.SingleLine(true))
+			})
+			action.ActionIcon(lucide.X(), action.ActionIconProps{Size: theme.Small, Title: w.tr(i18n.NotificationClose)}).OnClick(func() {
+				w.notifications.Remove(item.ID)
+			})
+		})
+		ui.Text(item.Message).Style(s.Width(s.Fill), s.FontSize(12), s.LineHeight(1.45), s.TextColor(tk.TextSecondary))
+		if len(item.Actions) > 0 {
+			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(6)).Children(func() {
+				for _, act := range item.Actions {
+					act := act
+					ui.ButtonBase().Style(
+						s.Height(28), s.Padding(0, 10), s.Radius(7), s.Cursor(s.CursorPointer),
+						s.Background(tk.Primary), s.TextColor(s.RGB(255, 255, 255)),
+						s.Hover(s.Background(tk.PrimaryHover)),
+					).OnClick(func() {
+						w.notifications.Remove(item.ID)
+						if act.Run != nil {
+							act.Run()
+						}
+					}).Children(func() {
+						ui.Text(act.Label).Style(s.FontSize(11.5), s.FontWeight(500), s.SingleLine(true))
+					})
+				}
+			})
+		}
 	})
 }
 
@@ -1311,6 +1474,119 @@ func (w *Window) inlineSelect(sig *ui.Signal[string], options []selectOption, wi
 	}, nil, s.Px(width))
 }
 
+func (w *Window) segmentedSelect(sig *ui.Signal[string], options []selectOption, width s.Length) {
+	values := make([]string, len(options))
+	labels := make([]string, len(options))
+	for i, opt := range options {
+		values[i] = opt.value
+		labels[i] = w.tr(opt.labelKey)
+	}
+	w.segmentedTextSelect(sig, values, labels, width)
+}
+
+func (w *Window) segmentedTextSelect(sig *ui.Signal[string], values, labels []string, width s.Length) {
+	selected := ui.NewSignal(0)
+	for i, value := range values {
+		if value == sig.Peek() {
+			selected.Set(i)
+		}
+	}
+	ui.Watch(selected.Get, func(index, _ int) {
+		if index >= 0 && index < len(values) && sig.Peek() != values[index] {
+			sig.Set(values[index])
+		}
+	})
+	ui.Watch(sig.Get, func(value, _ string) {
+		for i, option := range values {
+			if option == value && selected.Peek() != i {
+				selected.Set(i)
+				return
+			}
+		}
+	})
+	action.Segmented(selected, labels, action.SegmentedProps{
+		Size:  theme.Small,
+		Block: width == s.Fill,
+	}).Style(s.Width(width), s.NoShrink(true))
+}
+
+func searchableOptionLabel(options []field.SelectOption, value string) string {
+	for _, opt := range options {
+		if opt.Value == value {
+			if opt.Label != "" {
+				return opt.Label
+			}
+			return opt.Value
+		}
+	}
+	return value
+}
+
+// searchableSelect keeps the configured value separate from the text used to
+// filter options. This lets model references show a friendly provider/model
+// label without changing the value saved to the config.
+func (w *Window) searchableSelect(sig *ui.Signal[string], options func() []field.SelectOption, placeholder func() string, emptyText func() string, width s.Length) {
+	opts := options()
+	query := ui.NewSignal(searchableOptionLabel(opts, sig.Peek()))
+	cb := ui.ComboboxBase(query)
+	ui.Watch(sig.Get, func(value, _ string) {
+		display := searchableOptionLabel(options(), value)
+		if query.Peek() != display {
+			query.Set(display)
+		}
+	})
+	tk := theme.TokensOf()
+	label := ""
+	if placeholder != nil {
+		label = placeholder()
+	}
+	cb.Input.Placeholder(label).Label(func() string { return query.Get() }).FocusRing(false).Style(
+		s.Width(width), s.Height(tcControlHeight), s.Padding(0, 32, 0, 8), s.Radius(tk.BorderRadiusSM),
+		s.BorderWidth(1), s.BorderColor(tk.Border), s.Background(tk.BgContainer), s.FontSize(12.5),
+		s.TextColor(tk.Text), s.PlaceholderColor(tk.TextPlaceholder), s.Focused(s.BorderColor(tk.Primary)),
+	)
+	ui.Icon(lucide.ChevronDown()).Style(s.Position(s.Absolute), s.Right(8), s.Top(6), s.FontSize(14), s.TextColor(tk.TextSecondary)).
+		HitTest(func(float32, float32, ui.Rect) bool { return false })
+	cb.Popup(func(panel ui.Element) {
+		panel = layout.Configure(panel.Style(s.Padding(4), s.Radius(tk.BorderRadius), s.Overflow(s.Scroll), s.MaxHeight(260), s.Background(tk.BgElevated)), tk)
+		tk.Elevate(panel, theme.BoxShadowSecondary)
+		matches := func() []field.SelectOption {
+			q := strings.ToLower(strings.TrimSpace(cb.Filter()))
+			var shown []field.SelectOption
+			for _, opt := range options() {
+				text := strings.ToLower(opt.Label + " " + opt.Value)
+				if q == "" || strings.Contains(text, q) {
+					shown = append(shown, opt)
+				}
+			}
+			return shown
+		}
+		panel.Children(func() {
+			ui.For(matches, func(opt field.SelectOption) string { return opt.Value }, func(opt field.SelectOption) {
+				display := opt.Label
+				if display == "" {
+					display = opt.Value
+				}
+				item := cb.Item(display).Label(display).Style(
+					s.Padding(8), s.Radius(tk.BorderRadiusSM), s.Cursor(s.CursorPointer), s.FontSize(12.5), s.TextColor(tk.Text),
+					s.Checked(s.Background(tk.FillSecondary)), s.Hover(s.Background(tk.FillTertiary)),
+				)
+				item.OnClick(func() {
+					sig.Set(opt.Value)
+					query.Set(display)
+				})
+			})
+			if emptyText != nil {
+				ui.Show(func() bool { return len(matches()) == 0 }, func() {
+					cb.Empty(func() {
+						ui.Text(emptyText()).Style(s.FontSize(12), s.TextColor(tk.TextTertiary), s.Padding(8, 12))
+					})
+				})
+			}
+		})
+	}, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4, MatchWidth: true})
+}
+
 // allModelSelectOptions builds dropdown options from every provider's model list.
 func (w *Window) allModelSelectOptions(includeSystemKey i18n.Key, visionOnly bool) []field.SelectOption {
 	_ = w.providersRev.Get()
@@ -1366,19 +1642,19 @@ func (w *Window) generalSection() {
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
 		w.settingsCard(func() {
 			w.settingRow(i18n.SettingsLanguage, "", func() {
-				w.inlineSelect(w.langMode, []selectOption{
+				w.segmentedSelect(w.langMode, []selectOption{
 					{app.LanguageAuto, i18n.SettingsLanguageAuto},
 					{app.LanguageZhCN, i18n.SettingsLanguageZhCN},
 					{app.LanguageEN, i18n.SettingsLanguageEnglish},
-				}, 180)
+				}, 0)
 			})
 			w.cardDivider()
 			w.settingRow(i18n.SettingsAppearance, "", func() {
-				w.inlineSelect(w.appearance, []selectOption{
+				w.segmentedSelect(w.appearance, []selectOption{
 					{app.AppearanceSystem, i18n.SettingsAppearanceSystem},
 					{app.AppearanceLight, i18n.SettingsAppearanceLight},
 					{app.AppearanceDark, i18n.SettingsAppearanceDark},
-				}, 180)
+				}, 0)
 			})
 			w.cardDivider()
 			w.loginItemRow()
@@ -1467,10 +1743,10 @@ func (w *Window) providerCard(draft *providerDraft) {
 					}).Style(s.Width(s.Fill))
 				})
 			})
-			w.inlineSelect(draft.providerType, []selectOption{
+			w.segmentedSelect(draft.providerType, []selectOption{
 				{app.ProviderOpenAI, i18n.SettingsProviderOpenAI},
 				{app.ProviderResponses, i18n.SettingsProviderResponses},
-			}, 156)
+			}, 0)
 			action.ActionIcon(lucide.Trash2(), action.ActionIconProps{
 				Size:  theme.Small,
 				Title: w.trNow(i18n.SettingsProviderDelete),
@@ -1730,13 +2006,14 @@ func (w *Window) ocrSection() {
 					ui.Text(func() string { return w.tr(i18n.SettingsOCREngine) }).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(tk.Text), s.SingleLine(true))
 					ui.Text(func() string { return w.tr(i18n.SettingsOCREngineDesc) }).Style(s.FontSize(11.5), s.TextColor(tk.TextSecondary))
 				})
-				w.compactSelect(
+				w.searchableSelect(
 					w.ocrEngine,
 					func() []field.SelectOption {
 						return w.allModelSelectOptions(i18n.SettingsOCRSystem, true)
 					},
-					nil,
-					240,
+					func() string { return w.tr(i18n.SettingsOCREngine) },
+					func() string { return w.tr(i18n.SettingsNoModels) },
+					s.Px(240),
 				)
 			})
 		})
@@ -2229,22 +2506,8 @@ func (w *Window) actionsSection() {
 					})
 					w.cardDivider()
 					ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Align(s.Center), s.Gap(16), s.Wrap(true)).Children(func() {
-						ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Cursor(s.CursorPointer)).OnClick(func() {
-							draft.supportsText.Set(!draft.supportsText.Peek())
-						}).Children(func() {
-							choice.Checkbox(draft.supportsText, "", choice.CheckboxProps{})
-							ui.Text(func() string { return w.tr(i18n.SettingsActionSupportsText) }).Style(
-								s.FontSize(12.5), s.TextColor(tk.Text), s.SingleLine(true),
-							)
-						})
-						ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Cursor(s.CursorPointer)).OnClick(func() {
-							draft.supportsImage.Set(!draft.supportsImage.Peek())
-						}).Children(func() {
-							choice.Checkbox(draft.supportsImage, "", choice.CheckboxProps{})
-							ui.Text(func() string { return w.tr(i18n.SettingsActionSupportsImage) }).Style(
-								s.FontSize(12.5), s.TextColor(tk.Text), s.SingleLine(true),
-							)
-						})
+						choice.Checkbox(draft.supportsText, w.tr(i18n.SettingsActionSupportsText), choice.CheckboxProps{})
+						choice.Checkbox(draft.supportsImage, w.tr(i18n.SettingsActionSupportsImage), choice.CheckboxProps{})
 						ui.Box().Style(s.Grow(1))
 						w.shortcutRecorder(draft.shortcut, true, func() []string {
 							return w.shortcutConflicts("", draft)

@@ -68,6 +68,8 @@ const (
 	ReplaceFailed         Key = "translate.replaceFailed"
 	// Tray menu and feedback.
 	TrayCapture             Key = "tray.capture"
+	TrayTranslationGroup    Key = "tray.translationGroup"
+	TrayRecognitionGroup    Key = "tray.recognitionGroup"
 	TrayScreenshotTranslate Key = "tray.screenshotTranslate"
 	TraySilentOCR           Key = "tray.silentOCR"
 
@@ -120,6 +122,14 @@ const (
 	TrayStatusImageSaved       Key = "tray.status.imageSaved"
 	TrayStatusActionFailed     Key = "tray.status.actionFailed"
 	TrayStatusClipboardEmpty   Key = "tray.status.clipboardEmpty"
+	Notifications              Key = "notifications.title"
+	NotificationsEmpty         Key = "notifications.empty"
+	NotificationClearAll       Key = "notifications.clearAll"
+	NotificationClose          Key = "notifications.close"
+	NotificationTitle          Key = "notifications.needsAttention"
+	NotificationRetry          Key = "notifications.retry"
+	NotificationOpenShelf      Key = "notifications.openShelf"
+	NotificationOpenSettings   Key = "notifications.openSettings"
 
 	// Capture toolbar and tools.
 	ToolSelect          Key = "tool.select"
@@ -537,7 +547,7 @@ var allKeys = []Key{
 	ReplaceSelection, ReplaceFailed,
 	CopyTable, CopyTSV, OriginalLines, MergeLines,
 	SystemDictionary, NoDefinition, MissingPack, TranslationOS, UnsupportedPair,
-	TrayCapture, TrayScreenshotTranslate, TraySilentOCR, TrayGrabTranslate, TrayScreenshotAI,
+	TrayCapture, TrayTranslationGroup, TrayRecognitionGroup, TrayScreenshotTranslate, TraySilentOCR, TrayGrabTranslate, TrayScreenshotAI,
 	TrayPreferences, TrayPermissions, TrayResetPinClickThrough, TrayClosePins, TrayQuit,
 	ToastOCRCopied, TrayStatusNoText, TrayStatusImageCopied, TrayStatusImageSaved, TrayStatusActionFailed,
 	ToastImageUploaded, ToastUploadFailed, ToastUploadTimeout, ToastUploadOnly, ToastCopyUploadFailed, ToastCopyUploadTimeout, ActionUpload,
@@ -552,6 +562,7 @@ var allKeys = []Key{
 	ToolHighlighter, ToolStep, ToolRotateLeft, ToolRotateRight, ToolColorCopied, ToolCopyColorHint, ToolColorFormatHint, ToolRefreshed,
 	ToolScroll, ToolMore, ToolScrollCapturing, ToolScrollFinish, ToolScrollMiss, ToolScrollLimit, ToolScrollDone,
 	TrayPinClipboard, TrayHidePins, TrayShowPins, TrayStatusClipboardEmpty,
+	Notifications, NotificationsEmpty, NotificationClearAll, NotificationClose, NotificationTitle, NotificationRetry, NotificationOpenShelf, NotificationOpenSettings,
 
 	PinOCR, PinTranslate, PinAI, PinZoomIn, PinZoomOut, PinZoomReset, PinOpacityUp, PinOpacityDown, PinClickThrough,
 	PinRotateCW, PinRotateCCW, PinFlipH, PinFlipV, PinThumbnail, PinClose,
@@ -684,6 +695,8 @@ var dictionaries = map[Locale]map[Key]string{
 		MoreGroupAnnotate:       "标注与修饰",
 		MoreGroupCapture:        "画面与采集",
 		TrayCapture:             "截图",
+		TrayTranslationGroup:    "翻译",
+		TrayRecognitionGroup:    "识别与 AI",
 		TrayScreenshotTranslate: "截图翻译",
 		TraySilentOCR:           "静默 OCR",
 
@@ -735,6 +748,14 @@ var dictionaries = map[Locale]map[Key]string{
 		TrayStatusImageSaved:       "图片已保存",
 		TrayStatusActionFailed:     "操作失败",
 		TrayStatusClipboardEmpty:   "剪贴板没有可贴图的内容",
+		Notifications:              "通知",
+		NotificationsEmpty:         "暂无通知",
+		NotificationClearAll:       "全部清除",
+		NotificationClose:          "关闭",
+		NotificationTitle:          "需要处理",
+		NotificationRetry:          "重试",
+		NotificationOpenShelf:      "打开暂存架",
+		NotificationOpenSettings:   "打开设置",
 
 		ToolScroll:          "滚动长截图",
 		ToolMore:            "更多工具",
@@ -1188,6 +1209,8 @@ var dictionaries = map[Locale]map[Key]string{
 		MoreGroupAnnotate:       "Annotate",
 		MoreGroupCapture:        "Frame & Capture",
 		TrayCapture:             "Capture",
+		TrayTranslationGroup:    "Translation",
+		TrayRecognitionGroup:    "Recognition & AI",
 		TrayScreenshotTranslate: "Screenshot Translate",
 		TraySilentOCR:           "Silent OCR",
 
@@ -1239,6 +1262,14 @@ var dictionaries = map[Locale]map[Key]string{
 		TrayStatusImageSaved:       "Image saved",
 		TrayStatusActionFailed:     "Action failed",
 		TrayStatusClipboardEmpty:   "Clipboard has no image or text to pin",
+		Notifications:              "Notifications",
+		NotificationsEmpty:         "No notifications",
+		NotificationClearAll:       "Clear all",
+		NotificationClose:          "Close",
+		NotificationTitle:          "Needs attention",
+		NotificationRetry:          "Retry",
+		NotificationOpenShelf:      "Open shelf",
+		NotificationOpenSettings:   "Open settings",
 
 		ToolScroll:          "Scrolling Capture",
 		ToolMore:            "More Tools",

@@ -26,19 +26,31 @@ func TestTrayPinActionsAreContextual(t *testing.T) {
 		{pin.MenuState{HasPins: true, ClickThrough: true}, []string{"隐藏全部贴图", "恢复鼠标交互", "关闭全部贴图"}},
 	} {
 		menu := buildTrayMenu(coord, nil, bundle, tc.state)
-		if got := menu.ItemByID("translate-capture").Accelerator; got != cfg.Shortcuts.ScreenshotTranslate {
-			t.Fatalf("custom shortcut lost: %q", got)
-		}
+		var groups []string
 		var actions []string
 		for _, item := range menu.Items() {
 			if item.ID == "capture-extra" {
 				if len(item.Submenu) < 3 || item.Submenu[0].Label != "延时截图 · 3 秒" || item.Submenu[2].Label != "延时截图 · 10 秒" {
 					t.Fatal("missing capture timers")
 				}
+				if menu.ItemByID("delay-cancel") != nil {
+					t.Fatal("cancel should be hidden when no delayed capture is active")
+				}
 				continue
 			}
 			if len(item.Submenu) > 0 {
-				t.Fatalf("unexpected submenu: %s", item.Label)
+				switch item.ID {
+				case "translation-tools":
+					groups = append(groups, item.Label)
+					if got := item.Submenu[0].Accelerator; got != cfg.Shortcuts.ScreenshotTranslate {
+						t.Fatalf("custom shortcut lost: %q", got)
+					}
+				case "recognition-tools":
+					groups = append(groups, item.Label)
+				default:
+					t.Fatalf("unexpected submenu: %s", item.Label)
+				}
+				continue
 			}
 			if item.Type != mygo.MenuItemSeparator && item.Click == nil {
 				t.Errorf("missing action: %s", item.Label)
@@ -50,6 +62,9 @@ func TestTrayPinActionsAreContextual(t *testing.T) {
 		}
 		if !slices.Equal(actions, tc.want) {
 			t.Errorf("state %+v: got %v, want %v", tc.state, actions, tc.want)
+		}
+		if !slices.Equal(groups, []string{"翻译", "识别与 AI"}) {
+			t.Errorf("unexpected menu groups: %v", groups)
 		}
 	}
 }

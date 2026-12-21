@@ -59,15 +59,9 @@ func (w *Window) backupSection() {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 					for _, item := range backupItems[i:min(i+2, len(backupItems))] {
 						checked := w.backupSelection[item.idx]
-						label := func() string { return w.tr(item.labelKey) }
 						ui.Row().Style(s.Grow(1), s.Basis(0), s.Align(s.Center), s.Gap(8)).Children(func() {
-							choice.Checkbox(checked, "", choice.CheckboxProps{}).Label(label)
-							ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Cursor(s.CursorPointer)).OnClick(func() {
-								checked.Set(!checked.Peek())
-							}).Children(func() {
-								iconBadge(item.icon(), item.badgeBg, tcRowIconTile, tcRowIconGlyph, 5)
-								ui.Text(label).Style(s.FontSize(12.5), s.TextColor(tk.Text))
-							})
+							choice.Checkbox(checked, w.tr(item.labelKey), choice.CheckboxProps{})
+							iconBadge(item.icon(), item.badgeBg, tcRowIconTile, tcRowIconGlyph, 5)
 						})
 					}
 				})

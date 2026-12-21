@@ -74,12 +74,9 @@ func (w *Window) uploadSection() {
 		ui.Show(d.enabled, func() {
 			w.cardDivider()
 			serviceRow(w.tr(i18n.SettingsUploadProvider), func() {
-				w.compactSelect(d.provider, func() []field.SelectOption {
-					return []field.SelectOption{
-						{Value: upload.Custom, Label: w.tr(i18n.SettingsUploadCustom)},
-						{Value: upload.S3, Label: "S3"},
-					}
-				}, nil, s.Fill)
+				w.segmentedTextSelect(d.provider,
+					[]string{upload.Custom, upload.S3},
+					[]string{w.tr(i18n.SettingsUploadCustom), "S3"}, s.Fill)
 			})
 		})
 	})

@@ -11,15 +11,19 @@ NATIVE_DIR := native/macos
 NATIVE_LIB := libkairo_macos.dylib
 NATIVE_STAGE := $(BUILD_DIR)/native/$(NATIVE_LIB)
 GO ?= go
+# The native SwiftPM build avoids invalid platform search paths emitted by
+# the current standalone Command Line Tools build system.
+SWIFT_BUILD_FLAGS := --build-system native
+SWIFT_BUILD := ../../scripts/swift-build.sh
 
 .PHONY: all native build build-app test vet lint verify clean
 
 all: build-app
 
 native:
-	cd $(NATIVE_DIR) && swift build -c release
+	cd $(NATIVE_DIR) && $(SWIFT_BUILD) build $(SWIFT_BUILD_FLAGS) -c release
 	@mkdir -p $(BUILD_DIR)/native
-	@BIN_DIR="$$(cd $(NATIVE_DIR) && swift build -c release --show-bin-path)"; \
+	@BIN_DIR="$$(cd $(NATIVE_DIR) && $(SWIFT_BUILD) build $(SWIFT_BUILD_FLAGS) -c release --show-bin-path)"; \
 		cp "$$BIN_DIR/$(NATIVE_LIB)" "$(NATIVE_STAGE)"
 	# Remove debug symbols containing absolute build paths before signing.
 	strip -S "$(NATIVE_STAGE)"
@@ -63,8 +67,8 @@ lint:
 	golangci-lint run
 
 verify:
-	cd $(NATIVE_DIR) && swift build -c release
-	cd $(NATIVE_DIR) && swift test --no-parallel
+	cd $(NATIVE_DIR) && $(SWIFT_BUILD) build $(SWIFT_BUILD_FLAGS) -c release
+	cd $(NATIVE_DIR) && $(SWIFT_BUILD) test $(SWIFT_BUILD_FLAGS) --no-parallel
 	CGO_ENABLED=0 $(GO) vet ./...
 	golangci-lint run
 	CGO_ENABLED=0 $(GO) test -race -count=1 ./...

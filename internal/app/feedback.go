@@ -17,6 +17,7 @@ import (
 	"github.com/xkrfer/kairo/internal/bridge"
 	"github.com/xkrfer/kairo/internal/capture"
 	"github.com/xkrfer/kairo/internal/i18n"
+	"github.com/xkrfer/kairo/internal/layout"
 	"github.com/xkrfer/kairo/internal/pin"
 )
 
@@ -149,7 +150,7 @@ func (c *Coordinator) ShowRecent() {
 		theme.Apply()
 		tk := theme.TokensOf()
 		ui.Shortcut(0, ui.KeyEscape, func() { w.Close() })
-		ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tk.BgContainer), s.Padding(12)).Children(func() {
+		layout.Configure(ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tk.BgContainer), s.Padding(12)), tk).Children(func() {
 			ui.DynamicOn(rev.Get, func(_ int) {
 				entries := c.history.Entries()
 				slices.Reverse(entries)

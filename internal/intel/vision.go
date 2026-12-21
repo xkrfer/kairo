@@ -39,6 +39,7 @@ func (p *ResultPanel) clearVision() {
 func (p *ResultPanel) clearLayout() {
 	p.vision = nil
 	p.codeMode.Set(false)
+	p.codeModeChoice.Set(0)
 	p.visionLayout.Set(ocr.Layout{})
 }
 
@@ -55,6 +56,11 @@ func (p *ResultPanel) displayVision(code bool) {
 	p.mergedText = joinExcerpts(page.beforeMerged, merged)
 	p.originalText = joinExcerpts(page.beforeLines, layout.Lines)
 	p.codeMode.Set(code)
+	if code {
+		p.codeModeChoice.Set(1)
+	} else {
+		p.codeModeChoice.Set(0)
+	}
 	p.visionLayout.Set(layout)
 	p.showVisionText()
 }

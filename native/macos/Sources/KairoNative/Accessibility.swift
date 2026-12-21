@@ -14,6 +14,16 @@ struct ClipboardSnapshotPayload: Codable {
     let imageBase64: String?
 }
 
+/// Returns whether macOS is using classic scroll bars ("Always").
+/// Kairo's native scroll containers use this to keep their quiet bars visible
+/// when the user has enabled persistent system scroll indicators.
+@_cdecl("kairo_preferred_scroller_style")
+public func kairo_preferred_scroller_style() -> Int32 {
+    // This is a read-only AppKit preference. Avoid synchronously dispatching
+    // to the main queue because command-line tests can have no AppKit runloop.
+    return NSScroller.preferredScrollerStyle == .legacy ? 1 : 0
+}
+
 func onMain<T>(_ body: () -> T) -> T {
     if Thread.isMainThread {
         return body()

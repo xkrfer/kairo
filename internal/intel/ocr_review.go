@@ -17,6 +17,7 @@ import (
 	"golang.org/x/image/draw"
 
 	"github.com/xkrfer/kairo/internal/i18n"
+	"github.com/xkrfer/kairo/internal/layout"
 	"github.com/xkrfer/kairo/internal/loader"
 )
 
@@ -95,7 +96,7 @@ func (p *ResultPanel) ocrTools(tk *theme.Tokens) {
 		open := ui.NewSignal(false)
 		trigger := p.iconTextButton(lucide.ChevronDown(), p.text(i18n.OCRRetry), action.Default, func() { open.Set(!open.Peek()) }).Disabled(p.ocrBusy)
 		overlay.Popover(trigger, open, overlay.PopoverProps{Placement: overlay.Bottom, Style: s.Padding(4)}, func() {
-			ui.ScrollView().Style(s.Width(254), s.MaxHeight(196)).Children(func() {
+			layout.Configure(ui.ScrollView().Style(s.Width(254), s.MaxHeight(196)), tk).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 					for _, engine := range cb.OCREngines() {
 						label := engine.Label

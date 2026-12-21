@@ -23,6 +23,7 @@ import (
 	"github.com/xkrfer/kairo/internal/annotate"
 	"github.com/xkrfer/kairo/internal/bridge"
 	"github.com/xkrfer/kairo/internal/i18n"
+	"github.com/xkrfer/kairo/internal/layout"
 	"github.com/xkrfer/kairo/internal/spacing"
 )
 
@@ -2360,7 +2361,7 @@ func captureTools(open *ui.Signal[bool], groups []moreMenuGroup, maxHeight float
 			s.BorderWidth(1), s.BorderColor(tk.Split),
 		).Children(func() {
 			if maxHeight > 120 && naturalH+16 > maxHeight {
-				ui.ScrollView().Style(s.Height(maxHeight - 16)).Children(renderGrid)
+				layout.Configure(ui.ScrollView().Style(s.Height(maxHeight-16)), tk).Children(renderGrid)
 			} else {
 				renderGrid()
 			}

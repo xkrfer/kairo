@@ -32,6 +32,11 @@ func (c *Coordinator) CancelDelay() {
 	}
 }
 
+// DelayActive reports whether a delayed capture is currently running.
+func (c *Coordinator) DelayActive() bool {
+	return c.delay != nil
+}
+
 func (c *Coordinator) DelayCapture(seconds int) {
 	c.captureGen.Add(1)
 	c.CancelDelay()

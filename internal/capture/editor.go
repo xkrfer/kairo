@@ -16,6 +16,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	"github.com/xkrfer/kairo/internal/annotate"
 	"github.com/xkrfer/kairo/internal/i18n"
+	"github.com/xkrfer/kairo/internal/layout"
 	"github.com/xkrfer/kairo/internal/spacing"
 )
 
@@ -402,7 +403,7 @@ func imageEditor(ctx context.Context, src *image.NRGBA, bundle *i18n.Manager, cl
 			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tk.Split), s.NoShrink(true))
 
 			// Centered canvas stage with transparent checkerboard backdrop.
-			ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Background(stageBg)).Children(func() {
+			layout.Configure(ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Background(stageBg)), tk).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Padding(16, 24), s.Align(s.Center)).Children(func() {
 					ui.DynamicOn(zoomPct.Get, func(z int) {
 						sc := baseScale * 100 / float64(z)

@@ -378,7 +378,7 @@ func TestTranslationCardLayoutAndRetry(t *testing.T) {
 	p.source.Set("An example sentence.")
 	a := TranslationModel{ID: "a/first", Provider: "Provider", Name: strings.Repeat("long-model", 12)}
 	b := TranslationModel{ID: "b/second", Provider: "Other", Name: "Second"}
-	card := TranslationCard{TranslationModel: a, Done: true, Status: "英语 → 中文"}
+	card := TranslationCard{TranslationModel: a, Done: true, Status: "2.7s"}
 	p.output.reset("第一份译文")
 	p.translation.Set(card)
 	v := ui.NewTester(p.view, 600, 364)
@@ -565,7 +565,7 @@ func TestTranslationModelSwitch(t *testing.T) {
 	click("Second / Model")
 	var selected, language string
 	p.SetCallbacks(ResultPanelCallbacks{OnRetranslate: func(_, target, id string) { selected, language = id, target }})
-	click("日本語")
+	click("英语 → 日本語")
 	click("简体中文")
 	if selected != b.ID || language != "zh-CN" {
 		t.Fatalf("language change lost chosen model: %q, %q", selected, language)

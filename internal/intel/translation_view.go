@@ -12,6 +12,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	"github.com/xkrfer/kairo/internal/i18n"
+	"github.com/xkrfer/kairo/internal/layout"
 	"github.com/xkrfer/kairo/internal/loader"
 	"github.com/xkrfer/kairo/internal/spacing"
 )
@@ -68,7 +69,7 @@ func (p *ResultPanel) translationCard(tk *theme.Tokens, card TranslationCard, so
 		if card.ID != "" {
 			overlay.Tooltip(header, card.modelLabel(), overlay.TooltipProps{})
 		}
-		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+		layout.Configure(ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)), tk).Children(func() {
 			skeleton := func() { display.SkeletonText(display.SkeletonTextProps{Rows: 2, FontSize: resultFontSize}) }
 			switch {
 			case source:
@@ -122,6 +123,7 @@ func (p *ResultPanel) translationCard(tk *theme.Tokens, card TranslationCard, so
 			if !card.Failed && card.Done {
 				ui.Icon(lucide.Check()).Style(s.FontSize(12), s.TextColor(appleAccent(tk)), s.NoShrink(true))
 			}
+			p.targetLanguageSelector(tk)
 			if !card.Failed || p.output.value() != "" {
 				status := ui.Text(card.Status).Style(s.MinWidth(0), s.FontSize(11.5), s.TextColor(tk.TextSecondary), s.SingleLine(true))
 				overlay.Tooltip(status, card.Status, overlay.TooltipProps{})
@@ -129,6 +131,65 @@ func (p *ResultPanel) translationCard(tk *theme.Tokens, card TranslationCard, so
 			if card.Failed {
 				p.iconTextButton(lucide.RefreshCw(), p.text(i18n.PanelRetry), action.Primary, func() { p.switchModel(card.ID) })
 			}
+		})
+	})
+}
+
+// targetLanguageSelector keeps the target choice beside the translation status,
+// where the user can see which language pair produced the current result.
+func (p *ResultPanel) targetLanguageSelector(tk *theme.Tokens) {
+	trigger := ui.ButtonBase().Style(
+		s.Height(24), s.Padding(0, 4), s.Radius(6),
+		s.Background(s.Transparent), s.Align(s.Center), s.Gap(4),
+		s.Cursor(s.CursorPointer), s.NoShrink(true),
+		s.Hover(s.Background(tk.FillTertiary)),
+		s.Pressed(s.Background(tk.FillSecondary)),
+	).Disabled(func() bool { return p.source.Get() == "" }).OnClick(func() {
+		p.modelMenuOpen.Set(false)
+		p.actionsMenuOpen.Set(false)
+		p.targetMenuOpen.Set(!p.targetMenuOpen.Peek())
+	}).Children(func() {
+		ui.Text(func() string {
+			return p.detectSourceLangTag(p.source.Get()) + " → " + p.targetDisplayLabel(p.target.Get())
+		}).Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(tk.TextSecondary), s.SingleLine(true))
+		ui.Icon(lucide.ChevronDown()).Style(s.FontSize(10), s.TextColor(tk.TextTertiary), s.NoShrink(true))
+	})
+	overlay.Popover(trigger, p.targetMenuOpen, overlay.PopoverProps{Placement: overlay.Top, Style: s.Padding(0)}, func() {
+		layout.Configure(ui.ScrollView().Style(s.Width(164), s.MaxHeight(240)), tk).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(4), s.Gap(4)).Children(func() {
+				ui.Dynamic(func() {
+					current := p.target.Get()
+					for _, opt := range panelTargetOptions {
+						opt := opt
+						selected := current == opt.value
+						rowBg := tk.BgElevated
+						if selected {
+							rowBg = tk.FillQuaternary
+						}
+						ui.ButtonBase().Style(
+							s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Radius(6),
+							s.Background(rowBg), s.Align(s.Center), s.Gap(4), s.Cursor(s.CursorPointer),
+							s.Hover(s.Background(tk.FillQuaternary)),
+						).OnClick(func() {
+							p.targetMenuOpen.Set(false)
+							if p.target.Peek() == opt.value {
+								return
+							}
+							p.target.Set(opt.value)
+							source := p.source.Peek()
+							cb := p.callbacksSnapshot()
+							if source != "" && cb.OnRetranslate != nil {
+								cb.OnRetranslate(source, opt.value, p.translation.Peek().ID)
+							}
+						}).Children(func() {
+							ui.Text(p.text(opt.key)).Style(s.FontSize(12), s.TextColor(tk.Text), s.Grow(1), s.SingleLine(true))
+							if selected {
+								ui.Icon(lucide.Check()).Style(s.FontSize(12), s.TextColor(appleAccent(tk)), s.NoShrink(true))
+							}
+						})
+					}
+				})
+			})
 		})
 	})
 }
@@ -148,7 +209,7 @@ func (p *ResultPanel) translationModelMenu(tk *theme.Tokens, trigger ui.Element,
 	// The result can finish and remount the card while the user is choosing.
 	open := p.modelMenuOpen
 	overlay.Popover(trigger, open, overlay.PopoverProps{Placement: overlay.Bottom, Style: s.Padding(4)}, func() {
-		ui.ScrollView().Style(s.Width(254), s.MaxHeight(196)).Children(func() {
+		layout.Configure(ui.ScrollView().Style(s.Width(254), s.MaxHeight(196)), tk).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 				for _, option := range card.Options {
 					label := option.modelLabel()

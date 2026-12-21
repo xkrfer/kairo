@@ -20,6 +20,7 @@ import (
 	"github.com/xkrfer/kairo/internal/i18n"
 	"github.com/xkrfer/kairo/internal/intel/ai"
 	"github.com/xkrfer/kairo/internal/ipc"
+	"github.com/xkrfer/kairo/internal/notification"
 	"github.com/xkrfer/kairo/internal/pin"
 	"github.com/xkrfer/kairo/internal/settings"
 )
@@ -81,6 +82,7 @@ func start() {
 		return "", err
 	})
 	bundle := i18n.NewManager(cfg.Language, resolver)
+	notifications := notification.NewStore()
 	if importPending {
 		go mygo.Dialog.Error("Kairo", bundle.TNow(i18n.SettingsCredentialsImport))
 	} else if legacyRetained {
@@ -100,6 +102,7 @@ func start() {
 		}
 	}
 	coord := app.NewCoordinator(cfg, bundle)
+	coord.SetNotificationStore(notifications)
 	var saveMu sync.Mutex
 	if credentialsLocked {
 		// Never overwrite inaccessible credentials with empty values.
@@ -201,6 +204,7 @@ func start() {
 		OpenURL: func(raw string) error {
 			return bridge.OpenURL(context.Background(), raw)
 		},
+		Notifications: notifications,
 	})
 
 	coord.OpenTranslationSettings = settingsWin.ShowTranslation
@@ -230,15 +234,25 @@ func start() {
 			return
 		}
 		statusGen.Add(1)
+		wasCounting := counting
 		counting = seconds > 0
 		if counting {
 			tray.SetTitle(fmt.Sprintf(" %ds · Esc", seconds))
 		} else {
 			tray.SetTitle("")
 		}
+		if wasCounting != counting {
+			refreshTray()
+		}
 	}
 	coord.SetStatusReporter(func(msg string, ok bool) {
-		if msg == "" || tray == nil {
+		if msg == "" {
+			return
+		}
+		if !ok {
+			notifications.Add(bundle.TNow(i18n.NotificationTitle), msg)
+		}
+		if tray == nil {
 			return
 		}
 		gen := statusGen.Add(1)
@@ -322,7 +336,12 @@ func start() {
 
 	if missing := registerShortcuts(); missing != "" {
 		settingsWin.SetUnavailableKeys(missing)
-		bridge.ShowToast(0, fmt.Sprintf(bundle.TNow(i18n.UnavailableKeys), missing), true)
+		message := fmt.Sprintf(bundle.TNow(i18n.UnavailableKeys), missing)
+		bridge.ShowToast(0, message, true)
+		notifications.Add(bundle.TNow(i18n.NotificationTitle), message, notification.Action{
+			Label: bundle.TNow(i18n.NotificationOpenSettings),
+			Run:   settingsWin.ShowShortcuts,
+		})
 	}
 }
 
@@ -340,8 +359,10 @@ func buildTrayMenu(coord *app.Coordinator, settingsWin *settings.Window, bundle 
 		}
 		extra = append(extra, entry)
 	}
+	if coord.DelayActive() {
+		extra = append(extra, item("delay-cancel", i18n.ActionCancel, "", coord.CancelDelay))
+	}
 	extra = append(extra,
-		item("delay-cancel", i18n.ActionCancel, "", coord.CancelDelay),
 		mygo.Separator(),
 		item("repeat", i18n.RepeatArea, sc.Repeat, coord.RepeatCapture),
 		item("long-shot", i18n.ToolScroll, sc.LongShot, coord.StartLongShot),
@@ -351,16 +372,22 @@ func buildTrayMenu(coord *app.Coordinator, settingsWin *settings.Window, bundle 
 		item("history-clear", i18n.ClearHistory, "", coord.ClearHistory),
 		item("history-recent", i18n.RecentImages, "", coord.ShowRecent),
 	)
+	translation := []*mygo.MenuItem{
+		item("translate-capture", i18n.TrayScreenshotTranslate, sc.ScreenshotTranslate, coord.StartScreenshotTranslate),
+		item("translate-selection", i18n.TrayGrabTranslate, sc.GrabTranslate, coord.TranslateSelection),
+		item("input-translate", i18n.ManualTranslation, sc.ManualTranslation, coord.ManualTranslation),
+	}
+	recognition := []*mygo.MenuItem{
+		item("batch-ocr", i18n.BatchOCR, "", coord.BatchOCR),
+		item("silent-ocr", i18n.TraySilentOCR, sc.SilentOCR, coord.StartSilentOCR),
+		item("screenshot-ai", i18n.TrayScreenshotAI, sc.ScreenshotAI, coord.StartScreenshotAI),
+	}
 	items := []*mygo.MenuItem{
 		item("capture", i18n.TrayCapture, sc.Capture, coord.StartCapture),
 		item("record-area", i18n.RecordArea, sc.RecordArea, coord.StartRecording),
 		{ID: "capture-extra", Label: bundle.TNow(i18n.ExtraCapture), Submenu: extra},
-		item("translate-capture", i18n.TrayScreenshotTranslate, sc.ScreenshotTranslate, coord.StartScreenshotTranslate),
-		item("translate-selection", i18n.TrayGrabTranslate, sc.GrabTranslate, coord.TranslateSelection),
-		item("input-translate", i18n.ManualTranslation, sc.ManualTranslation, coord.ManualTranslation),
-		item("batch-ocr", i18n.BatchOCR, "", coord.BatchOCR),
-		item("silent-ocr", i18n.TraySilentOCR, sc.SilentOCR, coord.StartSilentOCR),
-		item("screenshot-ai", i18n.TrayScreenshotAI, sc.ScreenshotAI, coord.StartScreenshotAI),
+		{ID: "translation-tools", Label: bundle.TNow(i18n.TrayTranslationGroup), Submenu: translation},
+		{ID: "recognition-tools", Label: bundle.TNow(i18n.TrayRecognitionGroup), Submenu: recognition},
 		mygo.Separator(),
 		item("pin-clipboard", i18n.TrayPinClipboard, sc.PinFromClipboard, coord.PinFromClipboard),
 		item("shelf", i18n.Shelf, sc.Shelf, coord.ShowShelf),
@@ -378,6 +405,7 @@ func buildTrayMenu(coord *app.Coordinator, settingsWin *settings.Window, bundle 
 	}
 	items = append(items, mygo.Separator(),
 		item("preferences", i18n.TrayPreferences, "Cmd+,", func() { settingsWin.Show(0) }),
+		item("notifications", i18n.Notifications, "", settingsWin.ShowNotifications),
 		item("quit", i18n.TrayQuit, "Cmd+Q", mygo.App.Quit),
 	)
 	return mygo.NewMenu(items)

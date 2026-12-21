@@ -14,6 +14,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/markdown"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
+	"github.com/xkrfer/kairo/internal/layout"
 )
 
 const resultFontSize = 13.5
@@ -204,8 +205,8 @@ func (o *streamOutput) codeBlock(d *parser.Document, i int, tk *theme.Tokens) {
 			})
 		})
 		ui.Show(open, func() {
-			ui.ScrollView().Direction(ui.LeftToRight).Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.AlignSelf(s.Stretch),
-				s.BorderWidth(1, 0, 0, 0), s.BorderColor(tk.FillQuaternary), s.Font("monospace"), s.FontSize(size), s.LineHeight(1.8), s.TabSize(4)).Children(func() {
+			layout.Configure(ui.ScrollView().Direction(ui.LeftToRight).Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.AlignSelf(s.Stretch),
+				s.BorderWidth(1, 0, 0, 0), s.BorderColor(tk.FillQuaternary), s.Font("monospace"), s.FontSize(size), s.LineHeight(1.8), s.TabSize(4)), tk).Children(func() {
 				ui.Column().Style(s.Padding(16), s.NoShrink(true)).Children(func() {
 					o.codeRuns(d, i, code.Spans(code.Theme(tk), lang, src), size)
 				})

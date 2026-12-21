@@ -9,6 +9,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	"github.com/xkrfer/kairo/internal/intel/tts"
+	"github.com/xkrfer/kairo/internal/layout"
 )
 
 // Volcengine's public synthesis voices (generation, speaker ID, display name).
@@ -61,7 +62,7 @@ func voicePicker(provider string, d serviceDraft, label, placeholder string) {
 	ui.Icon(lucide.ChevronDown()).Style(s.Position(s.Absolute), s.Right(8), s.Top(6), s.FontSize(14), s.TextColor(tk.TextSecondary)).
 		HitTest(func(float32, float32, ui.Rect) bool { return false })
 	cb.Popup(func(panel ui.Element) {
-		panel.Style(s.Padding(4), s.Radius(tk.BorderRadius), s.Overflow(s.Scroll), s.MaxHeight(224), s.Background(tk.BgElevated))
+		panel = layout.Configure(panel.Style(s.Padding(4), s.Radius(tk.BorderRadius), s.Overflow(s.Scroll), s.MaxHeight(224), s.Background(tk.BgElevated)), tk)
 		tk.Elevate(panel, theme.BoxShadowSecondary)
 		options := voiceOptions(provider, d.model.Peek())
 		panel.Children(func() {

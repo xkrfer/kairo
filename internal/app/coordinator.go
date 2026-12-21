@@ -31,6 +31,7 @@ import (
 	"github.com/xkrfer/kairo/internal/intel/ocr"
 	"github.com/xkrfer/kairo/internal/intel/translate"
 	"github.com/xkrfer/kairo/internal/loader"
+	"github.com/xkrfer/kairo/internal/notification"
 	"github.com/xkrfer/kairo/internal/pin"
 	"github.com/xkrfer/kairo/internal/selection"
 )
@@ -93,8 +94,9 @@ type Coordinator struct {
 	OnCountdown             func(int)
 	selectionMu             sync.Mutex
 
-	statusMu sync.Mutex
-	statusFn func(string, bool)
+	statusMu      sync.Mutex
+	statusFn      func(string, bool)
+	notifications *notification.Store
 
 	overlayMu sync.Mutex
 	overlays  map[*capture.Overlay]struct{}
@@ -259,6 +261,14 @@ func (c *Coordinator) SetStatusReporter(fn func(msg string, ok bool)) {
 	c.statusMu.Unlock()
 }
 
+// SetNotificationStore connects persistent in-session notifications to the
+// application shell.
+func (c *Coordinator) SetNotificationStore(store *notification.Store) {
+	c.statusMu.Lock()
+	c.notifications = store
+	c.statusMu.Unlock()
+}
+
 // AIHTTP returns the shared streaming HTTP client.
 func (c *Coordinator) AIHTTP() *http.Client { return c.aiHTTP }
 
@@ -333,12 +343,28 @@ func (c *Coordinator) newAIClientForRef(cfg Config, ref string, preferVision boo
 func (c *Coordinator) reportStatusKey(key i18n.Key) {
 	c.statusMu.Lock()
 	fn := c.statusFn
+	store := c.notifications
 	c.statusMu.Unlock()
-	if fn == nil {
+	ok := key != i18n.TrayStatusActionFailed && key != i18n.TrayStatusNoText
+	message := c.bundle.TNow(key)
+	if !ok && store != nil {
+		store.Add(c.bundle.TNow(i18n.NotificationTitle), message)
+	}
+	if fn != nil {
+		fn(message, ok)
+	}
+}
+
+func (c *Coordinator) addNotification(message string, actions ...notification.Action) {
+	if message == "" {
 		return
 	}
-	ok := key != i18n.TrayStatusActionFailed && key != i18n.TrayStatusNoText
-	fn(c.bundle.TNow(key), ok)
+	c.statusMu.Lock()
+	store := c.notifications
+	c.statusMu.Unlock()
+	if store != nil {
+		store.Add(c.bundle.TNow(i18n.NotificationTitle), message, actions...)
+	}
 }
 
 // StartCapture captures every connected display and opens an overlay per display.
@@ -617,13 +643,47 @@ func (c *Coordinator) handleSelection(sel capture.Selection, action selectionAct
 				err := destination.Send(c.ctx, img)
 				if c.ctx.Err() == nil {
 					key := uploadMessage(copied, err)
-					bridge.ShowToast(sel.DisplayID, c.bundle.TNow(key), key != i18n.ToastImageUploaded)
+					message := c.bundle.TNow(key)
+					bridge.ShowToast(sel.DisplayID, message, key != i18n.ToastImageUploaded)
+					if key != i18n.ToastImageUploaded {
+						imageCopy := img
+						displayID := sel.DisplayID
+						c.addNotification(message, notification.Action{
+							Label: c.bundle.TNow(i18n.NotificationRetry),
+							Run: func() {
+								go c.retryUpload(imageCopy, displayID, destination)
+							},
+						})
+					}
 				}
 			}
 		case actionSave:
 			c.saveWithDialog(img, feedback)
 		}
 	}()
+}
+
+func (c *Coordinator) retryUpload(img *image.NRGBA, displayID uint32, destination UploadConfig) {
+	if img == nil || c.ctx.Err() != nil {
+		return
+	}
+	copied := bridge.ClipboardWritePNG(c.ctx, img) == nil
+	if copied {
+		c.reportStatusKey(i18n.TrayStatusImageCopied)
+	}
+	err := destination.Send(c.ctx, img)
+	if c.ctx.Err() != nil {
+		return
+	}
+	key := uploadMessage(copied, err)
+	message := c.bundle.TNow(key)
+	bridge.ShowToast(displayID, message, key != i18n.ToastImageUploaded)
+	if key != i18n.ToastImageUploaded {
+		c.addNotification(message, notification.Action{
+			Label: c.bundle.TNow(i18n.NotificationRetry),
+			Run:   func() { go c.retryUpload(img, displayID, destination) },
+		})
+	}
 }
 
 func uploadMessage(copied bool, err error) i18n.Key {
@@ -1259,18 +1319,14 @@ func (c *Coordinator) runTranslation(ctx context.Context, gen uint64, text strin
 	if err != nil || strings.TrimSpace(result.Text) == "" {
 		status := c.bundle.TNow(translationError(err))
 		missingPack := errors.Is(err, bridge.ErrLanguagePack)
-		if missingPack || errors.Is(err, bridge.ErrLanguagePair) {
-			src, dst := translate.ResolveTarget(text, requested)
-			status = c.bundle.TranslationDirection(string(src), string(dst)) + " · " + status
-		}
 		c.panel.FinishTranslation(gen, status, true, missingPack)
 		return
 	}
-	status := c.bundle.TranslationDirection(string(result.Source), string(result.Target))
+	status := fmt.Sprintf("%.1fs", time.Since(started).Seconds())
 	if modelRef == SystemDictionary {
 		status = c.bundle.TNow(i18n.SystemDictionary)
 	}
-	c.panel.FinishTranslation(gen, fmt.Sprintf("%s  %.1fs", status, time.Since(started).Seconds()), false, false)
+	c.panel.FinishTranslation(gen, status, false, false)
 }
 
 func translationError(err error) i18n.Key {

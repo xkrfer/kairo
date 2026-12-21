@@ -127,13 +127,13 @@ func (w *Window) edgeSettings(d speechDraft) {
 	w.settingsCard(func() {
 		voice := func(title i18n.Key, sig *ui.Signal[string], voices []string) {
 			serviceRow(w.tr(title), func() {
-				w.compactSelect(sig, func() []field.SelectOption {
+				w.searchableSelect(sig, func() []field.SelectOption {
 					opts := make([]field.SelectOption, len(voices))
 					for i, v := range voices {
 						opts[i] = field.SelectOption{Value: v, Label: v}
 					}
 					return opts
-				}, func() string { return w.tr(i18n.SettingsSpeechSelectVoice) }, s.Fill)
+				}, func() string { return w.tr(i18n.SettingsSpeechSelectVoice) }, func() string { return w.tr(i18n.SettingsNoModels) }, s.Fill)
 			})
 		}
 		voice(i18n.SettingsVoiceZH, d.zh, app.ChineseVoices)

@@ -41,14 +41,14 @@ func (w *Window) providerTest(d *providerDraft) {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(16)).Children(func() {
 				ui.Text(func() string { return w.tr(i18n.SettingsCheckModel) }).Style(s.Width(tcFormLabelWidth), s.NoShrink(true), s.FontSize(13), s.FontWeight(500), s.TextColor(theme.TokensOf().Text))
 				ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Basis(0)).Children(func() {
-					w.compactSelect(model, func() []field.SelectOption {
+					w.searchableSelect(model, func() []field.SelectOption {
 						d.modelsRev.Get()
 						var opts []field.SelectOption
 						for _, m := range d.models {
 							opts = append(opts, field.SelectOption{Label: m.ID, Value: m.ID})
 						}
 						return opts
-					}, nil, s.Fill)
+					}, func() string { return w.tr(i18n.SettingsCheckModel) }, func() string { return w.tr(i18n.SettingsNoModels) }, s.Fill)
 				})
 			})
 		})

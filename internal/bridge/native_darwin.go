@@ -33,6 +33,7 @@ type nativeClipboardRestoreFunc func(json string) int32
 type nativeClipboardWriteTextFunc func(text unsafe.Pointer) int32
 type nativeClipboardWritePNGFunc func(rgba unsafe.Pointer, width, height int32) int32
 type nativeSystemLocaleFunc func() unsafe.Pointer
+type nativePreferredScrollerStyleFunc func() int32
 type nativeListWindowsFunc func(outError unsafe.Pointer) unsafe.Pointer
 type nativeClipboardReadPNGFunc func(outWidth, outHeight, outError unsafe.Pointer) unsafe.Pointer
 type nativeTTSSpeakFunc func(text, language unsafe.Pointer) int32
@@ -75,6 +76,7 @@ type nativeLibrary struct {
 	clipboardWritePNG      nativeClipboardWritePNGFunc
 	clipboardProjection    func(string)
 	systemLocale           nativeSystemLocaleFunc
+	preferredScrollerStyle nativePreferredScrollerStyleFunc
 	listWindows            nativeListWindowsFunc
 	clipboardReadPNG       nativeClipboardReadPNGFunc
 	ttsSpeak               nativeTTSSpeakFunc
@@ -162,6 +164,7 @@ func bindNativeSymbols(lib *nativeLibrary, handle uintptr) (err error) {
 	purego.RegisterLibFunc(&lib.clipboardWritePNG, handle, "kairo_clipboard_write_png")
 	purego.RegisterLibFunc(&lib.clipboardProjection, handle, "kairo_clipboard_projection")
 	purego.RegisterLibFunc(&lib.systemLocale, handle, "kairo_system_locale")
+	purego.RegisterLibFunc(&lib.preferredScrollerStyle, handle, "kairo_preferred_scroller_style")
 	purego.RegisterLibFunc(&lib.listWindows, handle, "kairo_list_windows")
 	purego.RegisterLibFunc(&lib.clipboardReadPNG, handle, "kairo_clipboard_read_png")
 	purego.RegisterLibFunc(&lib.ttsSpeak, handle, "kairo_tts_speak")
@@ -852,6 +855,13 @@ func SystemLocale(ctx context.Context) (string, error) {
 		return "", errors.New("system locale unavailable")
 	}
 	return takeCString(lib, ptr), nil
+}
+
+// PreferredScrollerStyleAlways reports whether macOS is configured to keep
+// classic scroll bars visible instead of using overlay indicators.
+func PreferredScrollerStyleAlways() bool {
+	lib, err := loadNativeLibrary()
+	return err == nil && lib.preferredScrollerStyle() != 0
 }
 
 // ClipboardWriteText writes text to the system clipboard on the AppKit main thread.
