@@ -207,6 +207,7 @@ const (
 	PanelUnpin             Key = "panel.unpin"
 	PanelClose             Key = "panel.close"
 	PanelCopy              Key = "panel.copy"
+	PanelCopyAll           Key = "panel.copyAll"
 	PanelCopied            Key = "panel.copied"
 	PanelExplain           Key = "panel.explain"
 	PanelSummarize         Key = "panel.summarize"
@@ -551,7 +552,7 @@ var allKeys = []Key{
 	PinOCR, PinTranslate, PinAI, PinZoomIn, PinZoomOut, PinZoomReset, PinOpacityUp, PinOpacityDown, PinClickThrough,
 	PinRotateCW, PinRotateCCW, PinFlipH, PinFlipV, PinThumbnail, PinClose,
 	PinCompare, PinFit,
-	PanelPin, PanelUnpin, PanelClose, PanelCopy, PanelCopied, PanelExplain, PanelSummarize, PanelPolish, PanelCode,
+	PanelPin, PanelUnpin, PanelClose, PanelCopy, PanelCopyAll, PanelCopied, PanelExplain, PanelSummarize, PanelPolish, PanelCode,
 	PanelOriginal, PanelTranslation, PanelTargetAuto, PanelTargetChinese, PanelTargetEnglish,
 	PanelTitleOCR, PanelTitleTranslate, PanelTitleAI, PanelTitleSelection, PanelTitlePermissions,
 	PanelStreaming, PanelThinking, PanelTranslating, PanelRecognizing, PanelGenerating, PanelDone, PanelOCRFailed, PanelNoText, PanelCaptureFailed, PanelNoDisplay, PanelEncodeFailed,
@@ -816,6 +817,7 @@ var dictionaries = map[Locale]map[Key]string{
 		PanelUnpin:             "取消固定",
 		PanelClose:             "关闭",
 		PanelCopy:              "复制",
+		PanelCopyAll:           "复制全部",
 		PanelCopied:            "已复制",
 		PanelExplain:           "解释",
 		PanelSummarize:         "总结",
@@ -1315,6 +1317,7 @@ var dictionaries = map[Locale]map[Key]string{
 		PanelUnpin:             "Unpin",
 		PanelClose:             "Close",
 		PanelCopy:              "Copy",
+		PanelCopyAll:           "Copy All",
 		PanelCopied:            "Copied",
 		PanelExplain:           "Explain",
 		PanelSummarize:         "Summarize",

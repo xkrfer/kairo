@@ -584,13 +584,80 @@ func TestQRResultPanelDisplaysCopyAndOpenActions(t *testing.T) {
 	})
 	v := ui.NewTester(p.view, 460, 260)
 	defer v.Close()
-	if !v.HasText("https://github.com/xkrfer/kairo") {
+	payload, ok := v.Find("https://github.com/xkrfer/kairo")
+	if !ok {
 		t.Fatalf("missing QR payload: %v", v.Texts())
+	}
+	copyBtn, hasCopy := v.Find("复制")
+	openBtn, hasOpen := v.Find("在浏览器打开")
+	if !hasCopy || !hasOpen {
+		t.Fatalf("expected copy and open actions: %v", v.Texts())
+	}
+	if copyBtn.Y <= payload.Y+payload.H || openBtn.Y <= payload.Y+payload.H {
+		t.Fatalf("actions must sit below the payload in the footer: payload=%+v copy=%+v open=%+v", payload, copyBtn, openBtn)
 	}
 	if err := v.Click("复制"); err != nil || copied != "https://github.com/xkrfer/kairo" {
 		t.Fatalf("copy failed: %v %q", err, copied)
 	}
+	if p.status.Peek() != p.textNow(i18n.PanelCopied) {
+		t.Fatalf("copy did not update footer status: %q", p.status.Peek())
+	}
 	if err := v.Click("在浏览器打开"); err != nil || opened != "https://github.com/xkrfer/kairo" {
 		t.Fatalf("open failed: %v %q", err, opened)
+	}
+}
+
+func TestQRResultPanelSinglePlainTextHidesOpenAction(t *testing.T) {
+	p := newPanelState(i18n.NewManager("zh-CN", nil))
+	p.qrMode.Set(true)
+	p.barcodes.Set([]string{"123123123"})
+	var copied string
+	p.SetCallbacks(ResultPanelCallbacks{OnCopy: func(s string) { copied = s }})
+	v := ui.NewTester(p.view, 460, 260)
+	defer v.Close()
+	if _, ok := v.Find("在浏览器打开"); ok {
+		t.Fatalf("plain text QR payload must not show an open action: %v", v.Texts())
+	}
+	if err := v.Click("复制"); err != nil || copied != "123123123" {
+		t.Fatalf("copy failed: %v %q", err, copied)
+	}
+	p.barcodes.Set([]string{"456456456"})
+	v.Advance(250 * time.Millisecond)
+	if !v.HasText("456456456") {
+		t.Fatalf("updated QR payload missing: %v", v.Texts())
+	}
+	if err := v.Click("复制"); err != nil || copied != "456456456" {
+		t.Fatalf("copy used stale payload: %v %q", err, copied)
+	}
+}
+
+func TestQRResultPanelMultipleCodesOnlyOfferCopyAll(t *testing.T) {
+	p := newPanelState(i18n.NewManager("zh-CN", nil))
+	p.qrMode.Set(true)
+	p.barcodes.Set([]string{"first payload", "https://example.com/second"})
+	var copied, opened string
+	p.SetCallbacks(ResultPanelCallbacks{
+		OnCopy:    func(s string) { copied = s },
+		OnOpenURL: func(u string) { opened = u },
+	})
+	v := ui.NewTester(p.view, 460, 260)
+	defer v.Close()
+	if !v.HasText("first payload") || !v.HasText("https://example.com/second") {
+		t.Fatalf("missing QR payloads: %v", v.Texts())
+	}
+	if _, ok := v.Find("复制"); ok {
+		t.Fatalf("multiple codes must not offer single-result copy: %v", v.Texts())
+	}
+	if _, ok := v.Find("在浏览器打开"); ok {
+		t.Fatalf("multiple codes must not offer single-result open: %v", v.Texts())
+	}
+	if err := v.Click("复制全部"); err != nil || copied != "first payload\nhttps://example.com/second" {
+		t.Fatalf("copy all failed: %v %q", err, copied)
+	}
+	if opened != "" {
+		t.Fatalf("copy all opened URL unexpectedly: %q", opened)
+	}
+	if p.status.Peek() != p.textNow(i18n.PanelCopied) {
+		t.Fatalf("copy all did not update footer status: %q", p.status.Peek())
 	}
 }

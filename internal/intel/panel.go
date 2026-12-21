@@ -1102,51 +1102,51 @@ func (p *ResultPanel) qrResultView(tk *theme.Tokens) {
 							if i > 0 {
 								ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tk.Split))
 							}
-							ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Padding(2, 0)).Children(func() {
-								ui.Text(code).Selectable().Style(
-									s.FontSize(13), s.LineHeight(1.55), s.TextColor(tk.Text),
-								)
-								ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
-									p.iconTextButton(lucide.Copy(), p.text(i18n.PanelCopy), action.Default, func() {
-										if cb := p.callbacksSnapshot(); cb.OnCopy != nil {
-											cb.OnCopy(code)
-										}
-										p.status.Set(p.textNow(i18n.PanelCopied))
-									})
-									if bridge.IsAllowedWebURL(code) {
-										ui.ButtonBase().Style(
-											s.Height(26), s.Padding(0, 10), s.Radius(6.5),
-											s.Background(appleAccent(tk)), s.TextColor(s.RGB(255, 255, 255)),
-											s.Align(s.Center), s.Justify(s.Center), s.Gap(5), s.Cursor(s.CursorPointer),
-											s.Hover(s.Background(appleAccentHover(tk))), applePress(),
-										).OnClick(func() {
-											if cb := p.callbacksSnapshot(); cb.OnOpenURL != nil {
-												cb.OnOpenURL(code)
-											}
-										}).Children(func() {
-											ui.Icon(lucide.ExternalLink()).Style(s.FontSize(12), s.NoShrink(true))
-											ui.Text(p.text(i18n.PanelOpenInBrowser)).Style(s.FontSize(12), s.FontWeight(500), s.SingleLine(true))
-										})
-									}
-								})
-							})
+							ui.Text(code).Selectable().Style(
+								s.Width(s.Fill), s.FontSize(13), s.LineHeight(1.55), s.TextColor(tk.Text),
+							)
 						}
 					})
 				})
 			})
 			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tk.Split))
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
-				ui.Show(func() bool { return len(p.barcodes.Get()) > 1 }, func() {
-					copyAllLabel := "Copy All"
-					if p.text(i18n.PanelCopy) == "复制" {
-						copyAllLabel = "复制全部"
+				ui.Dynamic(func() {
+					codes := p.barcodes.Get()
+					if len(codes) > 1 {
+						p.iconTextButton(lucide.Copy(), p.text(i18n.PanelCopyAll), action.Default, func() {
+							if cb := p.callbacksSnapshot(); cb.OnCopy != nil {
+								cb.OnCopy(strings.Join(codes, "\n"))
+							}
+							p.status.Set(p.textNow(i18n.PanelCopied))
+						})
+						return
 					}
-					p.iconTextButton(lucide.Copy(), copyAllLabel, action.Default, func() {
+					if len(codes) != 1 {
+						return
+					}
+					code := codes[0]
+					p.iconTextButton(lucide.Copy(), p.text(i18n.PanelCopy), action.Default, func() {
 						if cb := p.callbacksSnapshot(); cb.OnCopy != nil {
-							cb.OnCopy(strings.Join(p.barcodes.Peek(), "\n"))
+							cb.OnCopy(code)
 						}
 						p.status.Set(p.textNow(i18n.PanelCopied))
 					})
+					if bridge.IsAllowedWebURL(code) {
+						ui.ButtonBase().Style(
+							s.Height(26), s.Padding(0, 10), s.Radius(6.5),
+							s.Background(appleAccent(tk)), s.TextColor(s.RGB(255, 255, 255)),
+							s.Align(s.Center), s.Justify(s.Center), s.Gap(5), s.Cursor(s.CursorPointer),
+							s.Hover(s.Background(appleAccentHover(tk))), applePress(),
+						).OnClick(func() {
+							if cb := p.callbacksSnapshot(); cb.OnOpenURL != nil {
+								cb.OnOpenURL(code)
+							}
+						}).Children(func() {
+							ui.Icon(lucide.ExternalLink()).Style(s.FontSize(12), s.NoShrink(true))
+							ui.Text(p.text(i18n.PanelOpenInBrowser)).Style(s.FontSize(12), s.FontWeight(500), s.SingleLine(true))
+						})
+					}
 				})
 				ui.Box().Style(s.Grow(1))
 				p.renderStatusStrip(tk)
