@@ -228,6 +228,59 @@ public func kairo_clipboard_write_png(
     return clipboardWritePNG(rgba: rgba, width: width, height: height)
 }
 
+@_cdecl("kairo_clipboard_sample")
+public func kairo_clipboard_sample(
+    _ outError: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
+) -> UnsafeMutablePointer<CChar>? {
+    outError?.pointee = nil
+    let json = onMain { MainActor.assumeIsolated { ClipboardWatcher.shared.sampleJSON() } }
+    guard let json else { return strdup("") }
+    return strdup(json)
+}
+
+@_cdecl("kairo_clipboard_suppress")
+public func kairo_clipboard_suppress(_ enabled: Int32) {
+    onMain {
+        MainActor.assumeIsolated {
+            ClipboardWatcher.shared.setSuppressed(enabled != 0)
+        }
+    }
+}
+
+@_cdecl("kairo_clipboard_sync_baseline")
+public func kairo_clipboard_sync_baseline(_ changeCount: Int64) {
+    onMain {
+        MainActor.assumeIsolated {
+            ClipboardWatcher.shared.syncBaseline(Int(changeCount))
+        }
+    }
+}
+
+@_cdecl("kairo_clip_history_write")
+public func kairo_clip_history_write(_ json: UnsafePointer<CChar>?) -> Int32 {
+    guard let json else { return -1 }
+    let raw = String(cString: json)
+    guard let data = raw.data(using: .utf8),
+          let payload = try? JSONDecoder().decode(HistoryWritePayload.self, from: data) else {
+        return -1
+    }
+    return onMain {
+        MainActor.assumeIsolated {
+            ClipboardWatcher.shared.writeHistory(payload) ? 0 : -1
+        }
+    }
+}
+
+@_cdecl("kairo_frontmost_pid")
+public func kairo_frontmost_pid() -> Int32 {
+    return PasteAction.frontmostPID()
+}
+
+@_cdecl("kairo_paste_to_pid")
+public func kairo_paste_to_pid(_ pid: Int32) -> Int32 {
+    return PasteAction.pasteToPID(pid)
+}
+
 @_cdecl("kairo_system_locale")
 public func kairo_system_locale() -> UnsafeMutablePointer<CChar>? {
     return strdup(systemLocale())

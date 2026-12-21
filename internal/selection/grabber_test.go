@@ -243,3 +243,48 @@ func TestGrabPermissionDeniedAbortsWithoutTouchingClipboard(t *testing.T) {
 		t.Fatalf("FormatGrabError = %q", got)
 	}
 }
+
+// recordingSuppress captures suppression ordering for Break Checks.
+type recordingSuppress struct{ events []string }
+
+func (r *recordingSuppress) Begin() { r.events = append(r.events, "begin") }
+func (r *recordingSuppress) Sync(n int64) {
+	r.events = append(r.events, "sync")
+}
+func (r *recordingSuppress) End() { r.events = append(r.events, "end") }
+
+// BreakCheck: skipping Begin/Sync (removing the guard) leaves events empty
+// and the fallback clipboard writes would enter history in production.
+func TestGrabSuppressGuardWrapsFallback(t *testing.T) {
+	fc := &fakeClipboard{text: "original", changeCount: 1, copyText: "temp selection", copyChanges: true}
+	sup := &recordingSuppress{}
+	g := &Grabber{
+		AX:          func(ctx context.Context) (string, error) { return "", nil },
+		Clipboard:   fc,
+		Suppress:    sup,
+		CopyTimeout: 200 * time.Millisecond,
+	}
+	res, err := g.Grab(context.Background())
+	if err != nil || res.Text != "temp selection" {
+		t.Fatalf("grab = %#v err=%v", res, err)
+	}
+	want := "begin,sync,end"
+	if got := strings.Join(sup.events, ","); got != want {
+		t.Fatalf("suppress events = %v, want %v", sup.events, want)
+	}
+}
+
+func TestGrabSuppressNotUsedOnAXPath(t *testing.T) {
+	sup := &recordingSuppress{}
+	g := &Grabber{
+		AX:         func(ctx context.Context) (string, error) { return "ax text", nil },
+		Clipboard:  &fakeClipboard{},
+		Suppress:   sup,
+	}
+	if _, err := g.Grab(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(sup.events) != 0 {
+		t.Fatalf("suppression must not run on AX path: %v", sup.events)
+	}
+}

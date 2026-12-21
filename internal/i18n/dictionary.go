@@ -349,6 +349,34 @@ const (
 	SettingsShortcutScreenshotAI        Key = "settings.shortcut.screenshotAI"
 	SettingsShortcutPinFromClipboard    Key = "settings.shortcut.pinFromClipboard"
 	SettingsShortcutTogglePins          Key = "settings.shortcut.togglePins"
+	SettingsShortcutClipboardHistory    Key = "settings.shortcut.clipboardHistory"
+	ClipboardHistory                    Key = "clipboard.history"
+	TrayClipboardHistory                Key = "clipboard.tray"
+	ClipboardSearch                     Key = "clipboard.search"
+	ClipboardAll                        Key = "clipboard.all"
+	ClipboardText                       Key = "clipboard.text"
+	ClipboardImage                      Key = "clipboard.image"
+	ClipboardFile                       Key = "clipboard.file"
+	ClipboardPinned                     Key = "clipboard.pinned"
+	ClipboardEmpty                      Key = "clipboard.empty"
+	ClipboardNoResults                  Key = "clipboard.noResults"
+	ClipboardCopied                     Key = "clipboard.copied"
+	ClipboardPasteHint                  Key = "clipboard.pasteHint"
+	ClipboardDeleted                    Key = "clipboard.deleted"
+	ClipboardHint                       Key = "clipboard.hint"
+	SettingsClipboard                   Key = "settings.clipboard"
+	SettingsClipboardEnabled            Key = "settings.clipboard.enabled"
+	SettingsClipboardEnabledDesc        Key = "settings.clipboard.enabledDesc"
+	SettingsClipboardMaxEntries         Key = "settings.clipboard.maxEntries"
+	SettingsClipboardMaxEntriesDesc     Key = "settings.clipboard.maxEntriesDesc"
+	SettingsClipboardIgnoreApps         Key = "settings.clipboard.ignoreApps"
+	SettingsClipboardIgnoreAppsDesc     Key = "settings.clipboard.ignoreAppsDesc"
+	SettingsClipboardIgnoreAdd          Key = "settings.clipboard.ignoreAdd"
+	SettingsClipboardIgnorePlaceholder  Key = "settings.clipboard.ignorePlaceholder"
+	SettingsClipboardClear              Key = "settings.clipboard.clear"
+	SettingsClipboardClearDesc          Key = "settings.clipboard.clearDesc"
+	SettingsClipboardKeepPinned         Key = "settings.clipboard.keepPinned"
+	SettingsClipboardCleared            Key = "settings.clipboard.cleared"
 	SettingsShortcutInvalid             Key = "settings.shortcut.invalid"
 	SettingsShortcutConflict            Key = "settings.shortcut.conflict"
 	SettingsShortcutHint                Key = "settings.shortcut.hint"
@@ -591,7 +619,9 @@ var allKeys = []Key{
 	SettingsSave, SettingsSaved, SettingsSaveFailed, SettingsCredentialsLocked, SettingsCredentialsImport, SettingsCredentialsRetained,
 	SettingsShortcutCapture, SettingsShortcutScreenshotTranslate, SettingsShortcutSilentOCR,
 	SettingsShortcutGrabTranslate, SettingsShortcutScreenshotAI,
-	SettingsShortcutPinFromClipboard, SettingsShortcutTogglePins,
+	SettingsShortcutPinFromClipboard, SettingsShortcutTogglePins, SettingsShortcutClipboardHistory,
+	ClipboardHistory, TrayClipboardHistory, ClipboardSearch, ClipboardAll, ClipboardText, ClipboardImage, ClipboardFile, ClipboardPinned, ClipboardEmpty, ClipboardNoResults, ClipboardCopied, ClipboardPasteHint, ClipboardDeleted, ClipboardHint,
+	SettingsClipboard, SettingsClipboardEnabled, SettingsClipboardEnabledDesc, SettingsClipboardMaxEntries, SettingsClipboardMaxEntriesDesc, SettingsClipboardIgnoreApps, SettingsClipboardIgnoreAppsDesc, SettingsClipboardIgnoreAdd, SettingsClipboardIgnorePlaceholder, SettingsClipboardClear, SettingsClipboardClearDesc, SettingsClipboardKeepPinned, SettingsClipboardCleared,
 	SettingsShortcutInvalid, SettingsShortcutConflict, SettingsShortcutHint,
 	SettingsPermissionScreenRecording, SettingsPermissionAccessibility, SettingsPermissionGranted,
 	SettingsPermissionNotGranted, SettingsPermissionRefresh, SettingsPermissionRefreshing, SettingsPermissionOpenScreen,
@@ -973,6 +1003,34 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsShortcutScreenshotAI:        "截图 AI",
 		SettingsShortcutPinFromClipboard:    "剪贴板贴图",
 		SettingsShortcutTogglePins:          "显示/隐藏全部贴图",
+		SettingsShortcutClipboardHistory:    "历史剪贴板",
+		ClipboardHistory:                    "历史剪贴板",
+		TrayClipboardHistory:                "历史剪贴板",
+		ClipboardSearch:                     "搜索剪贴板历史…",
+		ClipboardAll:                        "全部",
+		ClipboardText:                       "文本",
+		ClipboardImage:                      "图片",
+		ClipboardFile:                       "文件",
+		ClipboardPinned:                     "收藏",
+		ClipboardEmpty:                      "还没有历史记录，复制的内容会自动出现在这里",
+		ClipboardNoResults:                  "没有匹配的记录",
+		ClipboardCopied:                     "已复制，按 ⌘V 粘贴",
+		ClipboardPasteHint:                  "已复制，按 ⌘V 粘贴到目标应用",
+		ClipboardDeleted:                    "已删除",
+		ClipboardHint:                       "↑↓ 选择 · ⌘1-9 直选 · Enter 粘贴 · ⌘C 仅复制 · ⌘S 收藏 · ⌘⌫ 删除 · Esc 关闭",
+		SettingsClipboard:                   "剪贴板",
+		SettingsClipboardEnabled:            "启用历史监听",
+		SettingsClipboardEnabledDesc:        "自动记录复制的文本、图片与文件引用（加密保存在本机）",
+		SettingsClipboardMaxEntries:         "最大保留条数",
+		SettingsClipboardMaxEntriesDesc:     "超过后自动淘汰最旧的未收藏条目（100–2000）",
+		SettingsClipboardIgnoreApps:         "忽略的应用",
+		SettingsClipboardIgnoreAppsDesc:     "来自这些应用的复制内容不会进入历史",
+		SettingsClipboardIgnoreAdd:          "添加",
+		SettingsClipboardIgnorePlaceholder:  "输入 bundle id，如 com.example.app",
+		SettingsClipboardClear:              "清空历史",
+		SettingsClipboardClearDesc:          "删除全部历史条目与图片缓存",
+		SettingsClipboardKeepPinned:         "保留收藏",
+		SettingsClipboardCleared:            "剪贴板历史已清空",
 		SettingsShortcutInvalid:             "快捷键需包含 2–3 个按键（1–2 个修饰键 + 1 个主按键）",
 		SettingsShortcutConflict:            "快捷键与其他功能冲突",
 		SettingsShortcutHint:                "点击快捷键框并按下 2–3 个组合键录制（支持 ⌘ / ⌥ / ⌃ / ⇧），冲突时自动提示。",
@@ -1487,6 +1545,34 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsShortcutScreenshotAI:        "Screenshot AI",
 		SettingsShortcutPinFromClipboard:    "Pin Clipboard",
 		SettingsShortcutTogglePins:          "Toggle All Pins",
+		SettingsShortcutClipboardHistory:    "Clipboard History",
+		ClipboardHistory:                    "Clipboard History",
+		TrayClipboardHistory:                "Clipboard History",
+		ClipboardSearch:                     "Search clipboard history…",
+		ClipboardAll:                        "All",
+		ClipboardText:                       "Text",
+		ClipboardImage:                      "Image",
+		ClipboardFile:                       "File",
+		ClipboardPinned:                     "Pinned",
+		ClipboardEmpty:                      "No history yet — copied content appears here automatically",
+		ClipboardNoResults:                  "No matching entries",
+		ClipboardCopied:                     "Copied — press ⌘V to paste",
+		ClipboardPasteHint:                  "Copied — press ⌘V in the target app",
+		ClipboardDeleted:                    "Deleted",
+		ClipboardHint:                       "↑↓ select · ⌘1-9 quick pick · Enter paste · ⌘C copy only · ⌘S pin · ⌘⌫ delete · Esc close",
+		SettingsClipboard:                   "Clipboard",
+		SettingsClipboardEnabled:            "Enable history listening",
+		SettingsClipboardEnabledDesc:        "Record copied text, images and file references (encrypted locally)",
+		SettingsClipboardMaxEntries:         "Max retained entries",
+		SettingsClipboardMaxEntriesDesc:     "Oldest unpinned entries are evicted beyond this (100–2000)",
+		SettingsClipboardIgnoreApps:         "Ignored apps",
+		SettingsClipboardIgnoreAppsDesc:     "Copies from these apps never enter history",
+		SettingsClipboardIgnoreAdd:          "Add",
+		SettingsClipboardIgnorePlaceholder:  "Bundle ID, e.g. com.example.app",
+		SettingsClipboardClear:              "Clear history",
+		SettingsClipboardClearDesc:          "Delete all history entries and image caches",
+		SettingsClipboardKeepPinned:         "Keep pinned",
+		SettingsClipboardCleared:            "Clipboard history cleared",
 		SettingsShortcutInvalid:             "Shortcut must use 2–3 keys (1–2 modifiers + 1 key)",
 		SettingsShortcutConflict:            "Shortcut conflicts with another action",
 		SettingsShortcutHint:                "Click a shortcut box and press 2–3 keys to record (supports ⌘ / ⌥ / ⌃ / ⇧). Conflicts are detected automatically.",

@@ -78,6 +78,10 @@ type Coordinator struct {
 	inputWindow  *mygo.Window
 	cardWindow   *mygo.Window
 	recentWindow *mygo.Window
+	clipWindow   *mygo.Window
+	clipState    *clipboardPanelState
+	clipSvc      *clipboardService
+	clipFrontPID int32
 	cardGen      atomic.Uint64
 	refreshShelf func()
 	actions      *ai.ActionStore
@@ -129,6 +133,7 @@ func NewCoordinator(cfg Config, bundles ...*i18n.Manager) *Coordinator {
 	c.actions = store
 	c.history = capture.NewHistory(10)
 	c.history.Configure(!cfg.Capture.DisableHistory, cfg.Capture.HistoryMiB<<20)
+	c.initClipboardHistory(cfg)
 	go cleanTemporaryCopies(temporaryPNGDir(), time.Now())
 	if cfg.Output.AdaptiveClipboard {
 		bridge.SetClipboardProjection(temporaryPNGDir())
@@ -193,6 +198,9 @@ func (c *Coordinator) Close() {
 	if c.shelfWindow != nil {
 		c.shelfWindow.Close()
 	}
+	if c.clipWindow != nil {
+		c.clipWindow.Close()
+	}
 	if c.cancel != nil {
 		c.cancel()
 	}
@@ -232,6 +240,7 @@ func (c *Coordinator) ApplyConfig(cfg Config) {
 		bridge.SetClipboardProjection(dir)
 	}
 	c.history.Configure(!cfg.Capture.DisableHistory, cfg.Capture.HistoryMiB<<20)
+	c.applyClipboardConfig(cfg)
 	if c.recentWindow != nil {
 		c.recentWindow.Close()
 	}

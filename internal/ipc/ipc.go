@@ -39,6 +39,7 @@ var allowedActions = map[string]struct{}{
 	"pin-clipboard":    {},
 	"screenshot-ai":    {},
 	"preferences":      {},
+	"clipboard":        {},
 }
 
 // AllowedActions returns the sorted whitelist of IPC actions.

@@ -99,6 +99,47 @@ func credentialCipher(configPath string, create bool) (cipher.AEAD, error) {
 	return cipher.NewGCMWithRandomNonce(block)
 }
 
+// ClipboardKey returns the raw 32-byte local key shared with credential
+// encryption, creating it when missing. The key never leaves this process
+// except into the private clipboard store cipher.
+func ClipboardKey() ([]byte, error) {
+	path, err := ConfigPath()
+	if err != nil {
+		return nil, ErrCredentials
+	}
+	keyPath := filepath.Join(filepath.Dir(path), credentialKeyFile)
+	flags := os.O_RDONLY | syscall.O_NOFOLLOW | syscall.O_NONBLOCK
+	f, err := os.OpenFile(keyPath, flags, 0)
+	if err != nil && os.IsNotExist(err) {
+		if cerr := createCredentialKey(keyPath); cerr != nil {
+			return nil, ErrCredentials
+		}
+		f, err = os.OpenFile(keyPath, flags, 0)
+	}
+	if err != nil {
+		return nil, ErrCredentials
+	}
+	defer func() { _ = f.Close() }()
+	stat, err := f.Stat()
+	if err != nil || !stat.Mode().IsRegular() || stat.Mode().Perm() != 0600 || stat.Size() != 32 {
+		return nil, ErrCredentials
+	}
+	key := make([]byte, 32)
+	if _, err := f.ReadAt(key, 0); err != nil {
+		return nil, ErrCredentials
+	}
+	return key, nil
+}
+
+// ClipboardDir returns the private clipboard history directory.
+func ClipboardDir() (string, error) {
+	path, err := ConfigPath()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(path), "clipboard"), nil
+}
+
 // Match keys by exact service identity rather than slice position. Editing an
 // endpoint in the JSON must never route a saved credential to another host.
 func (cfg *Config) credentialSlots() map[string]*string {

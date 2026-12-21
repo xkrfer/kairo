@@ -52,7 +52,13 @@ type nativePickDirectoryFunc func(defaultDir, outError unsafe.Pointer) unsafe.Po
 type nativeRevealInFinderFunc func(path unsafe.Pointer) int32
 
 type nativeLibrary struct {
-	handle uintptr
+	clipboardSampleHistory   func(unsafe.Pointer) unsafe.Pointer
+	clipboardSuppressHistory func(int32)
+	clipboardSyncBaseline    func(int64)
+	clipboardWriteHistory    func(unsafe.Pointer) int32
+	frontmostPID             func() int32
+	pasteToPID               func(int32) int32
+	handle                   uintptr
 
 	captureDisplay         nativeCaptureDisplayFunc
 	recordArea             func(uint32, int32, int32, int32, int32, float64, int32, uintptr, string)
@@ -163,6 +169,12 @@ func bindNativeSymbols(lib *nativeLibrary, handle uintptr) (err error) {
 	purego.RegisterLibFunc(&lib.clipboardWriteText, handle, "kairo_clipboard_write_text")
 	purego.RegisterLibFunc(&lib.clipboardWritePNG, handle, "kairo_clipboard_write_png")
 	purego.RegisterLibFunc(&lib.clipboardProjection, handle, "kairo_clipboard_projection")
+	purego.RegisterLibFunc(&lib.clipboardSampleHistory, handle, "kairo_clipboard_sample")
+	purego.RegisterLibFunc(&lib.clipboardSuppressHistory, handle, "kairo_clipboard_suppress")
+	purego.RegisterLibFunc(&lib.clipboardSyncBaseline, handle, "kairo_clipboard_sync_baseline")
+	purego.RegisterLibFunc(&lib.clipboardWriteHistory, handle, "kairo_clip_history_write")
+	purego.RegisterLibFunc(&lib.frontmostPID, handle, "kairo_frontmost_pid")
+	purego.RegisterLibFunc(&lib.pasteToPID, handle, "kairo_paste_to_pid")
 	purego.RegisterLibFunc(&lib.systemLocale, handle, "kairo_system_locale")
 	purego.RegisterLibFunc(&lib.preferredScrollerStyle, handle, "kairo_preferred_scroller_style")
 	purego.RegisterLibFunc(&lib.listWindows, handle, "kairo_list_windows")
@@ -987,6 +999,123 @@ func ClipboardReadImage(ctx context.Context) (*image.NRGBA, error) {
 		Stride: int(width) * 4,
 		Rect:   image.Rect(0, 0, int(width), int(height)),
 	}, nil
+}
+
+// ClipboardSampleHistory reads one watcher sample on the main thread.
+// changed is false when changeCount is unchanged or suppressed-only.
+func ClipboardSampleHistory(ctx context.Context) (ClipboardSamplePayload, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return ClipboardSamplePayload{}, false, err
+	}
+	lib, err := loadNativeLibrary()
+	if err != nil {
+		return ClipboardSamplePayload{}, false, err
+	}
+	var errPtr unsafe.Pointer
+	ptr := lib.clipboardSampleHistory(unsafe.Pointer(&errPtr))
+	if errPtr != nil {
+		if ptr != nil {
+			lib.freeString(ptr)
+		}
+		return ClipboardSamplePayload{}, false, takeNativeError(lib, errPtr)
+	}
+	if ptr == nil {
+		return ClipboardSamplePayload{}, false, nil
+	}
+	raw := takeCString(lib, ptr)
+	if raw == "" {
+		return ClipboardSamplePayload{}, false, nil
+	}
+	p, err := ParseClipboardHistorySample(raw)
+	if err != nil {
+		return ClipboardSamplePayload{}, false, err
+	}
+	changed := p.Kind != "" || p.Internal || p.Suppressed || p.ChangeCount != 0
+	return p, changed, nil
+}
+
+// ClipboardHistorySuppress toggles the native watcher suppression lock.
+func ClipboardHistorySuppress(ctx context.Context, on bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	lib, err := loadNativeLibrary()
+	if err != nil {
+		return err
+	}
+	v := int32(0)
+	if on {
+		v = 1
+	}
+	lib.clipboardSuppressHistory(v)
+	return nil
+}
+
+// ClipboardHistorySyncBaseline advances the watcher baseline.
+func ClipboardHistorySyncBaseline(ctx context.Context, changeCount int64) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	lib, err := loadNativeLibrary()
+	if err != nil {
+		return err
+	}
+	lib.clipboardSyncBaseline(changeCount)
+	return nil
+}
+
+// ClipboardHistoryWrite writes a history payload with the internal marker.
+func ClipboardHistoryWrite(ctx context.Context, req HistoryWriteRequest) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	lib, err := loadNativeLibrary()
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(req)
+	if err != nil {
+		return errors.New("clipboard history: encode failed")
+	}
+	buf := append(data, 0)
+	rc := lib.clipboardWriteHistory(unsafe.Pointer(&buf[0]))
+	runtime.KeepAlive(buf)
+	if rc != 0 {
+		return errors.New("clipboard history: write failed")
+	}
+	return nil
+}
+
+// FrontmostPID returns the frontmost application process identifier.
+func FrontmostPID(ctx context.Context) int32 {
+	if ctx.Err() != nil {
+		return 0
+	}
+	lib, err := loadNativeLibrary()
+	if err != nil {
+		return 0
+	}
+	return lib.frontmostPID()
+}
+
+// PasteToPID activates pid and sends synthetic ⌘V when trusted.
+// Returns HistoryPasteDegraded (without sending keys) when untrusted.
+func PasteToPID(ctx context.Context, pid int32) HistoryPasteResult {
+	if ctx.Err() != nil || pid == 0 {
+		return HistoryPasteFailed
+	}
+	lib, err := loadNativeLibrary()
+	if err != nil {
+		return HistoryPasteFailed
+	}
+	switch lib.pasteToPID(pid) {
+	case 0:
+		return HistoryPasteOK
+	case 2:
+		return HistoryPasteDegraded
+	default:
+		return HistoryPasteFailed
+	}
 }
 
 // ClipboardReadText reads plain clipboard text without logging it.

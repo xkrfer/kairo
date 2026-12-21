@@ -25,7 +25,7 @@ func shortSocketPath(t *testing.T) (string, string) {
 
 func TestAllowedActionsWhitelist(t *testing.T) {
 	want := []string{
-		"batch-ocr", "capture", "capture-delay-10", "capture-delay-3", "capture-delay-5", "grab-translate", "input-translate", "long-shot",
+		"batch-ocr", "capture", "capture-delay-10", "capture-delay-3", "capture-delay-5", "clipboard", "grab-translate", "input-translate", "long-shot",
 		"ocr", "pin-clipboard", "preferences", "screenshot-ai", "shelf",
 		"silent-ocr", "translate",
 	}

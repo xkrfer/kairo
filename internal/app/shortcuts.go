@@ -24,6 +24,7 @@ const (
 	ShortcutScreenshotAI        ShortcutField = "screenshotAI"
 	ShortcutPinFromClipboard    ShortcutField = "pinFromClipboard"
 	ShortcutTogglePins          ShortcutField = "togglePins"
+	ShortcutClipboardHistory    ShortcutField = "clipboardHistory"
 	ShortcutRepeat              ShortcutField = "repeat"
 	ShortcutLongShot            ShortcutField = "longShot"
 	ShortcutRecordArea          ShortcutField = "recordArea"
@@ -42,6 +43,7 @@ var ShortcutFieldOrder = []ShortcutField{
 	ShortcutScreenshotAI,
 	ShortcutPinFromClipboard,
 	ShortcutTogglePins,
+	ShortcutClipboardHistory,
 	ShortcutRepeat, ShortcutLongShot, ShortcutRecordArea, ShortcutShelf, ShortcutManualTranslation, ShortcutDelay, ShortcutFullScreen,
 }
 
@@ -64,6 +66,8 @@ func (s ShortcutConfig) Value(field ShortcutField) string {
 		return s.PinFromClipboard
 	case ShortcutTogglePins:
 		return s.TogglePins
+	case ShortcutClipboardHistory:
+		return s.ClipboardHistory
 	case ShortcutRepeat:
 		return s.Repeat
 	case ShortcutLongShot:
@@ -100,6 +104,8 @@ func (s *ShortcutConfig) Set(field ShortcutField, value string) {
 		s.PinFromClipboard = value
 	case ShortcutTogglePins:
 		s.TogglePins = value
+	case ShortcutClipboardHistory:
+		s.ClipboardHistory = value
 	case ShortcutRepeat:
 		s.Repeat = value
 	case ShortcutLongShot:

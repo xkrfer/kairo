@@ -51,11 +51,20 @@ type Snapshot struct {
 	ChangeCount int64
 }
 
+// SuppressGuard keeps temporary fallback clipboard writes out of history.
+// Begin runs after a successful snapshot; Sync+End run after Restore.
+type SuppressGuard interface {
+	Begin()
+	Sync(changeCount int64)
+	End()
+}
+
 // Grabber implements AX-first selection with a guarded clipboard fallback.
 type Grabber struct {
 	selectionID    uint64
 	AX             AXReader
 	Clipboard      Clipboard
+	Suppress       SuppressGuard
 	CopyTimeout    time.Duration
 	PollInterval   time.Duration
 	RestoreDelay   time.Duration
@@ -106,6 +115,14 @@ func (g *Grabber) Grab(ctx context.Context) (result Result, err error) {
 		// Guard: never send Copy without a successful snapshot.
 		return Result{}, errors.New("selection: clipboard snapshot failed")
 	}
+	if g.Suppress != nil {
+		g.Suppress.Begin()
+	}
+	defer func() {
+		if g.Suppress != nil {
+			g.Suppress.End()
+		}
+	}()
 
 	expectedCount := snap.ChangeCount
 	restore := func() error {
@@ -129,6 +146,15 @@ func (g *Grabber) Grab(ctx context.Context) (result Result, err error) {
 			} else {
 				err = restoreErr
 			}
+		}
+		// Restore (or its guard) settled the clipboard: sync the watcher
+		// baseline before the suppression defer above releases the lock.
+		if g.Suppress != nil {
+			rctx, cancel := context.WithTimeout(context.Background(), g.RestoreTimeout)
+			if count, cerr := g.Clipboard.ChangeCount(rctx); cerr == nil {
+				g.Suppress.Sync(count)
+			}
+			cancel()
 		}
 	}()
 

@@ -106,3 +106,73 @@ func TestRejectInvalidBackup(t *testing.T) {
 		}
 	}
 }
+
+func TestBackupExcludesClipboardHistoryData(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.kairo")
+	cfg := DefaultConfig()
+	cfg.ClipboardHistory.Enabled = true
+	cfg.ClipboardHistory.IgnoreApps = []string{"com.example.secretapp"}
+	if err := NewBackup(cfg, nil).Save(path); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Shortcuts (incl. the clipboardHistory accelerator) may travel, but
+	// history entries, ignore lists and key material must never leak.
+	for _, banned := range []string{"com.example.secretapp", "encryptedCredentials", "kairo-clip", `"clipboardHistory":{`} {
+		if bytes.Contains(data, []byte(banned)) {
+			t.Fatalf("backup leaked %q", banned)
+		}
+	}
+	if !bytes.Contains(data, []byte(`"clipboardHistory": "Alt+V"`)) {
+		t.Fatal("shortcut accelerator should be exported")
+	}
+}
+
+func TestBackupRejectsUnknownClipboardHistoryField(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bad.kairo")
+	raw := `{"version":"kairo-backup/v1","clipboardHistory":{"enabled":true,"entries":["secret"]}}`
+	if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadBackup(path, DefaultConfig()); err == nil {
+		t.Fatal("strict decode must reject unknown clipboardHistory section")
+	}
+	raw2 := `{"version":"kairo-backup/v1","shortcuts":{"capture":"Alt+1","clipboardHistory":"Alt+V","unknownField":"x"}}`
+	if err := os.WriteFile(path, []byte(raw2), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadBackup(path, DefaultConfig()); err == nil {
+		t.Fatal("strict decode must reject unknown shortcut field")
+	}
+}
+
+func TestLegacyBackupWithoutClipboardHistoryImports(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.kairo")
+	cfg := DefaultConfig()
+	// Simulate a pre-clipboardHistory backup by stripping the field.
+	legacy := NewBackup(cfg, nil)
+	legacy.Shortcuts.ClipboardHistory = ""
+	if err := legacy.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	b, err := LoadBackup(path, DefaultConfig())
+	if err != nil {
+		t.Fatalf("legacy backup must import: %v", err)
+	}
+	if b.Shortcuts == nil || b.Shortcuts.ClipboardHistory != DefaultShortcuts().ClipboardHistory {
+		t.Fatalf("clipboardHistory not backfilled: %+v", b.Shortcuts)
+	}
+	// Conflict in the backfilled value still rejects.
+	bad := NewBackup(cfg, nil)
+	bad.Shortcuts.ClipboardHistory = bad.Shortcuts.Capture
+	rawPath := filepath.Join(t.TempDir(), "conflict.kairo")
+	if err := bad.Save(rawPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadBackup(rawPath, DefaultConfig()); err == nil {
+		t.Fatal("conflicting clipboardHistory shortcut must reject")
+	}
+}

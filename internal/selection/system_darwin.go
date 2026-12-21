@@ -47,10 +47,25 @@ func (SystemClipboard) SendCopy(ctx context.Context) error {
 	return nil
 }
 
+type systemSuppressGuard struct{}
+
+func (systemSuppressGuard) Begin() {
+	_ = bridge.ClipboardHistorySuppress(context.Background(), true)
+}
+
+func (systemSuppressGuard) Sync(changeCount int64) {
+	_ = bridge.ClipboardHistorySyncBaseline(context.Background(), changeCount)
+}
+
+func (systemSuppressGuard) End() {
+	_ = bridge.ClipboardHistorySuppress(context.Background(), false)
+}
+
 // NewSystemGrabber creates a Grabber backed by AXUIElement and AppKit clipboard.
 func NewSystemGrabber() *Grabber {
 	g := &Grabber{
 		Clipboard:      SystemClipboard{},
+		Suppress:       systemSuppressGuard{},
 		CopyTimeout:    600 * time.Millisecond,
 		PollInterval:   10 * time.Millisecond,
 		RestoreDelay:   100 * time.Millisecond,

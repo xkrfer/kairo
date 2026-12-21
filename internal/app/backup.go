@@ -133,6 +133,11 @@ func (b *Backup) prepare(local Config) error {
 		g.Language, g.Appearance = normalizeLanguage(g.Language), normalizeAppearance(g.Appearance)
 	}
 	if b.Shortcuts != nil {
+		// Legacy backups predate clipboardHistory: fill the default before
+		// validation so they remain importable.
+		if strings.TrimSpace(b.Shortcuts.ClipboardHistory) == "" {
+			b.Shortcuts.ClipboardHistory = DefaultShortcuts().ClipboardHistory
+		}
 		if err := ValidateShortcuts(*b.Shortcuts); err != nil {
 			return err
 		}

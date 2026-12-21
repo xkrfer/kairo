@@ -204,7 +204,8 @@ func start() {
 		OpenURL: func(raw string) error {
 			return bridge.OpenURL(context.Background(), raw)
 		},
-		Notifications: notifications,
+		Notifications:         notifications,
+		ClearClipboardHistory: coord.ClearClipboardHistory,
 	})
 
 	coord.OpenTranslationSettings = settingsWin.ShowTranslation
@@ -308,6 +309,8 @@ func start() {
 				mygo.RunOnMain(coord.TranslateSelection)
 			case "pin-clipboard":
 				coord.PinFromClipboard()
+			case "clipboard":
+				mygo.RunOnMain(coord.ShowClipboardHistory)
 			case "screenshot-ai":
 				coord.StartScreenshotAI()
 			case "preferences":
@@ -390,6 +393,7 @@ func buildTrayMenu(coord *app.Coordinator, settingsWin *settings.Window, bundle 
 		{ID: "recognition-tools", Label: bundle.TNow(i18n.TrayRecognitionGroup), Submenu: recognition},
 		mygo.Separator(),
 		item("pin-clipboard", i18n.TrayPinClipboard, sc.PinFromClipboard, coord.PinFromClipboard),
+		item("clipboard-history", i18n.TrayClipboardHistory, sc.ClipboardHistory, coord.ShowClipboardHistory),
 		item("shelf", i18n.Shelf, sc.Shelf, coord.ShowShelf),
 	}
 	if pins.HasPins {

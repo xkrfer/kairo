@@ -165,7 +165,7 @@ private final class PastePromise: NSObject, NSPasteboardItemDataProvider {
         generation = nil
         file = directory.map(PasteFile.init)
         let next = file == nil ? .image : requested()
-        return publish(png, to: next)
+        return publish(png, to: next, rebroadcast: false)
     }
 
     func activate(_ next: PasteTarget) {
@@ -175,12 +175,18 @@ private final class PastePromise: NSObject, NSPasteboardItemDataProvider {
             return
         }
         guard next != target, let png = board.data(forType: .png), ownsCopy else { return }
-        _ = publish(png, to: next)
+        _ = publish(png, to: next, rebroadcast: true)
     }
 
-    private func publish(_ png: Data, to next: PasteTarget) -> Bool {
+    private func publish(_ png: Data, to next: PasteTarget, rebroadcast: Bool) -> Bool {
         let item = NSPasteboardItem()
         guard item.setData(png, forType: .png) else { return false }
+        // Only foreground-switch re-advertisements carry the projected
+        // marker (history watcher skips them); the first copy() stays
+        // unmarked so Kairo's own screenshots can enter history.
+        if rebroadcast {
+            _ = item.setData(Data(), forType: NSPasteboard.PasteboardType(ClipboardHistoryTypes.projectedMarker))
+        }
         if let file, next != .image {
             let types: [NSPasteboard.PasteboardType] = next == .finder ? [.fileURL] : [.fileURL, .string]
             guard item.setDataProvider(PastePromise(file: file, png: png), forTypes: types) else { return false }

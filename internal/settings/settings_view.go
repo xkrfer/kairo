@@ -47,7 +47,8 @@ const (
 	sectionSpeech      = 11
 	sectionBackup      = 12
 	sectionUpload      = 13
-	sectionCount       = sectionUpload + 1
+	sectionClipboard   = 14
+	sectionCount       = sectionClipboard + 1
 )
 
 // Callbacks wires the preferences window to the application shell.
@@ -71,6 +72,7 @@ type Callbacks struct {
 	SaveActions            func([]ai.Action) error
 	OpenURL                func(raw string) error
 	Notifications          *notification.Store
+	ClearClipboardHistory  func(keepPinned bool)
 }
 
 type actionDraft struct {
@@ -128,6 +130,7 @@ var sidebarGroups = []navGroup{
 			{idx: sectionCapture, labelKey: i18n.SettingsCapture, icon: lucide.Crop, badgeBg: macSky, keywords: "capture background template border mask anchors crosshair hints 截屏 边框 遮罩 锚点 十字线 美化 背景 模板"},
 			{idx: sectionPin, labelKey: i18n.SettingsPin, icon: lucide.Pin, badgeBg: macPink, keywords: "pin shadow opacity thumbnail text image 贴图 阴影 透明度 缩略图 文字转图片"},
 			{idx: sectionOutput, labelKey: i18n.SettingsOutput, icon: lucide.FolderOutput, badgeBg: macGreen, keywords: "output save filename quality format folder config 输出 保存 文件名 路径 配置"},
+			{idx: sectionClipboard, labelKey: i18n.SettingsClipboard, icon: lucide.Clipboard, badgeBg: macPink, keywords: "clipboard history retention ignore apps clear 剪贴板 历史 保留 忽略 清空"},
 			{idx: sectionUpload, labelKey: i18n.SettingsUpload, icon: lucide.CloudUpload, badgeBg: macBlue, keywords: "image upload custom javascript moejs aws s3 r2 cloudflare b2 minio bucket access key secret 图片上传 图床 复制并上传 自定义 脚本 存储桶"},
 		},
 	},
@@ -429,6 +432,15 @@ type Window struct {
 	outAutoSaveEnabled    *ui.Signal[bool]
 	outAutoSaveDir        *ui.Signal[string]
 
+	// Clipboard history signals.
+	clipEnabled    *ui.Signal[bool]
+	clipMaxAgeDays int
+	clipMaxEntries *ui.Signal[float64]
+	clipIgnoreApps *ui.Signal[[]string]
+	clipNewIgnore  *ui.Signal[string]
+	clipKeepPinned *ui.Signal[bool]
+	clipRev        *ui.Signal[int]
+
 	providerDrafts []*providerDraft
 	providerSeq    int
 	providersRev   *ui.Signal[int]
@@ -551,6 +563,13 @@ func newWindowState(cfg app.Config, callbacks Callbacks) *Window {
 		notificationRev:    ui.NewSignal(0),
 		notificationOpen:   ui.NewSignal(false),
 	}
+	w.clipEnabled = ui.NewSignal(cfg.ClipboardHistory.Enabled)
+	w.clipMaxAgeDays = cfg.ClipboardHistory.MaxAgeDays
+	w.clipMaxEntries = ui.NewSignal(float64(cfg.ClipboardHistory.MaxEntries))
+	w.clipIgnoreApps = ui.NewSignalFunc(append([]string(nil), cfg.ClipboardHistory.IgnoreApps...), nil)
+	w.clipNewIgnore = ui.NewSignal("")
+	w.clipKeepPinned = ui.NewSignal(false)
+	w.clipRev = ui.NewSignal(0)
 	w.resetCaptureDraft(cfg.Capture)
 	w.resetPinDraft(cfg.Pin)
 	w.resetOutputDraft(cfg.Output)
@@ -948,6 +967,13 @@ func (w *Window) trackDraftSignals() {
 	w.outAdaptiveClipboard.Get()
 	w.outAutoSaveEnabled.Get()
 	w.outAutoSaveDir.Get()
+	if w.clipEnabled != nil {
+		w.clipEnabled.Get()
+		w.clipMaxEntries.Get()
+		w.clipIgnoreApps.Get()
+		w.clipNewIgnore.Get()
+		w.clipKeepPinned.Get()
+	}
 	for _, f := range app.ShortcutFieldOrder {
 		if sig := w.shortcuts[f]; sig != nil {
 			sig.Get()
@@ -1191,6 +1217,8 @@ func (w *Window) contentPane() {
 						w.actionsSection()
 					case sectionAbout:
 						w.aboutSection()
+					case sectionClipboard:
+						w.clipboardSection()
 					case sectionBackup:
 						w.backupSection()
 					}
@@ -2037,6 +2065,8 @@ func shortcutVisual(fieldID app.ShortcutField) (*ui.SVG, s.Color) {
 		return lucide.Clipboard(), macPink
 	case app.ShortcutTogglePins:
 		return lucide.Pin(), macSlate
+	case app.ShortcutClipboardHistory:
+		return lucide.Clipboard(), macPink
 	default:
 		return lucide.Keyboard(), macDark
 	}
@@ -2127,6 +2157,8 @@ func shortcutLabelKey(fieldID app.ShortcutField) i18n.Key {
 		return i18n.SettingsShortcutPinFromClipboard
 	case app.ShortcutTogglePins:
 		return i18n.SettingsShortcutTogglePins
+	case app.ShortcutClipboardHistory:
+		return i18n.SettingsShortcutClipboardHistory
 	default:
 		return i18n.SettingsShortcuts
 	}
@@ -2874,6 +2906,7 @@ func (w *Window) save(silent bool) {
 		PinFollowSpaces:    w.pinFollowSpaces.Peek(),
 		LaunchAtLogin:      w.launchAtLogin.Peek(),
 		Shortcuts:          normalized,
+		ClipboardHistory: w.clipboardConfig(),
 		Capture: app.CaptureConfig{
 			Templates:      templates,
 			BorderWidth:    w.capBorderWidth.Peek(),
@@ -2985,5 +3018,96 @@ func (w *Window) save(silent bool) {
 		w.providersErr.Set("")
 		w.setStatus(w.trNow(i18n.SettingsSaved), false)
 		w.win.SetTitle(w.trNow(i18n.SettingsTitle))
+	})
+}
+
+func (w *Window) clipboardConfig() app.ClipboardHistoryConfig {
+	if w.clipEnabled == nil {
+		return app.DefaultClipboardHistoryConfig()
+	}
+	return app.NormalizeConfig(app.Config{
+		ClipboardHistory: app.ClipboardHistoryConfig{
+			Enabled:      w.clipEnabled.Peek(),
+			MaxEntries:   int(w.clipMaxEntries.Peek()),
+			MaxAgeDays:   w.clipMaxAgeDays,
+			IgnoreApps:   append([]string(nil), w.clipIgnoreApps.Peek()...),
+			KeepPinned:   w.clipKeepPinned.Peek(),
+		},
+	}).ClipboardHistory
+}
+
+func (w *Window) clipboardSection() {
+	ui.Column().Style(s.Width(s.Fill)).Children(func() {
+		w.settingsCard(func() {
+			w.settingRow(i18n.SettingsClipboardEnabled, i18n.SettingsClipboardEnabledDesc, func() {
+				choice.Switch(w.clipEnabled, choice.SwitchProps{Size: theme.Small})
+			})
+			w.cardDivider()
+			w.settingRow(i18n.SettingsClipboardMaxEntries, i18n.SettingsClipboardMaxEntriesDesc, func() {
+				ui.Row().Style(s.Width(260), s.Align(s.Center), s.Gap(12), s.NoShrink(true)).Children(func() {
+					choice.Slider(w.clipMaxEntries, choice.SliderProps{Min: 100, Max: 2000, Step: 50}).Style(s.Grow(1))
+					ui.Text(func() string { return fmt.Sprintf("%d", int(w.clipMaxEntries.Get())) }).Style(s.FontSize(12), s.TextColor(theme.TokensOf().TextSecondary), s.Width(44), s.TextAlign(s.End), s.FontFeatures("tnum"), s.NoShrink(true))
+				})
+			})
+		})
+
+		ui.Column().Style(s.Width(s.Fill)).Children(func() {
+			w.groupHeader(i18n.SettingsClipboardIgnoreApps)
+			w.settingsCard(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(8)).Children(func() {
+					ui.Text(func() string { return w.tr(i18n.SettingsClipboardIgnoreAppsDesc) }).Style(s.FontSize(11.5), s.TextColor(theme.TokensOf().TextSecondary))
+					ui.DynamicOn(w.clipRev.Get, func(_ int) {
+						for _, appID := range w.clipIgnoreApps.Peek() {
+							appID := appID
+							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+								ui.Text(appID).Style(s.Grow(1), s.FontSize(12.5), s.TextColor(theme.TokensOf().Text), s.SingleLine(true))
+								w.ghostAction(lucide.X(), i18n.ActionCancel, false, 0, func() {
+									next := make([]string, 0)
+									for _, a := range w.clipIgnoreApps.Peek() {
+										if a != appID {
+											next = append(next, a)
+										}
+									}
+									w.clipIgnoreApps.Set(next)
+									w.clipRev.Set(w.clipRev.Peek() + 1)
+								})
+							})
+						}
+					})
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+						field.Input(w.clipNewIgnore, field.InputProps{
+							Placeholder: w.trNow(i18n.SettingsClipboardIgnorePlaceholder),
+							Size:        theme.Small,
+						}).Style(s.Grow(1))
+						w.ghostAction(lucide.Plus(), i18n.SettingsClipboardIgnoreAdd, true, 0, func() {
+							v := strings.TrimSpace(w.clipNewIgnore.Peek())
+							if v == "" {
+								return
+							}
+							next := append(append([]string(nil), w.clipIgnoreApps.Peek()...), v)
+							w.clipIgnoreApps.Set(next)
+							w.clipNewIgnore.Set("")
+							w.clipRev.Set(w.clipRev.Peek() + 1)
+						})
+					})
+				})
+			})
+		})
+
+		ui.Column().Style(s.Width(s.Fill)).Children(func() {
+			w.settingsCard(func() {
+				w.settingRow(i18n.SettingsClipboardClear, i18n.SettingsClipboardClearDesc, func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+						choice.Checkbox(w.clipKeepPinned, w.trNow(i18n.SettingsClipboardKeepPinned), choice.CheckboxProps{})
+						w.ghostAction(lucide.Trash2(), i18n.SettingsClipboardClear, false, 0, func() {
+							if w.cb.ClearClipboardHistory != nil {
+								w.cb.ClearClipboardHistory(w.clipKeepPinned.Peek())
+							}
+							w.setStatus(w.trNow(i18n.SettingsClipboardCleared), false)
+						})
+					})
+				})
+			})
+		})
 	})
 }

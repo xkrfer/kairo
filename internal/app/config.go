@@ -80,6 +80,7 @@ type ShortcutConfig struct {
 	ScreenshotAI        string `json:"screenshotAI"`
 	PinFromClipboard    string `json:"pinFromClipboard"`
 	TogglePins          string `json:"togglePins"`
+	ClipboardHistory    string `json:"clipboardHistory,omitempty"`
 	Repeat              string `json:"repeat,omitempty"`
 	LongShot            string `json:"longShot,omitempty"`
 	RecordArea          string `json:"recordArea,omitempty"`
@@ -87,6 +88,16 @@ type ShortcutConfig struct {
 	ManualTranslation   string `json:"manualTranslation,omitempty"`
 	Delay               string `json:"delay,omitempty"`
 	FullScreen          string `json:"fullScreen,omitempty"`
+}
+
+// ClipboardHistoryConfig holds history retention and privacy preferences.
+// It is local-only and never enters .kairo backups.
+type ClipboardHistoryConfig struct {
+	Enabled      bool     `json:"enabled"`
+	MaxEntries   int      `json:"maxEntries"`
+	MaxAgeDays   int      `json:"maxAgeDays"`
+	IgnoreApps   []string `json:"ignoreApps,omitempty"`
+	KeepPinned   bool     `json:"keepPinned,omitempty"`
 }
 
 // DefaultShortcuts returns the PRD default global shortcuts.
@@ -99,6 +110,16 @@ func DefaultShortcuts() ShortcutConfig {
 		ScreenshotAI:        "Alt+Q",
 		PinFromClipboard:    "Alt+3",
 		TogglePins:          "Alt+H",
+		ClipboardHistory:    "Alt+V",
+	}
+}
+
+// DefaultClipboardHistoryConfig returns history defaults.
+func DefaultClipboardHistoryConfig() ClipboardHistoryConfig {
+	return ClipboardHistoryConfig{
+		Enabled:    true,
+		MaxEntries: 1000,
+		MaxAgeDays: 90,
 	}
 }
 
@@ -366,6 +387,7 @@ type Config struct {
 	PinFollowSpaces    bool                `json:"pinFollowSpaces"`
 	LaunchAtLogin      bool                `json:"launchAtLogin"`
 	Shortcuts          ShortcutConfig      `json:"shortcuts"`
+	ClipboardHistory   ClipboardHistoryConfig `json:"clipboardHistory,omitempty"`
 	Capture            CaptureConfig       `json:"capture"`
 	Pin                PinConfig           `json:"pin"`
 	Output             OutputConfig        `json:"output"`
@@ -386,6 +408,7 @@ func DefaultConfig() Config {
 		PinFollowSpaces: true,
 		LaunchAtLogin:   false,
 		Shortcuts:       DefaultShortcuts(),
+		ClipboardHistory: DefaultClipboardHistoryConfig(),
 		Capture:         DefaultCaptureConfig(),
 		Pin:             DefaultPinConfig(),
 		Output:          DefaultOutputConfig(),
@@ -511,6 +534,7 @@ func sanitizeConfig(cfg Config) Config {
 		cfg.PinOpacity = def.PinOpacity
 	}
 	cfg.Shortcuts = sanitizeShortcuts(cfg.Shortcuts)
+	cfg.ClipboardHistory = sanitizeClipboardHistoryConfig(cfg.ClipboardHistory)
 	cfg.Providers = sanitizeProviders(cfg.Providers)
 	cfg.DefaultTextModel = sanitizeModelSelection(cfg.DefaultTextModel, cfg, false)
 	cfg.DefaultVisionModel = sanitizeModelSelection(cfg.DefaultVisionModel, cfg, true)
@@ -523,6 +547,46 @@ func sanitizeConfig(cfg Config) Config {
 	cfg.Pin = sanitizePinConfig(cfg.Pin)
 	cfg.Output = sanitizeOutputConfig(cfg.Output)
 	return cfg
+}
+
+func sanitizeClipboardHistoryConfig(c ClipboardHistoryConfig) ClipboardHistoryConfig {
+	def := DefaultClipboardHistoryConfig()
+	if c.MaxEntries < 100 || c.MaxEntries > 2000 {
+		// Zero means a legacy config without the section: keep the default.
+		// Explicit out-of-range values clamp into the supported band.
+		if c.MaxEntries == 0 {
+			c.MaxEntries = def.MaxEntries
+		} else if c.MaxEntries < 100 {
+			c.MaxEntries = 100
+		} else {
+			c.MaxEntries = 2000
+		}
+	}
+	if c.MaxAgeDays < 0 {
+		c.MaxAgeDays = 0
+	}
+	if c.MaxAgeDays > 3650 {
+		c.MaxAgeDays = 3650
+	}
+	out := make([]string, 0, len(c.IgnoreApps))
+	seen := make(map[string]bool)
+	for _, a := range c.IgnoreApps {
+		a = strings.TrimSpace(a)
+		if a == "" || len(a) > 256 || strings.ContainsAny(a, "\x00\r\n") {
+			continue
+		}
+		key := strings.ToLower(a)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, a)
+		if len(out) >= 64 {
+			break
+		}
+	}
+	c.IgnoreApps = out
+	return c
 }
 
 func sanitizeCaptureConfig(c CaptureConfig) CaptureConfig {
@@ -859,6 +923,7 @@ func sanitizeShortcuts(sc ShortcutConfig) ShortcutConfig {
 		{&sc.ScreenshotAI, def.ScreenshotAI},
 		{&sc.PinFromClipboard, def.PinFromClipboard},
 		{&sc.TogglePins, def.TogglePins},
+		{&sc.ClipboardHistory, def.ClipboardHistory},
 	}
 	seen := make(map[string]bool)
 	for i, f := range fields {
