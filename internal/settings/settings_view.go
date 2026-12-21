@@ -73,6 +73,8 @@ type Callbacks struct {
 	OpenURL                func(raw string) error
 	Notifications          *notification.Store
 	ClearClipboardHistory  func(keepPinned bool)
+	CheckUpdate            func(ctx context.Context, currentVersion string) (UpdateInfo, error)
+	AppVersion             func() string
 }
 
 type actionDraft struct {
@@ -148,7 +150,7 @@ var sidebarGroups = []navGroup{
 		titleKey: i18n.SettingsGroupOther,
 		items: []navItem{
 			{idx: sectionBackup, labelKey: i18n.SettingsBackup, icon: lucide.DatabaseBackup, badgeBg: macBlue, keywords: "backup restore export import config 备份 恢复 导出 导入 配置"},
-			{idx: sectionAbout, labelKey: i18n.SettingsAbout, icon: lucide.Info, badgeBg: macSky, keywords: "about version github license kairo 关于 版本"},
+			{idx: sectionAbout, labelKey: i18n.SettingsAbout, icon: lucide.Info, badgeBg: macSky, keywords: "about version update check github license kairo 关于 版本 更新 检查更新"},
 		},
 	},
 }
@@ -462,6 +464,8 @@ type Window struct {
 	screenOK                 *ui.Signal[bool]
 	accessOK                 *ui.Signal[bool]
 	permError                *ui.Signal[bool]
+	updateInfo               *ui.Signal[UpdateInfo]
+	updateGen                uint64
 	notifications            *notification.Store
 	notificationRev          *ui.Signal[int]
 	notificationOpen         *ui.Signal[bool]
@@ -559,6 +563,7 @@ func newWindowState(cfg app.Config, callbacks Callbacks) *Window {
 		screenOK:           ui.NewSignal(false),
 		accessOK:           ui.NewSignal(false),
 		permError:          ui.NewSignal(false),
+		updateInfo:         ui.NewSignal(UpdateInfo{State: UpdateIdle}),
 		notifications:      callbacks.Notifications,
 		notificationRev:    ui.NewSignal(0),
 		notificationOpen:   ui.NewSignal(false),
@@ -2649,8 +2654,82 @@ func (w *Window) permissionsSection() {
 	})
 }
 
+func (w *Window) currentVersion() string {
+	var version string
+	if w.cb.AppVersion != nil {
+		version = strings.TrimSpace(w.cb.AppVersion())
+	} else {
+		version = strings.TrimSpace(mygo.App.Version())
+	}
+	if version == "" {
+		return "dev"
+	}
+	return version
+}
+
+func (w *Window) runUI(fn func()) {
+	if w.win != nil {
+		w.win.Update(fn)
+		return
+	}
+	fn()
+}
+
+func (w *Window) checkForUpdates() {
+	w.opMu.Lock()
+	w.updateGen++
+	gen := w.updateGen
+	w.opMu.Unlock()
+
+	cur := w.currentVersion()
+	w.runUI(func() {
+		w.updateInfo.Set(UpdateInfo{State: UpdateChecking, CurrentVersion: cur})
+	})
+
+	checker := w.cb.CheckUpdate
+	if checker == nil {
+		checker = CheckGitHubUpdate
+	}
+	ctx, cancel := context.WithTimeout(w.ctx, 12*time.Second)
+	w.trackCancel(cancel)
+	run := func() {
+		defer cancel()
+		info, err := checker(ctx, cur)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			info = UpdateInfo{State: UpdateError, CurrentVersion: cur}
+		}
+		w.opMu.Lock()
+		stale := gen != w.updateGen
+		w.opMu.Unlock()
+		if stale {
+			return
+		}
+		w.runUI(func() {
+			w.updateInfo.Set(info)
+		})
+	}
+	if w.win == nil {
+		run()
+		return
+	}
+	go run()
+}
+
 func (w *Window) aboutSection() {
 	tk := theme.TokensOf()
+	accent := s.Hex("#007AFF")
+	accentHover := s.Hex("#0066D6")
+	okColor := s.Hex("#16A34A")
+	errColor := s.Hex("#D92D36")
+	if tk.Dark {
+		accent = s.Hex("#0A84FF")
+		accentHover = s.Hex("#2E96FF")
+		okColor = s.Hex("#30D158")
+		errColor = s.Hex("#FF6961")
+	}
 
 	w.settingsCard(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(32, 24), s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -2658,14 +2737,77 @@ func (w *Window) aboutSection() {
 				ui.Image(logo).Style(s.Width(64), s.Height(64))
 			}
 			ui.Text("Kairo").Style(s.FontSize(22), s.FontWeight(700), s.TextColor(tk.Text), s.Margin(8, 0, 0, 0))
-			version := mygo.App.Version()
-			if version == "" {
-				version = "dev"
-			}
+			version := w.currentVersion()
 			ui.Text(func() string { return fmt.Sprintf(w.tr(i18n.SettingsAboutVersion), version) }).Style(s.FontSize(12), s.TextColor(tk.TextTertiary))
 			ui.Text(func() string { return w.tr(i18n.SettingsAboutTagline) }).Style(
 				s.FontSize(13), s.TextColor(tk.TextSecondary), s.Margin(4, 0, 0, 0),
 			)
+		})
+	})
+
+	ui.Column().Style(s.Width(s.Fill)).Children(func() {
+		w.groupHeader(i18n.SettingsAboutUpdate)
+		w.settingsCard(func() {
+			ui.Row().Style(
+				s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(12),
+				s.Align(s.Center),
+			).Children(func() {
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+					ui.Text(func() string { return w.tr(i18n.SettingsAboutUpdate) }).Style(
+						s.FontSize(13), s.FontWeight(500), s.TextColor(tk.Text), s.SingleLine(true),
+					)
+					ui.DynamicOn(w.updateInfo.Get, func(info UpdateInfo) {
+						msg := w.tr(i18n.SettingsAboutUpdateDesc)
+						col := tk.TextSecondary
+						switch info.State {
+						case UpdateChecking:
+							msg = w.tr(i18n.SettingsAboutChecking)
+						case UpdateUpToDate:
+							msg = fmt.Sprintf(w.tr(i18n.SettingsAboutUpToDate), info.CurrentVersion)
+							col = okColor
+						case UpdateAvailable:
+							msg = fmt.Sprintf(w.tr(i18n.SettingsAboutUpdateAvailable), info.LatestVersion)
+							col = accent
+						case UpdateDevBuild:
+							msg = fmt.Sprintf(w.tr(i18n.SettingsAboutUpdateDev), info.LatestVersion)
+							col = accent
+						case UpdateError:
+							msg = w.tr(i18n.SettingsAboutUpdateFailed)
+							col = errColor
+						}
+						ui.Text(msg).Style(s.FontSize(11.5), s.TextColor(col))
+					})
+				})
+
+				ui.DynamicOn(w.updateInfo.Get, func(info UpdateInfo) {
+					ui.Row().Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
+						if (info.State == UpdateAvailable || info.State == UpdateDevBuild) && info.ReleaseURL != "" {
+							dlURL := info.ReleaseURL
+							ui.ButtonBase().Label(w.trNow(i18n.SettingsAboutDownload)).Style(
+								s.Height(tcControlHeight), s.Padding(0, 12), s.Radius(7),
+								s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+								s.Background(accent), s.TextColor(s.RGB(255, 255, 255)),
+								s.Cursor(s.CursorPointer),
+								s.Hover(s.Background(accentHover)),
+								s.Pressed(s.Scale(0.97)),
+							).OnClick(func() {
+								if w.cb.OpenURL != nil {
+									go func() { _ = w.cb.OpenURL(dlURL) }()
+								}
+							}).Children(func() {
+								ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+									ui.Text(func() string { return w.tr(i18n.SettingsAboutDownload) }).Style(
+										s.FontSize(12), s.FontWeight(600), s.SingleLine(true),
+									)
+									ui.Icon(lucide.ArrowUpRight()).Style(s.FontSize(12.5), s.NoShrink(true))
+								})
+							})
+						}
+						btn := w.ghostAction(lucide.RefreshCw(), i18n.SettingsAboutCheckUpdate, info.State != UpdateAvailable && info.State != UpdateDevBuild, 0, w.checkForUpdates)
+						btn.Disabled(func() bool { return w.updateInfo.Get().State == UpdateChecking })
+					})
+				})
+			})
 		})
 	})
 

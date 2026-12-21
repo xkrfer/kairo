@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
+	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	"github.com/xkrfer/kairo/internal/bridge"
 	clip "github.com/xkrfer/kairo/internal/clipboard"
@@ -389,18 +390,28 @@ func (c *Coordinator) clipboardHistoryView(st *clipboardPanelState, tr func(i18n
 			return en
 		}
 		accent := s.Hex("#007AFF")
+		accentHover := s.Hex("#0066D6")
+		pinColor := s.Hex("#D97706")
+		dangerFg := s.Hex("#D92D36")
 		shellBg := s.RGBA(246, 247, 250, 0.92)
 		shellRim := s.RGBA(0, 0, 0, 0.10)
 		cardBg := s.RGBA(255, 255, 255, 0.94)
 		cardSelBg := s.Hex("#EAF2FF")
 		cardRim := s.RGBA(0, 0, 0, 0.08)
+		pillBg := s.Hex("#F2F4F8")
+		pillHover := s.Hex("#E6EAF0")
 		if tk.Dark {
 			accent = s.Hex("#0A84FF")
+			accentHover = s.Hex("#2E96FF")
+			pinColor = s.Hex("#FBBF24")
+			dangerFg = s.Hex("#FF6961")
 			shellBg = s.RGBA(28, 30, 35, 0.92)
 			shellRim = s.RGBA(255, 255, 255, 0.14)
 			cardBg = s.RGBA(40, 42, 48, 0.94)
 			cardSelBg = s.Hex("#1A2942")
 			cardRim = s.RGBA(255, 255, 255, 0.10)
+			pillBg = s.RGBA(255, 255, 255, 0.07)
+			pillHover = s.RGBA(255, 255, 255, 0.13)
 		}
 
 		move := func(delta int) {
@@ -436,11 +447,12 @@ func (c *Coordinator) clipboardHistoryView(st *clipboardPanelState, tr func(i18n
 			if len(st.entries) == 0 {
 				return
 			}
-			e := st.entries[st.selected.Peek()]
-			if c.clipSvc != nil && c.clipSvc.store != nil {
-				c.clipSvc.store.SetPinned(e.ID, !e.Pinned)
+			idx := st.selected.Peek()
+			if idx < 0 || idx >= len(st.entries) {
+				return
 			}
-			c.refreshClipboardPanel()
+			e := st.entries[idx]
+			c.clipboardTogglePin(e.ID, !e.Pinned)
 		})
 		// ⌘⌫ primary handling is an OnKey hook on the search field
 		// below (window shortcuts run after the focused field, which
@@ -586,42 +598,86 @@ func (c *Coordinator) clipboardHistoryView(st *clipboardPanelState, tr func(i18n
 									rowBg = cardSelBg
 								}
 								ui.Row().Style(
-									s.Width(s.Fill), s.Padding(8), s.Gap(8),
+									s.Width(s.Fill), s.Padding(6, 8), s.Gap(6),
 									s.Radius(10), s.Align(s.Center),
 									s.Background(rowBg), s.BorderWidth(1), s.BorderColor(cardRim),
-									s.Cursor(s.CursorPointer),
-								).OnClick(func() {
-									st.selected.Set(i)
-									st.rev.Set(st.rev.Peek() + 1)
-								}).Children(func() {
-									// Kind icon / thumbnail.
-									switch e.Kind {
-									case clip.KindImage:
-										if c.clipSvc != nil && c.clipSvc.store != nil {
-											if thumb := c.clipSvc.store.Thumbnail(e.BlobHash); thumb != nil {
-												ui.Image(ui.NewBitmap(thumb)).Fit(ui.Cover).Style(s.Width(40), s.Height(40), s.Radius(6))
-											} else {
-												ui.Icon(lucide.Image()).Style(s.FontSize(16), s.TextColor(tk.TextTertiary))
+								).Children(func() {
+									// Clickable entry body: single click selects, double click pastes.
+									ui.Row().Style(
+										s.Grow(1), s.MinWidth(0), s.Gap(8), s.Align(s.Center),
+										s.Cursor(s.CursorPointer),
+									).OnClick(func() {
+										st.selected.Set(i)
+										st.rev.Set(st.rev.Peek() + 1)
+									}).OnPointer(func(ev ui.PointerEvent) {
+										if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks >= 2 {
+											st.selected.Set(i)
+											c.activateClipboardEntry(e, false, true)
+										}
+									}).Children(func() {
+										// Kind icon / thumbnail.
+										switch e.Kind {
+										case clip.KindImage:
+											if c.clipSvc != nil && c.clipSvc.store != nil {
+												if thumb := c.clipSvc.store.Thumbnail(e.BlobHash); thumb != nil {
+													ui.Image(ui.NewBitmap(thumb)).Fit(ui.Cover).Style(s.Width(40), s.Height(40), s.Radius(6), s.NoShrink(true))
+												} else {
+													ui.Icon(lucide.Image()).Style(s.FontSize(16), s.TextColor(tk.TextTertiary), s.NoShrink(true))
+												}
 											}
+										case clip.KindFile:
+											ui.Icon(lucide.FileText()).Style(s.FontSize(16), s.TextColor(accent), s.NoShrink(true))
+										default:
+											ui.Icon(lucide.FileText()).Style(s.FontSize(16), s.TextColor(tk.TextTertiary), s.NoShrink(true))
 										}
-									case clip.KindFile:
-										ui.Icon(lucide.FileText()).Style(s.FontSize(16), s.TextColor(accent))
-									default:
-										ui.Icon(lucide.FileText()).Style(s.FontSize(16), s.TextColor(tk.TextTertiary))
-									}
-									ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-										ui.Text(clipboardEntryTitle(e)).Style(s.FontSize(12.5), s.FontWeight(500), s.TextColor(tk.Text), s.SingleLine(true))
-										sub := e.SourceName
-										if sub == "" {
-											sub = e.SourceApp
-										}
-										if e.Pinned {
-											sub = "★ " + sub
-										}
-										ui.Text(sub).Style(s.FontSize(11), s.TextColor(tk.TextTertiary), s.SingleLine(true))
+										ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+											ui.Text(clipboardEntryTitle(e)).Style(s.FontSize(12.5), s.FontWeight(500), s.TextColor(tk.Text), s.SingleLine(true))
+											sub := e.SourceName
+											if sub == "" {
+												sub = e.SourceApp
+											}
+											if e.Pinned {
+												sub = "★ " + sub
+											}
+											ui.Text(sub).Style(s.FontSize(11), s.TextColor(tk.TextTertiary), s.SingleLine(true))
+										})
 									})
+									// Inline quick actions (pin / delete) for mouse users.
+									pinLabel := tr(i18n.ClipboardActionPin)
+									pinFg := tk.TextTertiary
+									if e.Pinned {
+										pinLabel = tr(i18n.ClipboardActionUnpin)
+										pinFg = pinColor
+									}
+									rowPinBtn := ui.ButtonBase().Label(fmt.Sprintf("%s #%d", pinLabel, i+1)).Style(
+										s.Width(24), s.Height(24), s.Radius(6),
+										s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+										s.TextColor(pinFg), s.Cursor(s.CursorPointer),
+										s.Hover(s.Background(tk.FillTertiary), s.TextColor(pinColor)),
+										s.Pressed(s.Scale(0.92)),
+									).OnClick(func() {
+										c.clipboardTogglePin(e.ID, !e.Pinned)
+									}).Children(func() {
+										ui.Icon(lucide.Star()).Style(s.FontSize(13))
+									})
+									overlay.Tooltip(rowPinBtn, pinLabel+" (⌘S)", overlay.TooltipProps{})
+
+									delLabel := tr(i18n.ClipboardActionDelete)
+									rowDelBtn := ui.ButtonBase().Label(fmt.Sprintf("%s #%d", delLabel, i+1)).Style(
+										s.Width(24), s.Height(24), s.Radius(6),
+										s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+										s.TextColor(tk.TextTertiary), s.Cursor(s.CursorPointer),
+										s.Hover(s.Background(dangerFg.Alpha(0.12)), s.TextColor(dangerFg)),
+										s.Pressed(s.Scale(0.92)),
+									).OnClick(func() {
+										c.clipboardDeleteEntry(e.ID)
+									}).Children(func() {
+										ui.Icon(lucide.Trash2()).Style(s.FontSize(13))
+									})
+									overlay.Tooltip(rowDelBtn, delLabel+" (⌘⌫)", overlay.TooltipProps{})
+
 									if i < 9 {
-										ui.Text(fmt.Sprintf("⌘%d", i+1)).Style(s.FontSize(10), s.TextColor(tk.TextTertiary), s.SingleLine(true))
+										ui.Text(fmt.Sprintf("⌘%d", i+1)).Style(s.FontSize(10), s.TextColor(tk.TextTertiary), s.SingleLine(true), s.NoShrink(true))
 									}
 								})
 							}
@@ -643,13 +699,48 @@ func (c *Coordinator) clipboardHistoryView(st *clipboardPanelState, tr func(i18n
 
 				ui.Box().Style(s.Width(8))
 
-				// Right preview (scrollable for long text/images).
-				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0), s.Radius(12), s.Background(cardBg), s.BorderWidth(1), s.BorderColor(cardRim)).Children(func() {
-				layout.Configure(ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)), tk).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.Padding(spacing.Panel), s.Gap(8)).Children(func() {
+				// Right preview (scrollable for long text/images) + bottom action bar.
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0), s.Radius(12), s.Overflow(s.Clip), s.Background(cardBg), s.BorderWidth(1), s.BorderColor(cardRim)).Children(func() {
+					layout.Configure(ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)), tk).Children(func() {
+						ui.Column().Style(s.Width(s.Fill), s.Padding(spacing.Panel), s.Gap(8)).Children(func() {
+							ui.DynamicOn(st.rev.Get, func(_ int) {
+								if len(st.entries) == 0 {
+									ui.Text(tr(i18n.ClipboardEmpty)).Style(s.FontSize(12), s.TextColor(tk.TextTertiary))
+									return
+								}
+								idx := st.selected.Peek()
+								if idx < 0 || idx >= len(st.entries) {
+									idx = 0
+								}
+								e := st.entries[idx]
+								switch e.Kind {
+								case clip.KindImage:
+									if c.clipSvc != nil && c.clipSvc.store != nil {
+										if img := c.clipSvc.store.Image(e.BlobHash); img != nil {
+											ui.Image(ui.NewBitmap(img)).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(220))
+										}
+									}
+								case clip.KindFile:
+									for _, name := range e.FileNames {
+										ui.Text(name).Style(s.FontSize(12.5), s.TextColor(tk.Text), s.SingleLine(true))
+									}
+									for _, u := range e.URLs {
+										ui.Text(u).Style(s.FontSize(11), s.TextColor(tk.TextTertiary))
+									}
+								default:
+									ui.Text(e.Text).Style(s.FontSize(12.5), s.LineHeight(1.5), s.TextColor(tk.Text))
+								}
+								src := e.SourceName
+								if src == "" {
+									src = e.SourceApp
+								}
+								ui.Text(fmt.Sprintf("%s · %s", src, e.LastUsedAt.Format("2006-01-02 15:04"))).Style(s.FontSize(11), s.TextColor(tk.TextTertiary), s.SingleLine(true))
+							})
+						})
+					})
+					// Fixed clickable action bar for the selected entry.
 					ui.DynamicOn(st.rev.Get, func(_ int) {
 						if len(st.entries) == 0 {
-							ui.Text(tr(i18n.ClipboardEmpty)).Style(s.FontSize(12), s.TextColor(tk.TextTertiary))
 							return
 						}
 						idx := st.selected.Peek()
@@ -657,31 +748,92 @@ func (c *Coordinator) clipboardHistoryView(st *clipboardPanelState, tr func(i18n
 							idx = 0
 						}
 						e := st.entries[idx]
-						switch e.Kind {
-						case clip.KindImage:
-							if c.clipSvc != nil && c.clipSvc.store != nil {
-								if img := c.clipSvc.store.Image(e.BlobHash); img != nil {
-									ui.Image(ui.NewBitmap(img)).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(240))
-								}
+						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tk.Split), s.NoShrink(true))
+						ui.Row().Style(
+							s.Width(s.Fill), s.Height(46), s.Padding(0, spacing.Panel), s.Gap(6),
+							s.Align(s.Center), s.NoShrink(true),
+						).Children(func() {
+							pinLabel := tr(i18n.ClipboardActionPin)
+							pinAccessLabel := zhEn("收藏当前", "Pin entry")
+							pinFg := tk.TextSecondary
+							pinBg := pillBg
+							if e.Pinned {
+								pinLabel = tr(i18n.ClipboardActionUnpin)
+								pinAccessLabel = zhEn("取消收藏当前", "Unpin entry")
+								pinFg = pinColor
+								pinBg = pinColor.Alpha(0.12)
 							}
-						case clip.KindFile:
-							for _, name := range e.FileNames {
-								ui.Text(name).Style(s.FontSize(12.5), s.TextColor(tk.Text), s.SingleLine(true))
-							}
-							for _, u := range e.URLs {
-								ui.Text(u).Style(s.FontSize(11), s.TextColor(tk.TextTertiary))
-							}
-						default:
-							ui.Text(e.Text).Style(s.FontSize(12.5), s.LineHeight(1.5), s.TextColor(tk.Text))
-						}
-						src := e.SourceName
-						if src == "" {
-							src = e.SourceApp
-						}
-						ui.Text(fmt.Sprintf("%s · %s", src, e.LastUsedAt.Format("2006-01-02 15:04"))).Style(s.FontSize(11), s.TextColor(tk.TextTertiary), s.SingleLine(true))
+							pinBtn := ui.ButtonBase().Label(pinAccessLabel).Style(
+								s.Height(28), s.Padding(0, 10), s.Radius(7),
+								s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+								s.Background(pinBg), s.BorderWidth(1), s.BorderColor(cardRim),
+								s.TextColor(pinFg), s.Cursor(s.CursorPointer),
+								s.Hover(s.Background(pinColor.Alpha(0.18)), s.TextColor(pinColor)),
+								s.Pressed(s.Scale(0.96)),
+							).OnClick(func() {
+								c.clipboardTogglePin(e.ID, !e.Pinned)
+							}).Children(func() {
+								ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+									ui.Icon(lucide.Star()).Style(s.FontSize(13), s.NoShrink(true))
+									ui.Text(pinLabel).Style(s.FontSize(12), s.FontWeight(500), s.SingleLine(true))
+								})
+							})
+							overlay.Tooltip(pinBtn, pinLabel+" (⌘S)", overlay.TooltipProps{})
+
+							delLabel := tr(i18n.ClipboardActionDelete)
+							delBtn := ui.ButtonBase().Label(delLabel).Style(
+								s.Width(28), s.Height(28), s.Radius(7),
+								s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+								s.Background(pillBg), s.BorderWidth(1), s.BorderColor(cardRim),
+								s.TextColor(tk.TextSecondary), s.Cursor(s.CursorPointer),
+								s.Hover(s.Background(dangerFg.Alpha(0.12)), s.TextColor(dangerFg)),
+								s.Pressed(s.Scale(0.96)),
+							).OnClick(func() {
+								c.clipboardDeleteEntry(e.ID)
+							}).Children(func() {
+								ui.Icon(lucide.Trash2()).Style(s.FontSize(13.5))
+							})
+							overlay.Tooltip(delBtn, delLabel+" (⌘⌫)", overlay.TooltipProps{})
+
+							ui.Box().Style(s.Grow(1))
+
+							copyLabel := tr(i18n.ClipboardActionCopy)
+							copyBtn := ui.ButtonBase().Label(copyLabel).Style(
+								s.Height(28), s.Padding(0, 10), s.Radius(7),
+								s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+								s.Background(pillBg), s.BorderWidth(1), s.BorderColor(cardRim),
+								s.TextColor(tk.Text), s.Cursor(s.CursorPointer),
+								s.Hover(s.Background(pillHover)),
+								s.Pressed(s.Scale(0.96)),
+							).OnClick(func() {
+								c.activateClipboardEntry(e, false, false)
+							}).Children(func() {
+								ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+									ui.Icon(lucide.Copy()).Style(s.FontSize(13), s.NoShrink(true))
+									ui.Text(copyLabel).Style(s.FontSize(12), s.FontWeight(500), s.SingleLine(true))
+								})
+							})
+							overlay.Tooltip(copyBtn, copyLabel+" (⌘C)", overlay.TooltipProps{})
+
+							pasteLabel := tr(i18n.ClipboardActionPaste)
+							pasteBtn := ui.ButtonBase().Label(pasteLabel).Style(
+								s.Height(28), s.Padding(0, 12), s.Radius(7),
+								s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+								s.Background(accent), s.TextColor(s.RGB(255, 255, 255)),
+								s.Cursor(s.CursorPointer),
+								s.Hover(s.Background(accentHover)),
+								s.Pressed(s.Scale(0.96)),
+							).OnClick(func() {
+								c.activateClipboardEntry(e, false, true)
+							}).Children(func() {
+								ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+									ui.Icon(lucide.CornerDownLeft()).Style(s.FontSize(13), s.NoShrink(true))
+									ui.Text(pasteLabel).Style(s.FontSize(12), s.FontWeight(600), s.SingleLine(true))
+								})
+							})
+							overlay.Tooltip(pasteBtn, pasteLabel+" (Enter)", overlay.TooltipProps{})
+						})
 					})
-				})
-				})
 				})
 			})
 
@@ -722,6 +874,22 @@ func clipboardEntryTitle(e clip.Entry) string {
 	}
 }
 
+func (c *Coordinator) clipboardTogglePin(id string, pinned bool) {
+	if id == "" || c.clipSvc == nil || c.clipSvc.store == nil {
+		return
+	}
+	c.clipSvc.store.SetPinned(id, pinned)
+	c.refreshClipboardPanel()
+}
+
+func (c *Coordinator) clipboardDeleteEntry(id string) {
+	if id == "" || c.clipSvc == nil || c.clipSvc.store == nil {
+		return
+	}
+	c.clipSvc.store.Delete(id)
+	c.refreshClipboardPanel()
+}
+
 func (c *Coordinator) clipboardDeleteSelected() {
 	st := c.clipState
 	if st == nil || len(st.entries) == 0 {
@@ -731,10 +899,7 @@ func (c *Coordinator) clipboardDeleteSelected() {
 	if idx < 0 || idx >= len(st.entries) {
 		return
 	}
-	if c.clipSvc != nil && c.clipSvc.store != nil {
-		c.clipSvc.store.Delete(st.entries[idx].ID)
-	}
-	c.refreshClipboardPanel()
+	c.clipboardDeleteEntry(st.entries[idx].ID)
 }
 
 func (c *Coordinator) clipboardDirectPick(i int) {

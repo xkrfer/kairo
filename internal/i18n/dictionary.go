@@ -364,6 +364,11 @@ const (
 	ClipboardPasteHint                  Key = "clipboard.pasteHint"
 	ClipboardDeleted                    Key = "clipboard.deleted"
 	ClipboardHint                       Key = "clipboard.hint"
+	ClipboardActionPaste                Key = "clipboard.action.paste"
+	ClipboardActionCopy                 Key = "clipboard.action.copy"
+	ClipboardActionPin                  Key = "clipboard.action.pin"
+	ClipboardActionUnpin                Key = "clipboard.action.unpin"
+	ClipboardActionDelete               Key = "clipboard.action.delete"
 	SettingsClipboard                   Key = "settings.clipboard"
 	SettingsClipboardEnabled            Key = "settings.clipboard.enabled"
 	SettingsClipboardEnabledDesc        Key = "settings.clipboard.enabledDesc"
@@ -483,6 +488,15 @@ const (
 	SettingsAboutGitHub                 Key = "settings.about.github"
 	SettingsAboutLicense                Key = "settings.about.license"
 	SettingsAboutVersion                Key = "settings.about.version"
+	SettingsAboutUpdate                 Key = "settings.about.update"
+	SettingsAboutCheckUpdate            Key = "settings.about.checkUpdate"
+	SettingsAboutChecking               Key = "settings.about.checking"
+	SettingsAboutUpdateDesc             Key = "settings.about.updateDesc"
+	SettingsAboutUpToDate               Key = "settings.about.upToDate"
+	SettingsAboutUpdateAvailable        Key = "settings.about.updateAvailable"
+	SettingsAboutUpdateDev              Key = "settings.about.updateDev"
+	SettingsAboutUpdateFailed           Key = "settings.about.updateFailed"
+	SettingsAboutDownload               Key = "settings.about.download"
 	SettingsProviders                   Key = "settings.providers"
 	SettingsProviderAdd                 Key = "settings.provider.add"
 	SettingsProviderDelete              Key = "settings.provider.delete"
@@ -621,6 +635,7 @@ var allKeys = []Key{
 	SettingsShortcutGrabTranslate, SettingsShortcutScreenshotAI,
 	SettingsShortcutPinFromClipboard, SettingsShortcutTogglePins, SettingsShortcutClipboardHistory,
 	ClipboardHistory, TrayClipboardHistory, ClipboardSearch, ClipboardAll, ClipboardText, ClipboardImage, ClipboardFile, ClipboardPinned, ClipboardEmpty, ClipboardNoResults, ClipboardCopied, ClipboardPasteHint, ClipboardDeleted, ClipboardHint,
+	ClipboardActionPaste, ClipboardActionCopy, ClipboardActionPin, ClipboardActionUnpin, ClipboardActionDelete,
 	SettingsClipboard, SettingsClipboardEnabled, SettingsClipboardEnabledDesc, SettingsClipboardMaxEntries, SettingsClipboardMaxEntriesDesc, SettingsClipboardIgnoreApps, SettingsClipboardIgnoreAppsDesc, SettingsClipboardIgnoreAdd, SettingsClipboardIgnorePlaceholder, SettingsClipboardClear, SettingsClipboardClearDesc, SettingsClipboardKeepPinned, SettingsClipboardCleared,
 	SettingsShortcutInvalid, SettingsShortcutConflict, SettingsShortcutHint,
 	SettingsPermissionScreenRecording, SettingsPermissionAccessibility, SettingsPermissionGranted,
@@ -647,6 +662,7 @@ var allKeys = []Key{
 	BackupSelectAll, BackupDeselectAll, BackupExclusions, BackupExcludedItems, BackupImport, BackupFile,
 	BackupImportHint, BackupChoose, BackupConfirm, BackupConfirmDetail, BackupExported, BackupImported, BackupExportFailed, BackupImportFailed,
 	SettingsAbout, SettingsAboutTagline, SettingsAboutLinks, SettingsAboutGitHub, SettingsAboutLicense, SettingsAboutVersion,
+	SettingsAboutUpdate, SettingsAboutCheckUpdate, SettingsAboutChecking, SettingsAboutUpdateDesc, SettingsAboutUpToDate, SettingsAboutUpdateAvailable, SettingsAboutUpdateDev, SettingsAboutUpdateFailed, SettingsAboutDownload,
 	SettingsProviders, SettingsProviderAdd, SettingsProviderDelete, SettingsProviderName, SettingsProviderNamePlaceholder,
 	SettingsProviderModels, SettingsProviderModelAdd, SettingsProviderModelPlaceholder, SettingsProviderModelVision,
 	SettingsProviderErrorName, SettingsProviderHint, SettingsProvidersEmpty, SettingsProvidersEmptyTitle,
@@ -1017,7 +1033,12 @@ var dictionaries = map[Locale]map[Key]string{
 		ClipboardCopied:                     "已复制，按 ⌘V 粘贴",
 		ClipboardPasteHint:                  "已复制，按 ⌘V 粘贴到目标应用",
 		ClipboardDeleted:                    "已删除",
-		ClipboardHint:                       "↑↓ 选择 · ⌘1-9 直选 · Enter 粘贴 · ⌘C 仅复制 · ⌘S 收藏 · ⌘⌫ 删除 · Esc 关闭",
+		ClipboardHint:                       "↑↓ 选择 · 双击或 Enter 粘贴 · ⌘C 复制 · ⌘S 收藏 · ⌘⌫ 删除 · Esc 关闭",
+		ClipboardActionPaste:                "粘贴",
+		ClipboardActionCopy:                 "复制",
+		ClipboardActionPin:                  "收藏",
+		ClipboardActionUnpin:                "取消收藏",
+		ClipboardActionDelete:               "删除",
 		SettingsClipboard:                   "剪贴板",
 		SettingsClipboardEnabled:            "启用历史监听",
 		SettingsClipboardEnabledDesc:        "自动记录复制的文本、图片与文件引用（加密保存在本机）",
@@ -1137,6 +1158,15 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsAboutGitHub:                 "GitHub",
 		SettingsAboutLicense:                "开源协议",
 		SettingsAboutVersion:                "版本 %s",
+		SettingsAboutUpdate:                 "软件更新",
+		SettingsAboutCheckUpdate:            "检查更新",
+		SettingsAboutChecking:               "正在检查更新…",
+		SettingsAboutUpdateDesc:             "检查 GitHub 上的最新正式版本",
+		SettingsAboutUpToDate:               "当前已是最新版本（%s）",
+		SettingsAboutUpdateAvailable:        "发现新版本 %s",
+		SettingsAboutUpdateDev:              "当前为开发版，最新正式版 %s",
+		SettingsAboutUpdateFailed:           "检查更新失败，请检查网络后重试",
+		SettingsAboutDownload:               "前往下载",
 		SettingsProviders:                   "AI 模型",
 		SettingsProviderAdd:                 "新增提供商",
 		SettingsProviderDelete:              "删除提供商",
@@ -1559,7 +1589,12 @@ var dictionaries = map[Locale]map[Key]string{
 		ClipboardCopied:                     "Copied — press ⌘V to paste",
 		ClipboardPasteHint:                  "Copied — press ⌘V in the target app",
 		ClipboardDeleted:                    "Deleted",
-		ClipboardHint:                       "↑↓ select · ⌘1-9 quick pick · Enter paste · ⌘C copy only · ⌘S pin · ⌘⌫ delete · Esc close",
+		ClipboardHint:                       "↑↓ select · double-click / Enter paste · ⌘C copy · ⌘S pin · ⌘⌫ delete · Esc close",
+		ClipboardActionPaste:                "Paste",
+		ClipboardActionCopy:                 "Copy",
+		ClipboardActionPin:                  "Pin",
+		ClipboardActionUnpin:                "Unpin",
+		ClipboardActionDelete:               "Delete",
 		SettingsClipboard:                   "Clipboard",
 		SettingsClipboardEnabled:            "Enable history listening",
 		SettingsClipboardEnabledDesc:        "Record copied text, images and file references (encrypted locally)",
@@ -1679,6 +1714,15 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsAboutGitHub:                 "GitHub",
 		SettingsAboutLicense:                "License",
 		SettingsAboutVersion:                "Version %s",
+		SettingsAboutUpdate:                 "Software Update",
+		SettingsAboutCheckUpdate:            "Check for Updates",
+		SettingsAboutChecking:               "Checking for updates…",
+		SettingsAboutUpdateDesc:             "Check for the latest release on GitHub",
+		SettingsAboutUpToDate:               "You're up to date (%s)",
+		SettingsAboutUpdateAvailable:        "Update available: %s",
+		SettingsAboutUpdateDev:              "Development build — latest release: %s",
+		SettingsAboutUpdateFailed:           "Update check failed. Check your connection and try again.",
+		SettingsAboutDownload:               "Download",
 		SettingsProviders:                   "AI Models",
 		SettingsProviderAdd:                 "Add Provider",
 		SettingsProviderDelete:              "Delete Provider",
