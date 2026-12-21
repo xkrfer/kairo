@@ -54,7 +54,7 @@ func voicePicker(provider string, d serviceDraft, label, placeholder string) {
 	tk := theme.TokensOf()
 	cb := ui.ComboboxBase(d.voice)
 	cb.Input.Placeholder(placeholder).Label(label).FocusRing(false).Style(
-		s.Width(s.Fill), s.Height(26), s.Padding(0, 28, 0, 9), s.Radius(tk.BorderRadiusSM),
+		s.Width(s.Fill), s.Height(tcControlHeight), s.Padding(0, 32, 0, 8), s.Radius(tk.BorderRadiusSM),
 		s.BorderWidth(1), s.BorderColor(tk.Border), s.Background(tk.BgContainer), s.FontSize(12.5),
 		s.TextColor(tk.Text), s.PlaceholderColor(tk.TextPlaceholder), s.Focused(s.BorderColor(tk.Primary)),
 	)
@@ -78,7 +78,7 @@ func voicePicker(provider string, d serviceDraft, label, placeholder string) {
 				}
 				return matches
 			}, func(v voiceOption) string { return v.id }, func(v voiceOption) {
-				cb.Item(v.id).Label(v.name).Style(s.Padding(6, 9), s.Gap(8), s.Align(s.Center), s.NoShrink(true),
+				cb.Item(v.id).Label(v.name).Style(s.Padding(8), s.Gap(8), s.Align(s.Center), s.NoShrink(true),
 					s.Radius(tk.BorderRadiusSM), s.Cursor(s.CursorPointer), s.FontSize(12.5), s.TextColor(tk.Text),
 					s.Checked(s.Background(tk.FillSecondary)), s.Hover(s.Background(tk.FillTertiary))).Children(func() {
 					ui.Text(v.name).Style(s.SingleLine(true), s.NoShrink(true))

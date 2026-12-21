@@ -54,7 +54,7 @@ func (w *Window) backupSection() {
 				Disabled(func() bool { return count.Get() == 0 })
 		})
 		w.cardDivider()
-		ui.Column().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX, 8, tcCardPadX), s.Gap(9)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX, 8, tcCardPadX), s.Gap(8)).Children(func() {
 			for i := 0; i < len(backupItems); i += 2 {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 					for _, item := range backupItems[i:min(i+2, len(backupItems))] {
@@ -62,7 +62,7 @@ func (w *Window) backupSection() {
 						label := func() string { return w.tr(item.labelKey) }
 						ui.Row().Style(s.Grow(1), s.Basis(0), s.Align(s.Center), s.Gap(8)).Children(func() {
 							choice.Checkbox(checked, "", choice.CheckboxProps{}).Label(label)
-							ui.Row().Style(s.Align(s.Center), s.Gap(7), s.Cursor(s.CursorPointer)).OnClick(func() {
+							ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Cursor(s.CursorPointer)).OnClick(func() {
 								checked.Set(!checked.Peek())
 							}).Children(func() {
 								iconBadge(item.icon(), item.badgeBg, tcRowIconTile, tcRowIconGlyph, 5)
@@ -88,7 +88,7 @@ func (w *Window) backupSection() {
 		})
 	})
 	group(i18n.BackupExclusions, func() {
-		ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Align(s.Center), s.Gap(9)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Icon(lucide.ShieldCheck()).Style(s.FontSize(14), s.TextColor(tk.TextSecondary), s.NoShrink(true))
 			ui.Text(func() string { return w.tr(i18n.BackupExcludedItems) }).Style(s.Grow(1), s.FontSize(12.5), s.TextColor(tk.TextSecondary))
 		})

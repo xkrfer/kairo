@@ -96,13 +96,13 @@ func (p *ResultPanel) ocrTools(tk *theme.Tokens) {
 		trigger := p.iconTextButton(lucide.ChevronDown(), p.text(i18n.OCRRetry), action.Default, func() { open.Set(!open.Peek()) }).Disabled(p.ocrBusy)
 		overlay.Popover(trigger, open, overlay.PopoverProps{Placement: overlay.Bottom, Style: s.Padding(4)}, func() {
 			ui.ScrollView().Style(s.Width(254), s.MaxHeight(196)).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 					for _, engine := range cb.OCREngines() {
 						label := engine.Label
 						if !engine.Local {
 							label = fmt.Sprintf(p.text(i18n.OCRSendTo), label)
 						}
-						row := ui.ButtonBase().Style(s.Width(s.Fill), s.Height(30), s.Padding(0, 8), s.Radius(6), s.Align(s.Center), s.Gap(5), s.Cursor(s.CursorPointer), s.Hover(s.Background(tk.FillTertiary))).OnClick(func() {
+						row := ui.ButtonBase().Style(s.Width(s.Fill), s.Height(30), s.Padding(0, 8), s.Radius(6), s.Align(s.Center), s.Gap(4), s.Cursor(s.CursorPointer), s.Hover(s.Background(tk.FillTertiary))).OnClick(func() {
 							open.Set(false)
 							if p.ocrInput.Peek() == input && !p.ocrBusy() && slices.Contains(cb.OCREngines(), engine) {
 								cb.OnRetryOCR(input.image, engine.ID)

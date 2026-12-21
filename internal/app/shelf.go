@@ -18,6 +18,7 @@ import (
 	"github.com/xkrfer/kairo/internal/capture"
 	"github.com/xkrfer/kairo/internal/i18n"
 	"github.com/xkrfer/kairo/internal/pin"
+	"github.com/xkrfer/kairo/internal/spacing"
 )
 
 func (c *Coordinator) editImage(img *image.NRGBA) {
@@ -251,7 +252,7 @@ func shelfView(rev *ui.Signal[int], tr func(i18n.Key) string, act shelfActions) 
 			}
 			pillBtn := func(svg *ui.SVG, label, tip string, disabled func() bool, onClick func()) {
 				b := ui.ButtonBase().Label(label).Style(
-					s.Height(28), s.Padding(0, 10), s.Radius(7),
+					s.Height(28), s.Padding(0, 8), s.Radius(7),
 					s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 					s.Background(pillBg), s.BorderWidth(1), s.BorderColor(pillRim),
 					s.TextColor(tk.Text), s.Cursor(s.CursorPointer),
@@ -263,7 +264,7 @@ func shelfView(rev *ui.Signal[int], tr func(i18n.Key) string, act shelfActions) 
 					b.Disabled(disabled)
 				}
 				b.Children(func() {
-					ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
 						if svg != nil {
 							ui.Icon(svg).Style(s.FontSize(13.5), s.NoShrink(true))
 						}
@@ -288,7 +289,7 @@ func shelfView(rev *ui.Signal[int], tr func(i18n.Key) string, act shelfActions) 
 					b.Disabled(disabled)
 				}
 				b.Children(func() {
-					ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
 						if svg != nil {
 							ui.Icon(svg).Style(s.FontSize(13.5), s.NoShrink(true))
 						}
@@ -325,7 +326,7 @@ func shelfView(rev *ui.Signal[int], tr func(i18n.Key) string, act shelfActions) 
 			).Children(func() {
 				// Top header bar.
 				ui.Row().Style(
-					s.Width(s.Fill), s.Height(50), s.Padding(0, 16), s.Gap(8),
+					s.Width(s.Fill), s.Height(48), s.Padding(0, spacing.Panel), s.Gap(8),
 					s.Align(s.Center), s.Background(chromeBg), s.NoShrink(true),
 				).Children(func() {
 					ui.Box().Style(
@@ -339,7 +340,7 @@ func shelfView(rev *ui.Signal[int], tr func(i18n.Key) string, act shelfActions) 
 						s.FontSize(13.5), s.FontWeight(600), s.TextColor(tk.Text), s.SingleLine(true),
 					)
 					ui.Box().Style(
-						s.Height(20), s.Padding(0, 7), s.Radius(10),
+						s.Height(20), s.Padding(0, 8), s.Radius(10),
 						s.Align(s.Center), s.Justify(s.Center),
 						s.Background(tk.FillQuaternary), s.NoShrink(true),
 					).Children(func() {
@@ -385,11 +386,11 @@ func shelfView(rev *ui.Signal[int], tr func(i18n.Key) string, act shelfActions) 
 						if len(items) == 0 {
 							// Centered empty dropzone state.
 							ui.Column().Style(
-								s.Width(s.Fill), s.Padding(44, 24),
+								s.Width(s.Fill), s.Padding(spacing.Empty, spacing.Section),
 								s.Align(s.Center), s.Justify(s.Center),
 							).Children(func() {
 								ui.Column().Style(
-									s.Width(440), s.Padding(28, 24), s.Gap(12),
+									s.Width(440), s.Padding(32, 24), s.Gap(12),
 									s.Radius(14), s.Align(s.Center), s.Justify(s.Center),
 									s.Background(cardBg), s.BorderWidth(1), s.BorderColor(cardRim),
 									cardShadow,
@@ -415,9 +416,9 @@ func shelfView(rev *ui.Signal[int], tr func(i18n.Key) string, act shelfActions) 
 							return
 						}
 
-						ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16, 16, 16), s.Gap(8)).Children(func() {
+						ui.Column().Style(s.Width(s.Fill), s.Padding(spacing.Panel), s.Gap(spacing.Group)).Children(func() {
 							// Compact contextual hint strip.
-							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Padding(0, 2, 2, 2)).Children(func() {
+							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(0, 4, 4, 4)).Children(func() {
 								ui.Icon(lucide.Info()).Style(s.FontSize(12.5), s.TextColor(tk.TextTertiary), s.NoShrink(true))
 								ui.Text(tr(i18n.ShelfHint)).Style(s.FontSize(11.5), s.TextColor(tk.TextTertiary), s.Grow(1), s.SingleLine(true))
 								ui.Text(zhEn("拖拽缩略图可导出 PNG", "Drag thumbnail to export PNG")).Style(
@@ -440,7 +441,7 @@ func shelfView(rev *ui.Signal[int], tr func(i18n.Key) string, act shelfActions) 
 								}
 
 								ui.Row().Style(
-									s.Width(s.Fill), s.Padding(10, 12), s.Gap(12),
+									s.Width(s.Fill), s.Padding(spacing.Group), s.Gap(12),
 									s.Radius(11), s.Align(s.Center),
 									s.Background(rowBg), s.BorderWidth(borderW), s.BorderColor(rowBorder),
 									cardShadow,
@@ -491,13 +492,13 @@ func shelfView(rev *ui.Signal[int], tr func(i18n.Key) string, act shelfActions) 
 									ui.Column().Style(
 										s.Grow(1), s.MinWidth(0), s.Gap(4), s.Cursor(s.CursorPointer),
 									).OnClick(func() { toggleItem(img) }).Children(func() {
-										ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+										ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 											ui.Text(fmt.Sprintf("%d × %d px", img.Rect.Dx(), img.Rect.Dy())).Style(
 												s.FontSize(13), s.FontWeight(600), s.TextColor(tk.Text), s.SingleLine(true),
 											)
 											if mp := shelfAspectLabel(img.Rect.Dx(), img.Rect.Dy()); mp != "" {
 												ui.Box().Style(
-													s.Height(18), s.Padding(0, 6), s.Radius(4),
+													s.Height(18), s.Padding(0, 8), s.Radius(4),
 													s.Align(s.Center), s.Justify(s.Center),
 													s.Background(tk.FillQuaternary), s.NoShrink(true),
 												).Children(func() {
@@ -517,7 +518,7 @@ func shelfView(rev *ui.Signal[int], tr func(i18n.Key) string, act shelfActions) 
 									})
 
 									// Right: clean Lucide icon action cluster.
-									ui.Row().Style(s.Align(s.Center), s.Gap(2), s.NoShrink(true)).Children(func() {
+									ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
 										cardIconBtn(lucide.Copy(), i18n.ActionCopy, false, func() { act.copyImage(img) })
 										cardIconBtn(lucide.Pin(), i18n.ActionPin, false, func() { act.pinImage(img) })
 										cardIconBtn(lucide.Pencil(), i18n.EditImage, false, func() { act.editImage(img) })
@@ -535,7 +536,7 @@ func shelfView(rev *ui.Signal[int], tr func(i18n.Key) string, act shelfActions) 
 				// Bottom layered action dock.
 				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tk.Split), s.NoShrink(true))
 				ui.Row().Style(
-					s.Width(s.Fill), s.Height(54), s.Padding(0, 16), s.Gap(8),
+					s.Width(s.Fill), s.Height(56), s.Padding(0, spacing.Panel), s.Gap(8),
 					s.Align(s.Center), s.Background(chromeBg), s.NoShrink(true),
 				).Children(func() {
 					ui.DynamicOn(rev.Get, func(_ int) {
@@ -548,7 +549,7 @@ func shelfView(rev *ui.Signal[int], tr func(i18n.Key) string, act shelfActions) 
 						}
 						ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 							ui.Box().Style(
-								s.Height(24), s.Padding(0, 9), s.Radius(6),
+								s.Height(24), s.Padding(0, 8), s.Radius(6),
 								s.Align(s.Center), s.Justify(s.Center),
 								s.Background(accent.Alpha(0.12)), s.NoShrink(true),
 							).Children(func() {
@@ -557,7 +558,7 @@ func shelfView(rev *ui.Signal[int], tr func(i18n.Key) string, act shelfActions) 
 								)
 							})
 							ui.ButtonBase().Style(
-								s.Height(22), s.Padding(0, 6), s.Radius(5),
+								s.Height(22), s.Padding(0, 8), s.Radius(5),
 								s.Align(s.Center), s.Justify(s.Center),
 								s.TextColor(tk.TextTertiary), s.Cursor(s.CursorPointer),
 								s.Hover(s.Background(tk.FillTertiary), s.TextColor(tk.TextSecondary)),

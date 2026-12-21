@@ -28,6 +28,7 @@ import (
 	"github.com/xkrfer/kairo/internal/i18n"
 	"github.com/xkrfer/kairo/internal/intel/ai"
 	"github.com/xkrfer/kairo/internal/loader"
+	"github.com/xkrfer/kairo/internal/spacing"
 )
 
 const (
@@ -271,7 +272,7 @@ func (w *Window) shortcutRecorder(
 	focused := ui.NewSignal(false)
 	ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
 		btn := ui.ButtonBase().Role(ui.RoleTextField).Style(
-			s.Width(96), s.Height(26), s.Padding(0, 6), s.Radius(6),
+			s.Width(96), s.Height(tcControlHeight), s.Padding(0, 8), s.Radius(6),
 			s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
 			s.Dynamic(func() s.Attr {
 				tk := theme.TokensOf()
@@ -705,7 +706,7 @@ func (w *Window) ghostTextAction(svg *ui.SVG, label func() string, accent bool, 
 		hoverFg = tk.PrimaryHover
 	}
 	attrs := []s.Attr{
-		s.Height(26), s.Padding(0, 8), s.Radius(6), s.Gap(5),
+		s.Height(tcControlHeight), s.Padding(0, 8), s.Radius(6), s.Gap(4),
 		s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 		s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.TextColor(fg),
 		s.Hover(s.Background(tk.FillTertiary), s.TextColor(hoverFg)),
@@ -727,7 +728,7 @@ func (w *Window) ghostTextAction(svg *ui.SVG, label func() string, accent bool, 
 func (w *Window) accentButton(svg *ui.SVG, key i18n.Key, onClick func()) ui.Element {
 	b := action.StyleButton(ui.ButtonBase(), "", action.ButtonProps{Variant: action.Primary, Size: theme.Small})
 	b.OnClick(onClick)
-	b.Style(s.Height(28), s.MinWidth(tcActionBtnWidth), s.Padding(0, 14), s.Radius(7))
+	b.Style(s.Height(tcControlHeight), s.MinWidth(tcActionBtnWidth), s.Padding(0, 12), s.Radius(7))
 	b.Children(func() {
 		if svg != nil {
 			ui.Icon(svg).Style(s.FontSize(13))
@@ -986,7 +987,7 @@ func (w *Window) sidebar() {
 		})
 
 		layout.ScrollArea(layout.ScrollAreaProps{Fade: true}, func() {
-			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 12, 12, 12), s.Gap(12)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 12, 12, 12), s.Gap(spacing.Panel)).Children(func() {
 				ui.Dynamic(func() {
 					active := w.section.Get()
 					q := strings.ToLower(strings.TrimSpace(w.search.Get()))
@@ -1003,11 +1004,11 @@ func (w *Window) sidebar() {
 						if len(matched) == 0 {
 							continue
 						}
-						ui.Column().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
+						ui.Column().Style(s.Width(s.Fill)).Children(func() {
 							ui.Text(title).Style(
 								s.FontSize(11), s.FontWeight(500),
 								s.TextColor(tk.TextTertiary), s.SingleLine(true),
-								s.Padding(0, tcSidebarRowInset, 5, tcSidebarRowInset),
+								s.Padding(0, tcSidebarRowInset, 8, tcSidebarRowInset),
 							)
 							for _, item := range matched {
 								w.sidebarRow(item, active == item.idx)
@@ -1033,7 +1034,7 @@ func (w *Window) sidebarRow(item navItem, active bool) {
 		weight = 600
 	}
 	ui.ButtonBase().Style(
-		s.Width(s.Fill), s.Height(32), s.Padding(0, tcSidebarRowInset), s.Gap(9),
+		s.Width(s.Fill), s.Height(32), s.Padding(0, tcSidebarRowInset), s.Gap(8),
 		s.Radius(7), s.Align(s.Center), s.Justify(s.Start),
 		s.Cursor(s.CursorPointer),
 		s.Background(bg), s.TextColor(fg),
@@ -1056,14 +1057,14 @@ func (w *Window) contentPane() {
 	).Children(func() {
 		ui.Row().DragWindow().Style(
 			s.Width(s.Fill), s.Height(tcHeaderHeight), s.NoShrink(true),
-			s.Padding(0, tcPanePadX, 0, tcPanePadX), s.Gap(10), s.Align(s.Center),
+			s.Padding(0, tcPanePadX, 0, tcPanePadX), s.Gap(12), s.Align(s.Center),
 		).Children(func() {
 			ui.Text(func() string {
 				return w.tr(w.sectionTitleKey(w.section.Get()))
 			}).Style(s.FontSize(16), s.FontWeight(600), s.TextColor(tk.Text), s.Grow(1), s.SingleLine(true))
 
 			ui.Show(func() bool { return w.saveStatus.Get() != "" }, func() {
-				ui.Row().Style(s.Align(s.Center), s.Gap(5), s.NoShrink(true)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
 					ui.Dynamic(func() {
 						tk := theme.TokensOf()
 						if w.saveIsError.Get() {
@@ -1076,7 +1077,7 @@ func (w *Window) contentPane() {
 				})
 			})
 
-			ui.Row().Style(s.Align(s.Center), s.Gap(2), s.NoShrink(true)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
 				ui.Dynamic(func() {
 					tk := theme.TokensOf()
 					navBtn := func(svg *ui.SVG, enabled bool, onClick func()) {
@@ -1087,7 +1088,7 @@ func (w *Window) contentPane() {
 							cur = s.CursorPointer
 						}
 						btn := ui.ButtonBase().Style(
-							s.Width(26), s.Height(26), s.Radius(6),
+							s.Width(26), s.Height(tcControlHeight), s.Radius(6),
 							s.Align(s.Center), s.Justify(s.Center),
 							s.TextColor(fg), s.Cursor(cur),
 						).Disabled(!enabled).OnClick(onClick)
@@ -1105,7 +1106,7 @@ func (w *Window) contentPane() {
 		})
 
 		layout.ScrollArea(layout.ScrollAreaProps{Fade: true}, func() {
-			ui.Column().Style(s.Width(s.Fill), s.Padding(12, tcPanePadX, 28, tcPanePadX), s.Gap(20)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(spacing.Panel, tcPanePadX, spacing.PageEnd, tcPanePadX), s.Gap(spacing.Section)).Children(func() {
 				ui.DynamicOn(w.section.Get, func(section int) {
 					switch section {
 					case sectionGeneral:
@@ -1147,7 +1148,7 @@ func (w *Window) groupHeader(key i18n.Key) {
 	tk := theme.TokensOf()
 	ui.Text(func() string { return w.tr(key) }).Style(
 		s.FontSize(12.5), s.FontWeight(600), s.TextColor(tk.TextSecondary),
-		s.Padding(0, 0, 8, 0),
+		s.Padding(0, 0, spacing.Related, 0),
 	)
 }
 
@@ -1172,7 +1173,7 @@ func (w *Window) cardFooter(key i18n.Key) {
 	tk := theme.TokensOf()
 	ui.Text(func() string { return w.tr(key) }).Style(
 		s.FontSize(11.5), s.LineHeight(1.45), s.TextColor(tk.TextTertiary),
-		s.Padding(6, 0, 0, 0),
+		s.Padding(8, 0, 0, 0),
 	)
 }
 
@@ -1181,7 +1182,7 @@ func (w *Window) settingRow(titleKey, descKey i18n.Key, control func()) {
 	ui.Row().Style(
 		s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(16), s.Align(s.Center),
 	).Children(func() {
-		ui.Column().Style(s.Grow(1), s.MinWidth(120), s.Gap(2)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(120), s.Gap(spacing.Inline)).Children(func() {
 			ui.Text(func() string { return w.tr(titleKey) }).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(tk.Text), s.SingleLine(true))
 			if descKey != "" {
 				ui.Text(func() string { return w.tr(descKey) }).Style(s.FontSize(11.5), s.LineHeight(1.35), s.TextColor(tk.TextSecondary))
@@ -1200,12 +1201,12 @@ func serviceRow(label string, control func()) {
 
 func serviceRowWithHint(label, hint string, control func()) {
 	tk := theme.TokensOf()
-	ui.Row().Style(s.Width(s.Fill), s.Padding(11, tcCardPadX), s.Gap(16), s.Align(s.Start), s.Justify(s.SpaceBetween)).Children(func() {
-		ui.Column().Style(s.Width(tcFormLabelWidth), s.NoShrink(true), s.Height(26), s.Justify(s.Center)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(16), s.Align(s.Start), s.Justify(s.SpaceBetween)).Children(func() {
+		ui.Column().Style(s.Width(tcFormLabelWidth), s.NoShrink(true), s.Height(tcControlHeight), s.Justify(s.Center)).Children(func() {
 			ui.Text(label).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(tk.Text), s.SingleLine(true))
 		})
-		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.MaxWidth(460), s.Gap(5)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Height(26), s.Justify(s.Center), s.Align(s.Stretch)).Children(control)
+		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.MaxWidth(460), s.Gap(spacing.Inline)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Height(tcControlHeight), s.Justify(s.Center), s.Align(s.Stretch)).Children(control)
 			if hint != "" {
 				ui.Text(hint).Style(s.FontSize(11.5), s.LineHeight(1.35), s.TextColor(tk.TextSecondary))
 			}
@@ -1223,9 +1224,9 @@ func (w *Window) compactSelect(sig *ui.Signal[string], options func() []field.Se
 	ui.Box().Style(s.Width(width), s.NoShrink(true)).Children(func() {
 		tk := theme.TokensOf()
 		trigger := ui.ButtonBase().Style(
-			s.Width(s.Fill), s.Height(26), s.Padding(0, 8, 0, 10), s.Radius(tk.BorderRadiusSM),
+			s.Width(s.Fill), s.Height(tcControlHeight), s.Padding(0, 8, 0, 12), s.Radius(tk.BorderRadiusSM),
 			s.Background(tk.BgContainer), s.BorderWidth(1), s.BorderColor(tk.Border),
-			s.Align(s.Center), s.Gap(6), s.Cursor(s.CursorPointer),
+			s.Align(s.Center), s.Gap(8), s.Cursor(s.CursorPointer),
 			s.Hover(s.BorderColor(tk.Primary)),
 		)
 		trigger.Children(func() {
@@ -1259,13 +1260,13 @@ func (w *Window) compactSelect(sig *ui.Signal[string], options func() []field.Se
 			Style:     s.Of(s.MinWidth(func() float32 { return triggerSize.Get().Width }), s.Padding(4)),
 		}, func() {
 			layout.ScrollArea(layout.ScrollAreaProps{Fade: true}, func() {
-				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 					ui.Dynamic(func() {
 						tk := theme.TokensOf()
 						cur := sig.Get()
 						opts := options()
 						if len(opts) == 0 && placeholder != nil {
-							ui.Text(placeholder()).Style(s.FontSize(12), s.TextColor(tk.TextTertiary), s.Padding(8, 10))
+							ui.Text(placeholder()).Style(s.FontSize(12), s.TextColor(tk.TextTertiary), s.Padding(8, 12))
 							return
 						}
 						for _, opt := range opts {
@@ -1278,7 +1279,7 @@ func (w *Window) compactSelect(sig *ui.Signal[string], options func() []field.Se
 								weight = 500
 							}
 							row := ui.ButtonBase().Style(
-								s.Width(s.Fill), s.Height(28), s.Padding(0, 10), s.Radius(6),
+								s.Width(s.Fill), s.Height(tcControlHeight), s.Padding(0, 12), s.Radius(6),
 								s.Align(s.Center), s.Justify(s.Start), s.Gap(8),
 								s.Cursor(s.CursorPointer), s.Background(bg),
 								s.Hover(s.Background(tk.FillSecondary)),
@@ -1388,7 +1389,7 @@ func (w *Window) generalSection() {
 		w.groupHeader(i18n.SettingsGeneralPin)
 		w.settingsCard(func() {
 			w.settingRow(i18n.SettingsPinOpacity, i18n.SettingsPinOpacityDesc, func() {
-				ui.Row().Style(s.Width(210), s.Align(s.Center), s.Gap(10), s.NoShrink(true)).Children(func() {
+				ui.Row().Style(s.Width(210), s.Align(s.Center), s.Gap(12), s.NoShrink(true)).Children(func() {
 					choice.Slider(w.pinOpacity, choice.SliderProps{Min: 0.1, Max: 1, Step: 0.05}).Style(s.Grow(1))
 					pct := ui.NewMemo(func() float64 { return w.pinOpacity.Get() * 100 })
 					ui.Textf("%.0f%%", pct).Style(s.FontSize(12), s.TextColor(theme.TokensOf().TextSecondary), s.Width(34), s.TextAlign(s.End), s.FontFeatures("tnum"), s.NoShrink(true))
@@ -1404,7 +1405,7 @@ func (w *Window) generalSection() {
 
 func (w *Window) providersSection() {
 	// Unified Providers & Models list (starts empty until the user adds providers).
-	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.End)).Children(func() {
 			w.ghostAction(lucide.Plus(), i18n.SettingsProviderAdd, true, 0, func() {
 				w.providerDrafts = append(w.providerDrafts, w.newProviderDraft())
@@ -1456,7 +1457,7 @@ func (w *Window) providerCard(draft *providerDraft) {
 		clampRunes(draft.newModelID, maxModelIDLen)
 
 		// Row 1: Provider Name + API Type dropdown + quiet delete icon.
-		ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Align(s.Center), s.Gap(10)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Align(s.Center), s.Gap(12)).Children(func() {
 			ui.Box().Style(s.Grow(1), s.MinWidth(140)).Children(func() {
 				ui.Dynamic(func() {
 					_ = w.tr(i18n.SettingsProviderName)
@@ -1488,7 +1489,7 @@ func (w *Window) providerCard(draft *providerDraft) {
 		w.cardDivider()
 
 		// Row 2: Base URL (aligned tcFormLabelWidth label).
-		ui.Row().Style(s.Width(s.Fill), s.Padding(11, tcCardPadX), s.Align(s.Center), s.Gap(16)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Align(s.Center), s.Gap(16)).Children(func() {
 			ui.Text(func() string { return w.tr(i18n.SettingsBaseURL) }).Style(
 				s.FontSize(13), s.FontWeight(500), s.TextColor(theme.TokensOf().Text), s.Width(tcFormLabelWidth), s.NoShrink(true), s.SingleLine(true),
 			)
@@ -1505,7 +1506,7 @@ func (w *Window) providerCard(draft *providerDraft) {
 		w.cardDivider()
 
 		// Credentials are masked in the editor and encrypted when saving config.json.
-		ui.Row().Style(s.Width(s.Fill), s.Padding(11, tcCardPadX), s.Align(s.Center), s.Gap(16)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Align(s.Center), s.Gap(16)).Children(func() {
 			ui.Text(func() string { return w.tr(i18n.SettingsEngineKey) }).Style(
 				s.FontSize(13), s.FontWeight(500), s.TextColor(theme.TokensOf().Text), s.Width(tcFormLabelWidth), s.NoShrink(true), s.SingleLine(true),
 			)
@@ -1523,7 +1524,7 @@ func (w *Window) providerCard(draft *providerDraft) {
 		w.cardDivider()
 
 		// Row 4: Models — compact single-row dropdown selector + borderless Fetch action.
-		ui.Column().Style(s.Width(s.Fill), s.Padding(11, tcCardPadX), s.Gap(6)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(8)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(16)).Children(func() {
 				ui.Text(func() string { return w.tr(i18n.SettingsProviderModels) }).Style(
 					s.FontSize(13), s.FontWeight(500), s.TextColor(theme.TokensOf().Text), s.Width(tcFormLabelWidth), s.NoShrink(true), s.SingleLine(true),
@@ -1531,9 +1532,9 @@ func (w *Window) providerCard(draft *providerDraft) {
 				ui.Box().Style(s.Grow(1), s.MinWidth(160)).Children(func() {
 					tk := theme.TokensOf()
 					trigger := ui.ButtonBase().Style(
-						s.Width(s.Fill), s.Height(26), s.Padding(0, 8, 0, 10), s.Radius(tk.BorderRadiusSM),
+						s.Width(s.Fill), s.Height(tcControlHeight), s.Padding(0, 8, 0, 12), s.Radius(tk.BorderRadiusSM),
 						s.Background(tk.BgContainer), s.BorderWidth(1), s.BorderColor(tk.Border),
-						s.Align(s.Center), s.Gap(6), s.Cursor(s.CursorPointer),
+						s.Align(s.Center), s.Gap(8), s.Cursor(s.CursorPointer),
 						s.Hover(s.BorderColor(tk.Primary)),
 					)
 					trigger.Children(func() {
@@ -1563,7 +1564,7 @@ func (w *Window) providerCard(draft *providerDraft) {
 
 					overlay.Popover(trigger, draft.modelsOpen, overlay.PopoverProps{
 						Placement: overlay.Bottom,
-						Style:     s.Of(s.Width(340), s.Padding(10)),
+						Style:     s.Of(s.Width(340), s.Padding(12)),
 					}, func() {
 						ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 							// Search filter inside popover.
@@ -1575,7 +1576,7 @@ func (w *Window) providerCard(draft *providerDraft) {
 
 							// Scrollable model checklist.
 							layout.ScrollArea(layout.ScrollAreaProps{Fade: true}, func() {
-								ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+								ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 									ui.Dynamic(func() {
 										_ = draft.modelsRev.Get()
 										q := strings.ToLower(strings.TrimSpace(draft.modelSearch.Get()))
@@ -1601,7 +1602,7 @@ func (w *Window) providerCard(draft *providerDraft) {
 											}
 											checked := selectedSet[m.ID]
 											row := ui.ButtonBase().Style(
-												s.Width(s.Fill), s.Padding(6, 8), s.Radius(6),
+												s.Width(s.Fill), s.Padding(8), s.Radius(6),
 												s.Align(s.Center), s.Justify(s.Start), s.Gap(8),
 												s.Cursor(s.CursorPointer),
 												s.Hover(s.Background(tk.FillTertiary)),
@@ -1639,7 +1640,7 @@ func (w *Window) providerCard(draft *providerDraft) {
 
 							// Manual model ID add row at bottom of popover.
 							ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(theme.TokensOf().Split))
-							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 								ui.Box().Style(s.Grow(1), s.MinWidth(120)).Children(func() {
 									field.Input(draft.newModelID, field.InputProps{
 										Placeholder: w.trNow(i18n.SettingsProviderModelPlaceholder),
@@ -1657,7 +1658,7 @@ func (w *Window) providerCard(draft *providerDraft) {
 
 				tk := theme.TokensOf()
 				b := ui.ButtonBase().Style(
-					s.Height(26), s.Padding(0, 8), s.Radius(6), s.Gap(5),
+					s.Height(tcControlHeight), s.Padding(0, 8), s.Radius(6), s.Gap(4),
 					s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 					s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.TextColor(tk.TextSecondary),
 					s.Hover(s.Background(tk.FillTertiary), s.TextColor(tk.Text)),
@@ -1725,7 +1726,7 @@ func (w *Window) ocrSection() {
 		w.settingsCard(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(12), s.Align(s.Center)).Children(func() {
 				iconBadge(lucide.ScanText(), macOrange, 28, 15, 7)
-				ui.Column().Style(s.Grow(1), s.MinWidth(120), s.Gap(2)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.MinWidth(120), s.Gap(spacing.Inline)).Children(func() {
 					ui.Text(func() string { return w.tr(i18n.SettingsOCREngine) }).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(tk.Text), s.SingleLine(true))
 					ui.Text(func() string { return w.tr(i18n.SettingsOCREngineDesc) }).Style(s.FontSize(11.5), s.TextColor(tk.TextSecondary))
 				})
@@ -1801,7 +1802,7 @@ func (w *Window) shortcutsSection() {
 				labelKey := shortcutLabelKey(fieldID)
 				svg, badgeBg := shortcutVisual(fieldID)
 				sig := w.shortcuts[fieldID]
-				ui.Row().Style(s.Width(s.Fill), s.Padding(10, tcCardPadX), s.Gap(10), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(12), s.Align(s.Center)).Children(func() {
 					iconBadge(svg, badgeBg, tcRowIconTile, tcRowIconGlyph, 6)
 					ui.Text(func() string { return w.tr(labelKey) }).Style(
 						s.Grow(1), s.FontSize(13), s.FontWeight(500), s.TextColor(theme.TokensOf().Text), s.SingleLine(true),
@@ -2126,7 +2127,7 @@ func (w *Window) actionsSection() {
 				}
 				act := act
 				svg, badgeBg := builtinActionVisual(act.ID)
-				ui.Row().Style(s.Width(s.Fill), s.Padding(11, tcCardPadX), s.Gap(10), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(12), s.Align(s.Center)).Children(func() {
 					iconBadge(svg, badgeBg, tcRowIconTile, tcRowIconGlyph, 6)
 					ui.Text(func() string { return w.builtinActionLabel(act) }).Style(
 						s.Grow(1), s.FontSize(13), s.FontWeight(500), s.TextColor(tk.Text),
@@ -2169,7 +2170,7 @@ func (w *Window) actionsSection() {
 			if len(w.actionDrafts) == 0 {
 				w.settingsCard(func() {
 					tk := theme.TokensOf()
-					ui.Column().Style(s.Width(s.Fill), s.Padding(24, 20), s.Gap(6), s.Align(s.Center)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Padding(24), s.Gap(8), s.Align(s.Center)).Children(func() {
 						ui.Icon(lucide.WandSparkles()).Style(s.FontSize(18), s.TextColor(tk.TextTertiary))
 						ui.Text(func() string { return w.tr(i18n.SettingsActionsEmpty) }).Style(
 							s.FontSize(12), s.TextColor(tk.TextSecondary),
@@ -2183,7 +2184,7 @@ func (w *Window) actionsSection() {
 				w.settingsCard(func() {
 					clampRunes(draft.name, maxActionNameLen)
 					clampRunes(draft.prompt, maxActionPromptLen)
-					ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Align(s.Center), s.Gap(10)).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Align(s.Center), s.Gap(12)).Children(func() {
 						ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 							ui.Dynamic(func() {
 								_ = w.tr(i18n.SettingsActionName)
@@ -2210,7 +2211,7 @@ func (w *Window) actionsSection() {
 						})
 					})
 					w.cardDivider()
-					ui.Column().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(6)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(8)).Children(func() {
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 							ui.Text(func() string { return w.tr(i18n.SettingsActionPrompt) }).Style(
 								s.FontSize(12), s.FontWeight(500), s.TextColor(theme.TokensOf().TextSecondary), s.Grow(1),
@@ -2228,7 +2229,7 @@ func (w *Window) actionsSection() {
 					})
 					w.cardDivider()
 					ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Align(s.Center), s.Gap(16), s.Wrap(true)).Children(func() {
-						ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Cursor(s.CursorPointer)).OnClick(func() {
+						ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Cursor(s.CursorPointer)).OnClick(func() {
 							draft.supportsText.Set(!draft.supportsText.Peek())
 						}).Children(func() {
 							choice.Checkbox(draft.supportsText, "", choice.CheckboxProps{})
@@ -2236,7 +2237,7 @@ func (w *Window) actionsSection() {
 								s.FontSize(12.5), s.TextColor(tk.Text), s.SingleLine(true),
 							)
 						})
-						ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Cursor(s.CursorPointer)).OnClick(func() {
+						ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Cursor(s.CursorPointer)).OnClick(func() {
 							draft.supportsImage.Set(!draft.supportsImage.Peek())
 						}).Children(func() {
 							choice.Checkbox(draft.supportsImage, "", choice.CheckboxProps{})
@@ -2261,9 +2262,9 @@ func (w *Window) actionsSection() {
 
 func (w *Window) permissionsSection() {
 	permRow := func(titleKey, descKey i18n.Key, svg *ui.SVG, badgeBg s.Color, ok *ui.Signal[bool], screenRecording bool) {
-		ui.Row().Style(s.Width(s.Fill), s.Padding(14, tcCardPadX), s.Gap(12), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(12), s.Align(s.Center)).Children(func() {
 			iconBadge(svg, badgeBg, 30, 16, 7)
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
 				ui.Text(func() string { return w.tr(titleKey) }).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(theme.TokensOf().Text))
 				ui.Text(func() string { return w.tr(descKey) }).Style(s.FontSize(11.5), s.TextColor(theme.TokensOf().TextSecondary))
 			})
@@ -2271,7 +2272,7 @@ func (w *Window) permissionsSection() {
 				tk := theme.TokensOf()
 				known := w.permKnown.Get()
 				granted := ok.Get()
-				ui.Row().Style(s.Align(s.Center), s.Gap(10), s.NoShrink(true)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(12), s.NoShrink(true)).Children(func() {
 					if !known {
 						ui.Text("…").Style(s.FontSize(12), s.TextColor(tk.TextTertiary))
 					} else if granted {
@@ -2317,7 +2318,7 @@ func (w *Window) permissionsSection() {
 	})
 
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-		ui.Row().Style(s.Grow(1), s.Align(s.Center), s.Gap(6)).Children(func() {
+		ui.Row().Style(s.Grow(1), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Show(func() bool { return w.permError.Get() }, func() {
 				tk := theme.TokensOf()
 				ui.Icon(lucide.Info()).Style(s.FontSize(13), s.TextColor(tk.TextTertiary))
@@ -2326,7 +2327,7 @@ func (w *Window) permissionsSection() {
 		})
 		tk := theme.TokensOf()
 		b := ui.ButtonBase().Style(
-			s.Height(26), s.Padding(0, 8), s.Radius(6), s.Gap(5),
+			s.Height(tcControlHeight), s.Padding(0, 8), s.Radius(6), s.Gap(4),
 			s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 			s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.TextColor(tk.TextSecondary),
 			s.Hover(s.Background(tk.FillTertiary), s.TextColor(tk.Text)),
@@ -2357,11 +2358,11 @@ func (w *Window) aboutSection() {
 	tk := theme.TokensOf()
 
 	w.settingsCard(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(28, 24), s.Gap(6), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(32, 24), s.Gap(8), s.Align(s.Center)).Children(func() {
 			if logo, err := ui.DecodeBitmapScaled(brand.LogoPNG, 128); err == nil {
 				ui.Image(logo).Style(s.Width(64), s.Height(64))
 			}
-			ui.Text("Kairo").Style(s.FontSize(22), s.FontWeight(700), s.TextColor(tk.Text), s.Margin(6, 0, 0, 0))
+			ui.Text("Kairo").Style(s.FontSize(22), s.FontWeight(700), s.TextColor(tk.Text), s.Margin(8, 0, 0, 0))
 			version := mygo.App.Version()
 			if version == "" {
 				version = "dev"
@@ -2382,7 +2383,7 @@ func (w *Window) aboutSection() {
 					cur = s.CursorPointer
 				}
 				row := ui.ButtonBase().Style(
-					s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(10),
+					s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(12),
 					s.Align(s.Center), s.Justify(s.Start),
 					s.Cursor(cur),
 				).OnClick(func() {

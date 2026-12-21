@@ -179,12 +179,12 @@ import AppKit
         let leftRow = NSStackView(views: [preset, restore])
         leftRow.translatesAutoresizingMaskIntoConstraints = false
         leftRow.orientation = .horizontal
-        leftRow.spacing = 8
+        leftRow.spacing = StudioSpacing.related
 
         let rightRow = NSStackView(views: [discard, confirm])
         rightRow.translatesAutoresizingMaskIntoConstraints = false
         rightRow.orientation = .horizontal
-        rightRow.spacing = 8
+        rightRow.spacing = StudioSpacing.related
 
         let sep = StudioChrome.hairline()
 
@@ -202,17 +202,17 @@ import AppKit
 
             stage.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
             stage.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
-            stage.topAnchor.constraint(equalTo: hint.bottomAnchor, constant: 10),
+            stage.topAnchor.constraint(equalTo: hint.bottomAnchor, constant: 12),
             stage.bottomAnchor.constraint(equalTo: sep.topAnchor, constant: -12),
 
             sep.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             sep.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            sep.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -52),
+            sep.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -StudioSpacing.dockHeight),
 
             leftRow.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
-            leftRow.centerYAnchor.constraint(equalTo: root.bottomAnchor, constant: -26),
+            leftRow.centerYAnchor.constraint(equalTo: root.bottomAnchor, constant: -StudioSpacing.dockHeight / 2),
             rightRow.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
-            rightRow.centerYAnchor.constraint(equalTo: root.bottomAnchor, constant: -26),
+            rightRow.centerYAnchor.constraint(equalTo: leftRow.centerYAnchor),
         ])
 
         parent.beginSheet(sheet) { [self] response in

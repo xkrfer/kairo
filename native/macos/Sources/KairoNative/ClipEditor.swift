@@ -97,8 +97,8 @@ import AVKit
         summary.textColor = .secondaryLabelColor
         summaryPill.addSubview(summary)
         NSLayoutConstraint.activate([
-            summary.leadingAnchor.constraint(equalTo: summaryPill.leadingAnchor, constant: 9),
-            summary.trailingAnchor.constraint(equalTo: summaryPill.trailingAnchor, constant: -9),
+            summary.leadingAnchor.constraint(equalTo: summaryPill.leadingAnchor, constant: 8),
+            summary.trailingAnchor.constraint(equalTo: summaryPill.trailingAnchor, constant: -8),
             summary.topAnchor.constraint(equalTo: summaryPill.topAnchor, constant: 4),
             summary.bottomAnchor.constraint(equalTo: summaryPill.bottomAnchor, constant: -4),
         ])
@@ -115,7 +115,7 @@ import AVKit
         let historyStack = NSStackView(views: [back, forward, resetBtn])
         historyStack.translatesAutoresizingMaskIntoConstraints = false
         historyStack.orientation = .horizontal
-        historyStack.spacing = 2
+        historyStack.spacing = StudioSpacing.inline
 
         header.addSubview(summaryPill)
         header.addSubview(historyStack)
@@ -166,8 +166,8 @@ import AVKit
         NSLayoutConstraint.activate([
             toastLabel.leadingAnchor.constraint(equalTo: toastPill.leadingAnchor, constant: 12),
             toastLabel.trailingAnchor.constraint(equalTo: toastPill.trailingAnchor, constant: -12),
-            toastLabel.topAnchor.constraint(equalTo: toastPill.topAnchor, constant: 5),
-            toastLabel.bottomAnchor.constraint(equalTo: toastPill.bottomAnchor, constant: -5),
+            toastLabel.topAnchor.constraint(equalTo: toastPill.topAnchor, constant: 4),
+            toastLabel.bottomAnchor.constraint(equalTo: toastPill.bottomAnchor, constant: -4),
         ])
 
         stage.addSubview(playerFrame)
@@ -204,17 +204,17 @@ import AVKit
         clock.textColor = .labelColor
         clockPill.addSubview(clock)
         NSLayoutConstraint.activate([
-            clock.leadingAnchor.constraint(equalTo: clockPill.leadingAnchor, constant: 10),
-            clock.trailingAnchor.constraint(equalTo: clockPill.trailingAnchor, constant: -10),
-            clock.topAnchor.constraint(equalTo: clockPill.topAnchor, constant: 5),
-            clock.bottomAnchor.constraint(equalTo: clockPill.bottomAnchor, constant: -5),
+            clock.leadingAnchor.constraint(equalTo: clockPill.leadingAnchor, constant: 12),
+            clock.trailingAnchor.constraint(equalTo: clockPill.trailingAnchor, constant: -12),
+            clock.topAnchor.constraint(equalTo: clockPill.topAnchor, constant: 4),
+            clock.bottomAnchor.constraint(equalTo: clockPill.bottomAnchor, constant: -4),
         ])
 
         let centerTransport = NSStackView(views: [fromStart, previous, playPause, next, clockPill])
         centerTransport.translatesAutoresizingMaskIntoConstraints = false
         centerTransport.orientation = .horizontal
         centerTransport.alignment = .centerY
-        centerTransport.spacing = 6
+        centerTransport.spacing = StudioSpacing.related
 
         muteButton.isHidden = source.sound.isEmpty
 
@@ -223,7 +223,7 @@ import AVKit
         let frameStack = NSStackView(views: frameViews)
         frameStack.translatesAutoresizingMaskIntoConstraints = false
         frameStack.orientation = .horizontal
-        frameStack.spacing = 2
+        frameStack.spacing = StudioSpacing.inline
 
         transportBar.addSubview(muteButton)
         transportBar.addSubview(centerTransport)
@@ -268,7 +268,7 @@ import AVKit
         leftEditStack.translatesAutoresizingMaskIntoConstraints = false
         leftEditStack.orientation = .horizontal
         leftEditStack.alignment = .centerY
-        leftEditStack.spacing = 4
+        leftEditStack.spacing = StudioSpacing.inline
 
         aspect.translatesAutoresizingMaskIntoConstraints = false
         aspect.controlSize = .small
@@ -301,7 +301,7 @@ import AVKit
         rightEditStack.translatesAutoresizingMaskIntoConstraints = false
         rightEditStack.orientation = .horizontal
         rightEditStack.alignment = .centerY
-        rightEditStack.spacing = 6
+        rightEditStack.spacing = StudioSpacing.related
 
         editRow.addSubview(leftEditStack)
         editRow.addSubview(rightEditStack)
@@ -311,7 +311,7 @@ import AVKit
             leftEditStack.centerYAnchor.constraint(equalTo: editRow.centerYAnchor),
             rightEditStack.trailingAnchor.constraint(equalTo: editRow.trailingAnchor),
             rightEditStack.centerYAnchor.constraint(equalTo: editRow.centerYAnchor),
-            leftEditStack.trailingAnchor.constraint(lessThanOrEqualTo: rightEditStack.leadingAnchor, constant: -10),
+            leftEditStack.trailingAnchor.constraint(lessThanOrEqualTo: rightEditStack.leadingAnchor, constant: -12),
         ])
 
         scrubber.translatesAutoresizingMaskIntoConstraints = false
@@ -329,11 +329,11 @@ import AVKit
         NSLayoutConstraint.activate([
             editRow.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 12),
             editRow.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -12),
-            editRow.topAnchor.constraint(equalTo: card.topAnchor, constant: 10),
+            editRow.topAnchor.constraint(equalTo: card.topAnchor, constant: 12),
             scrubber.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 12),
             scrubber.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -12),
             scrubber.topAnchor.constraint(equalTo: editRow.bottomAnchor, constant: 8),
-            scrubber.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -10),
+            scrubber.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -12),
             scrubber.heightAnchor.constraint(equalToConstant: 70),
         ])
 
@@ -349,7 +349,7 @@ import AVKit
 
             stage.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
             stage.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
-            stage.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 6),
+            stage.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 8),
 
             transportBar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
             transportBar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
@@ -358,7 +358,7 @@ import AVKit
             card.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
             card.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
             card.topAnchor.constraint(equalTo: transportBar.bottomAnchor, constant: 8),
-            card.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14),
+            card.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -16),
         ])
 
         try display(history, at: 0)

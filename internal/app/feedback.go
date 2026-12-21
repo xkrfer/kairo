@@ -100,13 +100,13 @@ func (c *Coordinator) showCard(img *image.NRGBA, display uint32, path string) {
 		theme.Apply()
 		tk := theme.TokensOf()
 		ui.Shortcut(0, ui.KeyEscape, c.dismissCard)
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12), s.Gap(10), s.Background(tk.BgContainer)).OnHover(hover).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12), s.Gap(12), s.Background(tk.BgContainer)).OnHover(hover).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
 				ui.Image(ui.NewBitmap(thumbnail(img, 256))).Fit(ui.Contain).Style(s.Width(124), s.Height(84)).DragDataFrom(func() transfer.Data { return c.dragImage(img) })
 				ui.Text(fmt.Sprintf("%d × %d px", img.Rect.Dx(), img.Rect.Dy())).Style(s.Grow(1), s.TextColor(tk.TextSecondary))
 				action.Button("×", action.ButtonProps{Size: theme.Small}).OnClick(c.dismissCard)
 			})
-			ui.Row().Style(s.Gap(5), s.Wrap(true)).Children(func() {
+			ui.Row().Style(s.Gap(4), s.Wrap(true)).Children(func() {
 				btn := func(key i18n.Key, fn func()) {
 					action.Button(tr(key), action.ButtonProps{Size: theme.Small}).OnClick(func() { c.dismissCard(); fn() })
 				}
@@ -160,8 +160,8 @@ func (c *Coordinator) ShowRecent() {
 						continue
 					}
 					thumb := thumbnail(small, 168)
-					ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Padding(6), s.Wrap(true)).Children(func() {
-						ui.Image(ui.NewBitmap(thumb)).Fit(ui.Contain).Style(s.Width(100), s.Height(66))
+					ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Padding(12, 4), s.Wrap(true)).Children(func() {
+						ui.Image(ui.NewBitmap(thumb)).Fit(ui.Contain).Style(s.Width(100), s.Height(68))
 						ui.Text(fmt.Sprintf("%d × %d", entry.Rect.Width, entry.Rect.Height)).Style(s.Grow(1), s.TextColor(tk.Text))
 						for _, key := range []i18n.Key{i18n.EditImage, i18n.ActionPin, i18n.ActionCopy, i18n.RemoveTile} {
 							action.Button(tr(key), action.ButtonProps{Size: theme.Small}).OnClick(func() {

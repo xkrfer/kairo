@@ -14,6 +14,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	"github.com/xkrfer/kairo/internal/bridge"
 	"github.com/xkrfer/kairo/internal/i18n"
+	"github.com/xkrfer/kairo/internal/spacing"
 )
 
 func (c *Coordinator) ManualTranslation() { c.inputTranslation("") }
@@ -142,7 +143,7 @@ func manualViewWithTarget(initial, targetLabel string, tr func(i18n.Key) string,
 		).Children(func() {
 			// Draggable header bar matching ResultPanel visual language.
 			ui.Row().DragWindow().Style(
-				s.Width(s.Fill), s.Height(46), s.Padding(0, 14), s.Gap(8),
+				s.Width(s.Fill), s.Height(48), s.Padding(0, spacing.Panel), s.Gap(8),
 				s.Align(s.Center), s.NoShrink(true),
 			).Children(func() {
 				ui.Box().Style(
@@ -161,13 +162,13 @@ func manualViewWithTarget(initial, targetLabel string, tr func(i18n.Key) string,
 						s.Height(22), s.Padding(0, 8), s.Radius(6), s.Align(s.Center), s.Gap(4),
 						s.Background(tk.FillQuaternary), s.NoShrink(true),
 					).Children(func() {
-						ui.Text("→ " + targetLabel).Style(
+						ui.Text("→ "+targetLabel).Style(
 							s.FontSize(11), s.FontWeight(500), s.TextColor(tk.TextSecondary), s.SingleLine(true),
 						)
 					})
 				}
 				closeBtn := ui.ButtonBase().Label(tr(i18n.PanelClose)).Style(
-					s.Width(26), s.Height(26), s.Radius(7),
+					s.Width(28), s.Height(28), s.Radius(7),
 					s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 					s.TextColor(tk.TextSecondary), s.Cursor(s.CursorPointer),
 					s.Hover(s.Background(tk.FillTertiary), s.TextColor(tk.Text)),
@@ -179,14 +180,14 @@ func manualViewWithTarget(initial, targetLabel string, tr func(i18n.Key) string,
 			})
 
 			// Elevated borderless text input card.
-			ui.Box().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(0, 14)).Children(func() {
+			ui.Box().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(0, spacing.Panel)).Children(func() {
 				ui.Column().Style(
 					s.Width(s.Fill), s.Height(s.Fill),
 					s.Radius(12), s.Background(cardBg),
 					s.BorderWidth(1), s.BorderColor(cardRim),
 					cardShadow,
 				).Children(func() {
-					ui.Box().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(6, 4, 2, 4)).Children(func() {
+					ui.Box().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(8, 4, 4, 4)).Children(func() {
 						field.TextArea(text, field.TextAreaProps{
 							Variant:     field.InputBorderless,
 							MinRows:     5,
@@ -196,7 +197,7 @@ func manualViewWithTarget(initial, targetLabel string, tr func(i18n.Key) string,
 					})
 					// Subtle inside-card footer: char count + quick clear.
 					ui.Row().Style(
-						s.Width(s.Fill), s.Height(28), s.Padding(0, 14, 6, 14),
+						s.Width(s.Fill), s.Height(28), s.Padding(0, spacing.Panel, spacing.Related, spacing.Panel),
 						s.Align(s.Center), s.Gap(8), s.NoShrink(true),
 					).Children(func() {
 						ui.Text(func() string {
@@ -216,12 +217,12 @@ func manualViewWithTarget(initial, targetLabel string, tr func(i18n.Key) string,
 						ui.Box().Style(s.Grow(1))
 						ui.Show(func() bool { return text.Get() != "" }, func() {
 							ui.ButtonBase().Style(
-								s.Height(20), s.Padding(0, 6), s.Radius(5),
+								s.Height(20), s.Padding(0, 8), s.Radius(5),
 								s.Align(s.Center), s.Justify(s.Center),
 								s.TextColor(tk.TextTertiary), s.Cursor(s.CursorPointer),
 								s.Hover(s.Background(tk.FillTertiary), s.TextColor(tk.TextSecondary)),
 							).OnClick(func() { text.Set("") }).Children(func() {
-								ui.Row().Style(s.Align(s.Center), s.Gap(3)).Children(func() {
+								ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
 									ui.Icon(lucide.X()).Style(s.FontSize(11))
 									ui.Text(zhEn("清空", "Clear")).Style(s.FontSize(11), s.FontWeight(500), s.SingleLine(true))
 								})
@@ -233,7 +234,7 @@ func manualViewWithTarget(initial, targetLabel string, tr func(i18n.Key) string,
 
 			// Right-aligned macOS action footer with Apple Blue primary CTA.
 			ui.Row().Style(
-				s.Width(s.Fill), s.Height(54), s.Padding(0, 14), s.Gap(8),
+				s.Width(s.Fill), s.Height(56), s.Padding(0, spacing.Panel), s.Gap(8),
 				s.Align(s.Center), s.NoShrink(true),
 			).Children(func() {
 				ui.Text(zhEn("Esc 取消", "Esc to cancel")).Style(
@@ -243,7 +244,7 @@ func manualViewWithTarget(initial, targetLabel string, tr func(i18n.Key) string,
 
 				// Secondary Cancel button.
 				ui.ButtonBase().Label(tr(i18n.ActionCancel)).Style(
-					s.Height(30), s.Padding(0, 14), s.Radius(8),
+					s.Height(32), s.Padding(0, 16), s.Radius(8),
 					s.Align(s.Center), s.Justify(s.Center),
 					s.Background(cancelBg), s.BorderWidth(1), s.BorderColor(cancelRim),
 					s.TextColor(tk.Text), s.Cursor(s.CursorPointer),
@@ -257,7 +258,7 @@ func manualViewWithTarget(initial, targetLabel string, tr func(i18n.Key) string,
 				ui.ButtonBase().Label(tr(i18n.PanelTitleTranslate)).Disabled(func() bool {
 					return strings.TrimSpace(text.Get()) == ""
 				}).Style(
-					s.Height(30), s.Padding(0, 12, 0, 14), s.Radius(8),
+					s.Height(32), s.Padding(0, 12, 0, 16), s.Radius(8),
 					s.Align(s.Center), s.Justify(s.Center),
 					s.Background(accent), s.TextColor(s.RGB(255, 255, 255)),
 					s.Cursor(s.CursorPointer),
@@ -265,11 +266,11 @@ func manualViewWithTarget(initial, targetLabel string, tr func(i18n.Key) string,
 					s.Pressed(s.Scale(0.97)),
 					s.Disabled(s.Background(accent.Alpha(0.38)), s.TextColor(s.RGBA(255, 255, 255, 0.72)), s.Cursor(s.CursorDefault)),
 				).OnClick(submit).Children(func() {
-					ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 						ui.Icon(lucide.Languages()).Style(s.FontSize(13.5))
 						ui.Text(tr(i18n.PanelTitleTranslate)).Style(s.FontSize(12.5), s.FontWeight(600), s.SingleLine(true))
 						ui.Box().Style(
-							s.Height(18), s.Padding(0, 5), s.Radius(4),
+							s.Height(18), s.Padding(0, 4), s.Radius(4),
 							s.Align(s.Center), s.Justify(s.Center),
 							s.Background(s.RGBA(255, 255, 255, 0.18)),
 						).Children(func() {

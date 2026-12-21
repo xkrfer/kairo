@@ -6,17 +6,19 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/xkrfer/kairo/internal/app"
+	"github.com/xkrfer/kairo/internal/spacing"
 )
 
 // Unified Settings layout metrics and design tokens.
 const (
 	tcSidebarWidth    float32 = 228
-	tcSidebarRowInset float32 = 10
+	tcSidebarRowInset float32 = spacing.Group
 	tcHeaderHeight    float32 = 52
-	tcPanePadX        float32 = 28
+	tcPanePadX        float32 = spacing.Section
 	tcCardRadius      float32 = 10
-	tcCardPadX        float32 = 16
-	tcCardPadY        float32 = 12
+	tcCardPadX        float32 = spacing.Panel
+	tcCardPadY        float32 = spacing.Group
+	tcControlHeight   float32 = 28
 	tcRowIconTile     float32 = 22
 	tcRowIconGlyph    float32 = 13
 	tcFormLabelWidth  float32 = 104

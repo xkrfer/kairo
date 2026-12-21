@@ -156,25 +156,29 @@ enum ClipShortcut: Int, CaseIterable {
         window.styleMask.remove(.resizable)
         let row = NSStackView(views: actions)
         row.orientation = .horizontal
-        row.spacing = 8
+        row.spacing = StudioSpacing.related
         let content = NSView()
         let extra = NSStackView(views: tools)
         extra.orientation = .horizontal
-        extra.spacing = 6
-        let offset: CGFloat = tools.isEmpty ? 0 : 36
-        let width = max(preview?.frame.width ?? 380, row.fittingSize.width + 32, extra.fittingSize.width + 32)
+        extra.spacing = StudioSpacing.related
+        let offset = tools.isEmpty ? 0 : StudioSpacing.rowHeight + StudioSpacing.group
+        let height = StudioSpacing.dockHeight + offset
+        let width = max(preview?.frame.width ?? 380, max(row.fittingSize.width, extra.fittingSize.width) + 2 * StudioSpacing.panel)
+        let rowFrame = CGRect(
+            x: StudioSpacing.panel, y: StudioSpacing.group,
+            width: width - 2 * StudioSpacing.panel, height: StudioSpacing.rowHeight)
         if !tools.isEmpty {
-            extra.frame = CGRect(x: 12, y: 10, width: width - 24, height: 32)
+            extra.frame = rowFrame
             content.addSubview(extra)
         }
-        row.frame = CGRect(x: 12, y: 10 + offset, width: width - 24, height: 32)
+        row.frame = rowFrame.offsetBy(dx: 0, dy: offset)
         content.addSubview(row)
         if let preview {
-            preview.frame.origin = CGPoint(x: (width - preview.frame.width) / 2, y: 52)
+            preview.frame.origin = CGPoint(x: (width - preview.frame.width) / 2, y: height)
             content.addSubview(preview)
         }
         window.contentView = content
-        window.setContentSize(CGSize(width: width, height: 52 + offset + (preview?.frame.height ?? 0)))
+        window.setContentSize(CGSize(width: width, height: height + (preview?.frame.height ?? 0)))
         if let screen = NSScreen.screens.first(where: {
             ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == display
         }) {
@@ -581,7 +585,7 @@ enum ClipShortcut: Int, CaseIterable {
         formatStack.translatesAutoresizingMaskIntoConstraints = false
         formatStack.orientation = .horizontal
         formatStack.alignment = .centerY
-        formatStack.spacing = 8
+        formatStack.spacing = StudioSpacing.related
 
         let copyBtn = StudioButton(
             variant: .subtlePill, title: text("复制", "Copy"), icon: .copy, iconSize: 13.5, showsTitle: true,
@@ -602,13 +606,13 @@ enum ClipShortcut: Int, CaseIterable {
         exportStack.translatesAutoresizingMaskIntoConstraints = false
         exportStack.orientation = .horizontal
         exportStack.alignment = .centerY
-        exportStack.spacing = 8
+        exportStack.spacing = StudioSpacing.related
 
         dock.addSubview(discardBtn)
         dock.addSubview(formatStack)
         dock.addSubview(exportStack)
         NSLayoutConstraint.activate([
-            dock.heightAnchor.constraint(equalToConstant: 54),
+            dock.heightAnchor.constraint(equalToConstant: StudioSpacing.dockHeight),
             discardBtn.leadingAnchor.constraint(equalTo: dock.leadingAnchor, constant: 16),
             discardBtn.centerYAnchor.constraint(equalTo: dock.centerYAnchor),
             formatStack.leadingAnchor.constraint(equalTo: discardBtn.trailingAnchor, constant: 16),

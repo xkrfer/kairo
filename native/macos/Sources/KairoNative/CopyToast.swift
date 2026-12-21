@@ -29,12 +29,12 @@ private func showToast(_ displayID: UInt32, _ message: UnsafePointer<CChar>?, wa
         let symbol = warning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
         let icon = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
         icon.contentTintColor = warning ? .systemOrange : .systemGreen
-        icon.frame = NSRect(x: 14, y: 10, width: 18, height: 18)
-        label.setFrameOrigin(NSPoint(x: 39, y: floor((38 - label.frame.height) / 2)))
+        icon.frame = NSRect(x: 16, y: 12, width: 16, height: 16)
+        label.setFrameOrigin(NSPoint(x: 40, y: floor((40 - label.frame.height) / 2)))
 
         let width = ceil(label.frame.maxX) + 16
         let area = screen.visibleFrame
-        let height: CGFloat = 38
+        let height: CGFloat = 40
         let frame = NSRect(x: round(area.midX - width / 2), y: area.maxY - 16 - height, width: width, height: height)
         let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
@@ -51,7 +51,7 @@ private func showToast(_ displayID: UInt32, _ message: UnsafePointer<CChar>?, wa
         background.material = .popover
         background.state = .active
         background.wantsLayer = true
-        background.layer?.cornerRadius = 19
+        background.layer?.cornerRadius = 20
         background.layer?.masksToBounds = true
         background.addSubview(icon)
         background.addSubview(label)

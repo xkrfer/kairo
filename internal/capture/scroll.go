@@ -410,7 +410,7 @@ func scrollBarView(p scrollBarProps) {
 		idlePillBg = s.Hex("#F5F7FC").Alpha(0.08)
 	}
 	vDivider := func() {
-		ui.Box().Style(s.Width(1), s.Height(18), s.Background(tk.Split), s.Margin(0, 2), s.NoShrink(true))
+		ui.Box().Style(s.Width(1), s.Height(18), s.Background(tk.Split), s.Margin(0, 4), s.NoShrink(true))
 	}
 	scrollIconBtn := func(svg *ui.SVG, key i18n.Key, active bool, disabled func() bool, onClick func()) {
 		title := p.tr(key)
@@ -430,7 +430,7 @@ func scrollBarView(p scrollBarProps) {
 			baseStyle = s.Of(baseStyle, s.Background(idlePillBg))
 		}
 		btn := ui.ButtonBase().Label(title).Style(
-			s.Direction(s.Horizontal), s.Height(28), s.Padding(0, 9), s.Gap(5), s.Radius(7),
+			s.Direction(s.Horizontal), s.Height(28), s.Padding(0, 8), s.Gap(4), s.Radius(7),
 			s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 			baseStyle,
 		).OnClick(p.onToggle)
@@ -476,7 +476,7 @@ func scrollBarView(p scrollBarProps) {
 		// Optional alert banner in single-row mode when a warning/pause notice is active.
 		ui.Show(func() bool { return !p.stacked && p.preview.Get() == nil && p.alertText.Get() != "" }, func() {
 			ui.Row().Style(
-				s.Width(s.Fill), s.Height(28), s.Align(s.Center), s.Padding(0, 10), s.Gap(6),
+				s.Width(s.Fill), s.Height(28), s.Align(s.Center), s.Padding(0, 8), s.Gap(4),
 				s.Radius(11, 11, 0, 0),
 				s.Background(s.Hex("#F59E0B").Alpha(0.10)),
 			).Children(func() {
@@ -487,7 +487,7 @@ func scrollBarView(p scrollBarProps) {
 		})
 		if p.stacked {
 			ui.Show(func() bool { return p.preview.Get() == nil }, func() {
-				ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Align(s.Center), s.Padding(0, 10), s.Gap(6)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Align(s.Center), s.Padding(0, 8), s.Gap(4)).Children(func() {
 					ui.Dynamic(statusDot)
 					ui.Text(p.status).Style(s.Grow(1), s.MinWidth(0), s.FontSize(11.5), s.SingleLine(true), s.TextColor(tk.TextSecondary))
 					ui.Text(func() string {
@@ -504,7 +504,7 @@ func scrollBarView(p scrollBarProps) {
 					ui.Box().Style(s.Grow(1))
 				})
 			}, func() {
-				ui.Row().Style(s.Width(s.Fill), s.Height(42), s.Align(s.Center), s.Padding(0, 10), s.Gap(6)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Height(42), s.Align(s.Center), s.Padding(0, 8), s.Gap(4)).Children(func() {
 					ui.Dynamic(statusDot)
 					ui.Text(p.status).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.FontWeight(500), s.SingleLine(true), s.TextColor(tk.Text))
 					ui.Textf("%d px", p.height).Style(s.FontSize(11), s.TextColor(tk.TextSecondary), s.NoShrink(true))
@@ -512,8 +512,8 @@ func scrollBarView(p scrollBarProps) {
 				})
 			})
 		} else {
-			ui.Row().Style(s.Width(s.Fill), s.Height(42), s.Align(s.Center), s.Padding(0, 10), s.Gap(5)).Children(func() {
-				ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Grow(1), s.MinWidth(0)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Height(42), s.Align(s.Center), s.Padding(0, 8), s.Gap(4)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(4), s.Grow(1), s.MinWidth(0)).Children(func() {
 					ui.Dynamic(statusDot)
 					ui.Text(func() string {
 						if p.preview.Get() != nil {

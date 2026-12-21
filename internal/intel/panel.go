@@ -25,6 +25,7 @@ import (
 	"github.com/xkrfer/kairo/internal/intel/ocr"
 	"github.com/xkrfer/kairo/internal/intel/translate"
 	"github.com/xkrfer/kairo/internal/loader"
+	"github.com/xkrfer/kairo/internal/spacing"
 	"github.com/xkrfer/kairo/internal/speechui"
 )
 
@@ -303,7 +304,7 @@ func (p *ResultPanel) iconTextButton(svg *ui.SVG, label string, variant action.B
 		hoverFg = appleAccentHover(tk)
 	}
 	b := ui.ButtonBase().Style(
-		s.Height(24), s.Padding(0, 7), s.Radius(6), s.Gap(4),
+		s.Height(24), s.Padding(0, 8), s.Radius(6), s.Gap(4),
 		s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 		s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.TextColor(fg),
 		s.Hover(s.Background(tk.FillTertiary), s.TextColor(hoverFg)),
@@ -430,7 +431,7 @@ func (p *ResultPanel) renderStatusStrip(tk *theme.Tokens) {
 	ui.Show(func() bool {
 		return p.loaderState.Get() != loader.StateIdle || p.status.Get() != ""
 	}, func() {
-		ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
 			ui.Show(func() bool { return p.loaderState.Get() != loader.StateIdle }, func() {
 				loader.View(p.loaderState, loader.Props{
 					Size: 18,
@@ -547,7 +548,7 @@ func (p *ResultPanel) detectSourceLangTag(text string) string {
 func (p *ResultPanel) splitTranslationView(tk *theme.Tokens) {
 	// Compact draggable top bar: Pin on left, target language + AI actions + Close on right.
 	ui.Row().DragWindow().Style(
-		s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Padding(12, 0, 0, 0),
+		s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(12, 0, 0, 0),
 	).Children(func() {
 		ui.Show(p.pinned, func() {
 			action.ActionIcon(lucide.PinOff(), action.ActionIconProps{
@@ -575,7 +576,7 @@ func (p *ResultPanel) splitTranslationView(tk *theme.Tokens) {
 			trigger := ui.ButtonBase().Style(
 				s.Height(24), s.Padding(0, 8), s.Radius(6),
 				s.Background(s.Transparent),
-				s.Align(s.Center), s.Gap(5), s.Cursor(s.CursorPointer),
+				s.Align(s.Center), s.Gap(4), s.Cursor(s.CursorPointer),
 				s.Hover(s.Background(tk.FillTertiary)),
 				s.Pressed(s.Background(tk.FillSecondary)),
 			).Disabled(func() bool { return p.source.Get() == "" }).OnClick(func() {
@@ -597,7 +598,7 @@ func (p *ResultPanel) splitTranslationView(tk *theme.Tokens) {
 				},
 				func() {
 					ui.ScrollView().Style(s.Width(164), s.MaxHeight(240)).Children(func() {
-						ui.Column().Style(s.Width(s.Fill), s.Padding(4), s.Gap(2)).Children(func() {
+						ui.Column().Style(s.Width(s.Fill), s.Padding(4), s.Gap(4)).Children(func() {
 							ui.Dynamic(func() {
 								current := p.target.Get()
 								for _, opt := range panelTargetOptions {
@@ -609,7 +610,7 @@ func (p *ResultPanel) splitTranslationView(tk *theme.Tokens) {
 									}
 									ui.ButtonBase().Style(
 										s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Radius(6),
-										s.Background(rowBg), s.Align(s.Center), s.Gap(6), s.Cursor(s.CursorPointer),
+										s.Background(rowBg), s.Align(s.Center), s.Gap(4), s.Cursor(s.CursorPointer),
 										s.Hover(s.Background(tk.FillQuaternary)),
 									).OnClick(func() {
 										p.targetMenuOpen.Set(false)
@@ -655,7 +656,7 @@ func (p *ResultPanel) splitTranslationView(tk *theme.Tokens) {
 					Style:     s.Padding(0),
 				},
 				func() {
-					ui.Column().Style(s.Width(160), s.Padding(4), s.Gap(2)).Children(func() {
+					ui.Column().Style(s.Width(160), s.Padding(4), s.Gap(4)).Children(func() {
 						ui.Dynamic(func() {
 							actionList := p.actions.Get()
 							if len(actionList) == 0 {
@@ -722,7 +723,7 @@ func (p *ResultPanel) emptyResult(tk *theme.Tokens) {
 func (p *ResultPanel) emptyOCRCard(tk *theme.Tokens) {
 	ui.Column().Style(
 		s.Width(s.Fill), s.Grow(1), s.Align(s.Center), s.Justify(s.Center),
-		s.Gap(6), s.Padding(20), s.Radius(11), s.Background(appleCardSurface(tk)),
+		s.Gap(4), s.Padding(24), s.Radius(11), s.Background(appleCardSurface(tk)),
 		s.BorderWidth(1), s.BorderColor(appleCardBorder(tk)), appleCardShadow(tk),
 	).Children(func() {
 		ui.Icon(lucide.ScanText()).Style(s.FontSize(22), s.TextColor(tk.TextTertiary), s.Margin(0, 0, 4, 0))
@@ -745,7 +746,7 @@ func (p *ResultPanel) continuousOCRRow(tk *theme.Tokens) {
 		}
 	})
 	label := func() string { return p.text(i18n.PanelContinuousOCR) }
-	ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Align(s.Center), s.Padding(0, 4), s.Gap(9)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Height(28), s.Align(s.Center), s.Gap(8)).Children(func() {
 		choice.Switch(p.continuousOCR, choice.SwitchProps{}).Label(label).Style(s.NoShrink(true))
 		ui.Text(label).Style(s.Grow(1), s.FontSize(12.5), s.FontWeight(500), s.TextColor(tk.Text))
 		ui.Text(func() string { return ocrStats(p.body.Get(), p.text(i18n.OCRStats)) }).Style(s.FontSize(11), s.TextColor(tk.TextTertiary), s.SingleLine(true))
@@ -771,7 +772,7 @@ func (p *ResultPanel) setPinned(pinned bool) {
 
 func (p *ResultPanel) noticeView(tk *theme.Tokens) {
 	ui.Column().Style(
-		s.Width(s.Fill), s.Height(s.Fill), s.Padding(16, 0, 4, 0), s.Gap(14), s.Justify(s.SpaceBetween),
+		s.Width(s.Fill), s.Height(s.Fill), s.Padding(16, 0, 4, 0), s.Gap(16), s.Justify(s.SpaceBetween),
 	).Children(func() {
 		ui.Row().DragWindow().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(12)).Children(func() {
 			ui.Dynamic(func() {
@@ -824,7 +825,7 @@ func (p *ResultPanel) noticeView(tk *theme.Tokens) {
 					)
 				})
 				ui.ButtonBase().Style(
-					s.Height(28), s.MinWidth(84), s.Padding(0, 14), s.Radius(7),
+					s.Height(28), s.MinWidth(84), s.Padding(0, 16), s.Radius(7),
 					s.Background(appleAccent(tk)),
 					s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
 					s.Hover(s.Background(appleAccentHover(tk))),
@@ -859,8 +860,8 @@ func (p *ResultPanel) view() {
 	ui.Column().Style(
 		s.Width(s.Fill),
 		s.Height(s.Fill),
-		s.Padding(0, 14, 12, 14),
-		s.Gap(10),
+		s.Padding(0, spacing.Panel, spacing.Group, spacing.Panel),
+		s.Gap(spacing.Related),
 		s.Background(s.Transparent),
 		s.Radius(16),
 		s.BorderWidth(1),
@@ -876,7 +877,7 @@ func (p *ResultPanel) panelContents(tk *theme.Tokens) {
 			p.splitTranslationView(tk)
 		}, func() {
 			// Minimal draggable top bar: Pin on left, segmented action switcher (or clean title), Close on right.
-			ui.Row().DragWindow().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(12, 0, 2, 0), s.NoShrink(true)).Children(func() {
+			ui.Row().DragWindow().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(8, 0, 0, 0), s.NoShrink(true)).Children(func() {
 				ui.Show(p.pinned, func() {
 					action.ActionIcon(lucide.PinOff(), action.ActionIconProps{
 						Size:   theme.Small,
@@ -896,8 +897,8 @@ func (p *ResultPanel) panelContents(tk *theme.Tokens) {
 
 				ui.Show(func() bool { return p.actionText.Get() != "" && p.showSource.Get() }, func() {
 					ui.Row().Style(
-						s.Padding(3), s.Radius(9), s.Background(appleSegmentTrack(tk)),
-						s.Align(s.Center), s.Gap(2), s.Wrap(true),
+						s.Padding(4), s.Radius(9), s.Background(appleSegmentTrack(tk)),
+						s.Align(s.Center), s.Gap(4), s.Wrap(true),
 					).Children(func() {
 						ui.Dynamic(func() {
 							actionList := p.actions.Get()
@@ -913,8 +914,8 @@ func (p *ResultPanel) panelContents(tk *theme.Tokens) {
 								label := p.actionLabel(item)
 								selected := item.ID == activeID
 								btnAttrs := []s.Attr{
-									s.Height(26), s.Padding(0, 10), s.Radius(6.5),
-									s.Align(s.Center), s.Gap(5), s.Cursor(s.CursorPointer),
+									s.Height(28), s.Padding(0, 8), s.Radius(6.5),
+									s.Align(s.Center), s.Gap(4), s.Cursor(s.CursorPointer),
 									applePress(),
 								}
 								textColor := tk.TextSecondary
@@ -965,13 +966,13 @@ func (p *ResultPanel) panelContents(tk *theme.Tokens) {
 				})
 			})
 
-			ui.Show(p.ocrMode, func() { p.continuousOCRRow(tk); p.visionActions() })
+			ui.Show(p.ocrMode, func() { p.continuousOCRRow(tk) })
 
 			// Compact segmented actions strip for OCR results (where source is not separate).
 			ui.Show(func() bool { return p.actionText.Get() != "" && !p.showSource.Get() }, func() {
 				ui.Row().Style(
-					s.Padding(2), s.Radius(8), s.Background(tk.FillQuaternary),
-					s.Align(s.Center), s.Gap(2), s.Wrap(true),
+					s.Padding(4), s.Radius(8), s.Background(tk.FillQuaternary),
+					s.Align(s.Center), s.Gap(4), s.Wrap(true),
 				).Children(func() {
 					ui.Dynamic(func() {
 						actionList := p.actions.Get()
@@ -985,8 +986,8 @@ func (p *ResultPanel) panelContents(tk *theme.Tokens) {
 							item := item
 							label := p.actionLabel(item)
 							ui.ButtonBase().Style(
-								s.Height(26), s.Padding(0, 10), s.Radius(6),
-								s.Align(s.Center), s.Gap(5), s.Cursor(s.CursorPointer),
+								s.Height(24), s.Padding(0, 8), s.Radius(6),
+								s.Align(s.Center), s.Gap(4), s.Cursor(s.CursorPointer),
 								s.Hover(s.Background(tk.FillTertiary)),
 							).OnClick(func() {
 								source := p.actionText.Peek()
@@ -1010,11 +1011,11 @@ func (p *ResultPanel) panelContents(tk *theme.Tokens) {
 				// Barcode / QR interactive cards shown as an independent section.
 				ui.Show(func() bool { return len(p.barcodes.Get()) > 0 }, func() {
 					ui.Column().Style(
-						s.Width(s.Fill), s.Gap(6), s.Padding(8, 10),
+						s.Width(s.Fill), s.Gap(4), s.Padding(8, 12),
 						s.Radius(8), s.Background(tk.BgLayout),
 						s.BorderWidth(1), s.BorderColor(tk.BorderSecondary),
 					).Children(func() {
-						ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
 							ui.Icon(lucide.QrCode()).Style(s.FontSize(13), s.TextColor(tk.TextSecondary))
 							ui.Text(func() string { return p.text(i18n.PanelBarcodes) }).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(tk.TextSecondary))
 						})
@@ -1022,7 +1023,7 @@ func (p *ResultPanel) panelContents(tk *theme.Tokens) {
 							codes := p.barcodes.Get()
 							for _, code := range codes {
 								code := code
-								ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
+								ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4), s.Wrap(true)).Children(func() {
 									ui.Text(code).Selectable().Style(s.FontSize(12), s.TextColor(tk.Text), s.Grow(1))
 									action.ActionIcon(lucide.Copy(), action.ActionIconProps{
 										Size:  theme.Small,
@@ -1051,7 +1052,7 @@ func (p *ResultPanel) panelContents(tk *theme.Tokens) {
 				// Compact quoted source strip when showing AI action output.
 				ui.Show(func() bool { return p.showSource.Get() && p.source.Get() != "" }, func() {
 					ui.Row().Style(
-						s.Width(s.Fill), s.Padding(8, 11), s.Gap(8), s.Radius(9),
+						s.Width(s.Fill), s.Padding(8, 12), s.Gap(8), s.Radius(9),
 						s.Background(appleQuoteSurface(tk)), s.Align(s.Center),
 					).Children(func() {
 						ui.Box().Style(
@@ -1074,7 +1075,7 @@ func (p *ResultPanel) qrResultView(tk *theme.Tokens) {
 	ui.Show(func() bool { return len(p.barcodes.Get()) == 0 && p.noText.Get() }, func() {
 		ui.Column().Style(
 			s.Width(s.Fill), s.Grow(1), s.Align(s.Center), s.Justify(s.Center),
-			s.Gap(8), s.Padding(20), s.Radius(11), s.Background(appleCardSurface(tk)),
+			s.Gap(8), s.Padding(24), s.Radius(11), s.Background(appleCardSurface(tk)),
 			s.BorderWidth(1), s.BorderColor(appleCardBorder(tk)), appleCardShadow(tk),
 		).Children(func() {
 			ui.Icon(lucide.QrCode()).Style(s.FontSize(22), s.TextColor(tk.TextTertiary))
@@ -1084,7 +1085,7 @@ func (p *ResultPanel) qrResultView(tk *theme.Tokens) {
 		})
 	}, func() {
 		ui.Column().Style(
-			s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(12, 14, 10, 14), s.Gap(8),
+			s.Width(s.Fill), s.Grow(1), s.MinHeight(0), resultCardSpacing(),
 			s.Radius(11), s.Background(appleCardSurface(tk)),
 			s.BorderWidth(1), s.BorderColor(appleCardBorder(tk)),
 			appleCardShadow(tk),
@@ -1110,7 +1111,7 @@ func (p *ResultPanel) qrResultView(tk *theme.Tokens) {
 				})
 			})
 			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tk.Split))
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
 				ui.Dynamic(func() {
 					codes := p.barcodes.Get()
 					if len(codes) > 1 {
@@ -1134,9 +1135,9 @@ func (p *ResultPanel) qrResultView(tk *theme.Tokens) {
 					})
 					if bridge.IsAllowedWebURL(code) {
 						ui.ButtonBase().Style(
-							s.Height(26), s.Padding(0, 10), s.Radius(6.5),
+							s.Height(28), s.Padding(0, 8), s.Radius(6.5),
 							s.Background(appleAccent(tk)), s.TextColor(s.RGB(255, 255, 255)),
-							s.Align(s.Center), s.Justify(s.Center), s.Gap(5), s.Cursor(s.CursorPointer),
+							s.Align(s.Center), s.Justify(s.Center), s.Gap(4), s.Cursor(s.CursorPointer),
 							s.Hover(s.Background(appleAccentHover(tk))), applePress(),
 						).OnClick(func() {
 							if cb := p.callbacksSnapshot(); cb.OnOpenURL != nil {
@@ -1155,6 +1156,16 @@ func (p *ResultPanel) qrResultView(tk *theme.Tokens) {
 	})
 }
 
+// The parent already supplies the gap between related controls. Add only the
+// difference at the start of the result group, once for both translation panes.
+func resultGroupMargin() s.Attr {
+	return s.Margin(spacing.Group-spacing.Related, 0, 0, 0)
+}
+
+func resultCardSpacing() s.Attr {
+	return s.Of(s.Padding(spacing.Group, spacing.Panel), s.Gap(spacing.Related), resultGroupMargin())
+}
+
 func (p *ResultPanel) resultCard(tk *theme.Tokens) {
 	var excerpt ui.Element
 	preferredText := func() string {
@@ -1171,12 +1182,20 @@ func (p *ResultPanel) resultCard(tk *theme.Tokens) {
 	}
 	// Grounded main result surface card.
 	ui.Column().Style(
-		s.Width(s.Fill), s.Grow(1), s.Padding(12, 14, 10, 14), s.Gap(8),
+		s.Width(s.Fill), s.Grow(1), s.MinHeight(0), resultCardSpacing(),
 		s.Radius(11), s.Background(appleCardSurface(tk)),
 		s.BorderWidth(1), s.BorderColor(appleCardBorder(tk)),
 		appleCardShadow(tk),
 	).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(10)).Children(func() {
+		// Keep the format controls together when localized labels need a second row.
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
+			ui.Row().Style(s.Height(28), s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
+				ui.Icon(lucide.FileText()).Style(s.FontSize(16), s.TextColor(tk.TextTertiary), s.NoShrink(true))
+				ui.Text(p.text(i18n.PanelOCRResult)).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(tk.TextTertiary), s.SingleLine(true))
+			})
+			p.visionFormatControls(tk)
+		})
+		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12)).Children(func() {
 			p.originalPane(tk)
 			ui.ScrollView().TrackScroll(p.resultScroll).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
 				ui.Show(func() bool { return p.body.Get() != "" }, func() {
@@ -1210,7 +1229,7 @@ func (p *ResultPanel) resultCard(tk *theme.Tokens) {
 			})
 		})
 		// Grounded bottom action row inside the result card.
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4), s.Wrap(true), s.NoShrink(true)).Children(func() {
 			p.speechButton("body", preferredText)
 			copyBody := func() {
 				body := preferredText()
@@ -1235,6 +1254,7 @@ func (p *ResultPanel) resultCard(tk *theme.Tokens) {
 			}, func() {
 				action.ActionIcon(lucide.Copy(), action.ActionIconProps{Size: theme.Small, Title: p.textNow(i18n.PanelCopy)}).OnClick(copyBody)
 			})
+			p.visionTableActions()
 			ui.Show(func() bool { return p.activeActionID.Get() != "" && p.actionText.Get() != "" }, func() {
 				action.ActionIcon(lucide.RotateCw(), action.ActionIconProps{
 					Size:  theme.Small,
@@ -1560,40 +1580,83 @@ func (p *ResultPanel) showVisionText() {
 	p.actionText.Set(text)
 }
 
-func (p *ResultPanel) visionActions() {
+func (p *ResultPanel) visionFormatControls(tk *theme.Tokens) {
 	ui.Dynamic(func() {
 		layout := p.visionLayout.Get()
 		if layout.Lines == "" {
 			return
 		}
-		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Height(28), s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
+			ui.Text(p.text(i18n.PanelFormat)).Style(s.FontSize(11.5), s.TextColor(tk.TextTertiary), s.SingleLine(true), s.NoShrink(true))
 			if p.vision != nil {
-				key := i18n.OCRCode
-				if p.codeMode.Get() {
-					key = i18n.OCRProse
+				selected := p.codeMode.Get()
+				attrs := []s.Attr{
+					s.Height(28), s.Padding(0, 8), s.Radius(7), s.Align(s.Center), s.Gap(4),
+					s.Cursor(s.CursorPointer), s.NoShrink(true), applePress(),
 				}
-				p.iconTextButton(lucide.Code2(), p.text(key), action.Default, p.toggleCode).Disabled(p.ocrBusy)
+				textColor := tk.TextSecondary
+				fontWeight := 500
+				if selected {
+					attrs = append(attrs, s.Background(tk.FillTertiary))
+					textColor = tk.Text
+					fontWeight = 600
+				} else {
+					attrs = append(attrs, s.Background(s.Transparent), s.Hover(s.Background(tk.FillTertiary)))
+				}
+				ui.ButtonBase().Style(attrs...).OnClick(p.toggleCode).Disabled(p.ocrBusy).Children(func() {
+					ui.Icon(lucide.Code2()).Style(s.FontSize(14), s.TextColor(textColor), s.NoShrink(true))
+					ui.Text(p.text(i18n.OCRCodeMode)).Style(s.FontSize(12), s.FontWeight(fontWeight), s.TextColor(textColor), s.SingleLine(true))
+				})
 			}
 			if p.codeMode.Get() && (p.vision == nil || p.vision.beforeMerged == "") {
 				return
 			}
-			label := i18n.OriginalLines
-			if p.keepLines.Get() {
-				label = i18n.MergeLines
+			selected := p.keepLines.Get()
+			attrs := []s.Attr{
+				s.Height(28), s.Padding(0, 8), s.Radius(7), s.Align(s.Center), s.Gap(4),
+				s.Cursor(s.CursorPointer), s.NoShrink(true), applePress(),
 			}
-			p.iconTextButton(lucide.ScanText(), p.text(label), action.Default, func() { p.keepLines.Set(!p.keepLines.Peek()); p.showVisionText() })
-			if layout.TSV != "" {
-				copyButton := func(label i18n.Key, data string) {
-					p.iconTextButton(lucide.Copy(), p.text(label), action.Default, func() {
-						if copyText := p.callbacksSnapshot().OnCopy; copyText != nil {
-							copyText(data)
-							p.status.Set(p.textNow(i18n.PanelCopied))
-						}
-					})
+			textColor := tk.TextSecondary
+			fontWeight := 500
+			if selected {
+				attrs = append(attrs, s.Background(tk.FillTertiary))
+				textColor = tk.Text
+				fontWeight = 600
+			} else {
+				attrs = append(attrs, s.Background(s.Transparent), s.Hover(s.Background(tk.FillTertiary)))
+			}
+			ui.ButtonBase().Style(attrs...).OnClick(func() { p.keepLines.Set(!p.keepLines.Peek()); p.showVisionText() }).Children(func() {
+				ui.Icon(lucide.ScanText()).Style(s.FontSize(14), s.TextColor(textColor), s.NoShrink(true))
+				ui.Text(p.text(i18n.OCRKeepLines)).Style(s.FontSize(12), s.FontWeight(fontWeight), s.TextColor(textColor), s.SingleLine(true))
+			})
+		})
+	})
+}
+
+func (p *ResultPanel) visionTableActions() {
+	size := ui.Current().Size()
+	ui.Dynamic(func() {
+		layout := p.visionLayout.Get()
+		if layout.TSV == "" || (p.codeMode.Get() && (p.vision == nil || p.vision.beforeMerged == "")) {
+			return
+		}
+		// At minimum width, leave room for the completion status beside the
+		// table actions so it doesn't take a third row away from the text.
+		icon := lucide.Copy()
+		if size.Get().Width < 460 {
+			icon = nil
+		}
+		copyButton := func(label i18n.Key, data string) {
+			p.iconTextButton(icon, p.text(label), action.Default, func() {
+				if copyText := p.callbacksSnapshot().OnCopy; copyText != nil {
+					copyText(data)
+					p.status.Set(p.textNow(i18n.PanelCopied))
 				}
-				copyButton(i18n.CopyTable, layout.Markdown)
-				copyButton(i18n.CopyTSV, layout.TSV)
-			}
+			})
+		}
+		ui.Row().Style(s.Gap(4), s.NoShrink(true)).Children(func() {
+			copyButton(i18n.CopyTable, layout.Markdown)
+			copyButton(i18n.CopyTSV, layout.TSV)
 		})
 	})
 }

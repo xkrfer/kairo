@@ -16,6 +16,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	"github.com/xkrfer/kairo/internal/annotate"
 	"github.com/xkrfer/kairo/internal/i18n"
+	"github.com/xkrfer/kairo/internal/spacing"
 )
 
 // The source is already flattened. History only describes edits made in
@@ -257,7 +258,7 @@ func imageEditor(ctx context.Context, src *image.NRGBA, bundle *i18n.Manager, cl
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(stageBg)).Children(func() {
 			// Top primary toolbar.
 			ui.Row().Style(
-				s.Width(s.Fill), s.Height(46), s.Padding(0, 14), s.Gap(2),
+				s.Width(s.Fill), s.Height(48), s.Padding(0, spacing.Panel), s.Gap(4),
 				s.Align(s.Center), s.Background(chromeBg), s.NoShrink(true),
 			).Children(func() {
 				ui.DynamicOn(tool.Get, func(cur i18n.Key) {
@@ -291,7 +292,7 @@ func imageEditor(ctx context.Context, src *image.NRGBA, bundle *i18n.Manager, cl
 				iconBtn(lucide.Trash2(), i18n.ToolClear, tr(i18n.ToolClear), false, func() bool { rev.Get(); return index == 0 }, clearAll)
 				vDivider()
 				ui.Row().Style(
-					s.Height(26), s.Padding(0, 3), s.Gap(2), s.Radius(7), s.Align(s.Center),
+					s.Height(28), s.Padding(0, 4), s.Gap(4), s.Radius(7), s.Align(s.Center),
 					s.Background(tk.FillQuaternary), s.BorderWidth(1), s.BorderColor(tk.Split), s.NoShrink(true),
 				).Children(func() {
 					zoomStep := func(delta int) {
@@ -310,7 +311,7 @@ func imageEditor(ctx context.Context, src *image.NRGBA, bundle *i18n.Manager, cl
 					}
 					zBtn("−", zhEn("缩小", "Zoom Out"), func() { zoomStep(-25) })
 					resetZoom := ui.ButtonBase().Style(
-						s.Height(20), s.Padding(0, 5), s.Radius(5), s.Align(s.Center), s.Justify(s.Center),
+						s.Height(20), s.Padding(0, 4), s.Radius(5), s.Align(s.Center), s.Justify(s.Center),
 						s.TextColor(tk.Text), s.Cursor(s.CursorPointer), s.Hover(s.Background(tk.FillTertiary)),
 					).OnClick(func() { zoomPct.Set(100) }).Children(func() {
 						ui.Textf("%d%%", zoomPct).Style(s.FontSize(11), s.FontWeight(500), s.SingleLine(true))
@@ -323,7 +324,7 @@ func imageEditor(ctx context.Context, src *image.NRGBA, bundle *i18n.Manager, cl
 
 			// Contextual style / crop strip.
 			ui.Row().Style(
-				s.Width(s.Fill), s.Height(36), s.Padding(0, 14), s.Gap(8),
+				s.Width(s.Fill), s.Height(36), s.Padding(0, spacing.Panel), s.Gap(8),
 				s.Align(s.Center), s.Background(subBg), s.NoShrink(true),
 			).Children(func() {
 				ui.Dynamic(func() {
@@ -534,7 +535,7 @@ func imageEditor(ctx context.Context, src *image.NRGBA, bundle *i18n.Manager, cl
 			// Bottom layered action dock.
 			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tk.Split), s.NoShrink(true))
 			ui.Row().Style(
-				s.Width(s.Fill), s.Height(52), s.Padding(0, 14), s.Gap(8),
+				s.Width(s.Fill), s.Height(52), s.Padding(0, spacing.Panel), s.Gap(8),
 				s.Align(s.Center), s.Background(chromeBg), s.NoShrink(true),
 			).Children(func() {
 				// Left: live output pixel readout + optional status notice.
@@ -561,7 +562,7 @@ func imageEditor(ctx context.Context, src *image.NRGBA, bundle *i18n.Manager, cl
 				}
 
 				// Secondary utility actions (compact icon buttons with tooltips & labels).
-				ui.Row().Style(s.Align(s.Center), s.Gap(2), s.NoShrink(true)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
 					iconBtn(lucide.ScanText(), i18n.ActionOCR, tr(i18n.ActionOCR), false, nil, func() { output(i18n.ActionOCR) })
 					iconBtn(lucide.Plus(), i18n.AddShelf, tr(i18n.AddShelf), false, nil, func() { output(i18n.AddShelf) })
 					iconBtn(lucide.Pin(), i18n.ActionPin, tr(i18n.ActionPin), false, nil, func() { output(i18n.ActionPin) })

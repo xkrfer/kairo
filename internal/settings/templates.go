@@ -89,7 +89,7 @@ func (w *Window) templateFields(d templateDraft, def capture.BackdropTemplate) {
 	row(i18n.SettingsTemplateName, func() { input(d.name, 210) })
 	row(i18n.SettingsTemplateGradient, func() { choice.Switch(d.gradient, choice.SwitchProps{Size: theme.Small}) })
 	row(i18n.SettingsTemplateColors, func() {
-		ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 			colorInput(d.start)
 			ui.Show(d.gradient, func() { colorInput(d.end) })
 		})
@@ -98,9 +98,9 @@ func (w *Window) templateFields(d templateDraft, def capture.BackdropTemplate) {
 	row(i18n.SettingsTemplateRadius, func() { w.intStepper(d.radius, 0, 40, 2, " pt") })
 	row(i18n.SettingsTemplateBlur, func() { w.intStepper(d.blur, 0, 64, 4, " pt") })
 	row(i18n.SettingsTemplateOffset, func() { w.intStepper(d.offset, 0, 32, 2, " pt") })
-	row(i18n.SettingsTemplateShadow, func() { ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() { colorInput(d.shadow) }) })
+	row(i18n.SettingsTemplateShadow, func() { ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() { colorInput(d.shadow) }) })
 	w.cardDivider()
-	ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Padding(10, tcCardPadX)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Padding(tcCardPadY, tcCardPadX)).Children(func() {
 		w.smallButton(w.tr(i18n.SettingsTemplateReset), func() {
 			d.name.Set(def.Name)
 			d.gradient.Set(def.Gradient)

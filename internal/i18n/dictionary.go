@@ -158,6 +158,8 @@ const (
 	CopyTSV             Key = "ocr.copyTSV"
 	OCRCode             Key = "ocr.code"
 	OCRProse            Key = "ocr.prose"
+	OCRCodeMode         Key = "ocr.codeMode"
+	OCRKeepLines        Key = "ocr.keepLines"
 	OCRStats            Key = "ocr.stats"
 	OCREditTranslate    Key = "ocr.editTranslate"
 	OCROriginal         Key = "ocr.original"
@@ -218,6 +220,8 @@ const (
 	PanelTargetAuto        Key = "panel.targetAuto"
 	PanelTargetChinese     Key = "panel.targetChinese"
 	PanelTargetEnglish     Key = "panel.targetEnglish"
+	PanelFormat            Key = "panel.format"
+	PanelOCRResult         Key = "panel.ocrResult"
 	PanelTitleOCR          Key = "panel.title.ocr"
 	PanelTitleTranslate    Key = "panel.title.translate"
 	PanelTitleAI           Key = "panel.title.ai"
@@ -518,7 +522,7 @@ const (
 )
 
 var allKeys = []Key{
-	OCRCode, OCRProse, OCRStats, OCREditTranslate,
+	OCRCode, OCRProse, OCRCodeMode, OCRKeepLines, OCRStats, OCREditTranslate,
 	OCROriginal, OCRHideOriginal, OCRRetry, OCRSendTo, OCRPinImage,
 	ApplyTile, RestoreTile, CollageScale, RemoveTile, EditCollage,
 	LanguageSettings,
@@ -554,7 +558,7 @@ var allKeys = []Key{
 	PinCompare, PinFit,
 	PanelPin, PanelUnpin, PanelClose, PanelCopy, PanelCopyAll, PanelCopied, PanelExplain, PanelSummarize, PanelPolish, PanelCode,
 	PanelOriginal, PanelTranslation, PanelTargetAuto, PanelTargetChinese, PanelTargetEnglish,
-	PanelTitleOCR, PanelTitleTranslate, PanelTitleAI, PanelTitleSelection, PanelTitlePermissions,
+	PanelFormat, PanelOCRResult, PanelTitleOCR, PanelTitleTranslate, PanelTitleAI, PanelTitleSelection, PanelTitlePermissions,
 	PanelStreaming, PanelThinking, PanelTranslating, PanelRecognizing, PanelGenerating, PanelDone, PanelOCRFailed, PanelNoText, PanelCaptureFailed, PanelNoDisplay, PanelEncodeFailed,
 	PanelModelFailed, PanelTranslateFailed, PanelNoSelection, PanelSaved, PanelNativeMissing,
 	PanelPermissionGuide, PanelPermissionGranted, PanelPermissionDenied,
@@ -746,6 +750,8 @@ var dictionaries = map[Locale]map[Key]string{
 		OriginalLines:       "保留原行",
 		OCRCode:             "代码重识",
 		OCRProse:            "恢复常规识别",
+		OCRCodeMode:         "代码模式",
+		OCRKeepLines:        "保留换行",
 		OCRStats:            "%d 行 · %d 字",
 		OCROriginal:         "对照原图",
 		OCRHideOriginal:     "收起原图",
@@ -828,6 +834,8 @@ var dictionaries = map[Locale]map[Key]string{
 		PanelTargetAuto:        "自动",
 		PanelTargetChinese:     "中文",
 		PanelTargetEnglish:     "English",
+		PanelFormat:            "格式",
+		PanelOCRResult:         "识别结果",
 		PanelTitleOCR:          "OCR 识别",
 		PanelTitleTranslate:    "翻译",
 		PanelTitleAI:           "AI 解读",
@@ -1246,6 +1254,8 @@ var dictionaries = map[Locale]map[Key]string{
 		OriginalLines:       "Keep lines",
 		OCRCode:             "Read as Code",
 		OCRProse:            "Restore Text",
+		OCRCodeMode:         "Code mode",
+		OCRKeepLines:        "Keep line breaks",
 		OCRStats:            "%d lines · %d chars",
 		OCROriginal:         "View Image",
 		OCRHideOriginal:     "Hide Image",
@@ -1328,6 +1338,8 @@ var dictionaries = map[Locale]map[Key]string{
 		PanelTargetAuto:        "Auto",
 		PanelTargetChinese:     "Chinese",
 		PanelTargetEnglish:     "English",
+		PanelFormat:            "Format",
+		PanelOCRResult:         "Recognition result",
 		PanelTitleOCR:          "OCR",
 		PanelTitleTranslate:    "Translate",
 		PanelTitleAI:           "AI",

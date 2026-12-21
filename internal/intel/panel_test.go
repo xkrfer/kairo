@@ -107,14 +107,14 @@ func TestVisionActionsSwitchInputAndExport(t *testing.T) {
 	p.SetCallbacks(ResultPanelCallbacks{OnCopy: func(s string) { copied = s }})
 	v := ui.NewTester(p.view, 500, 440)
 	defer v.Close()
-	if err := v.Click("保留原行"); err != nil || p.actionText.Peek() != p.originalText {
+	if err := v.Click("保留换行"); err != nil || p.actionText.Peek() != p.originalText {
 		t.Fatalf("original lines unavailable: %v", err)
 	}
 	v.Frame()
 	if err := v.Click("复制 TSV"); err != nil || copied != "A\tB" {
 		t.Fatalf("wrong TSV: %q %v", copied, err)
 	}
-	if err := v.Click("合并段落"); err != nil || p.body.Peek() != p.mergedText {
+	if err := v.Click("保留换行"); err != nil || p.body.Peek() != p.mergedText {
 		t.Fatalf("lost paragraphs: %v", err)
 	}
 }
@@ -192,12 +192,12 @@ func TestCodeReplacesOnlyLatestExcerpt(t *testing.T) {
 		}
 		v.Frame()
 	}
-	click("代码重识")
+	click("代码模式")
 	if p.body.Peek() != "前文"+OCRSeparator+"  err_ID" || v.HasText("复制 TSV") {
 		t.Fatal(v.Texts())
 	}
-	click("保留原行")
-	click("恢复常规识别")
+	click("保留换行")
+	click("代码模式")
 	if p.actionText.Peek() != "前\n文"+OCRSeparator+"error\nid" || !v.HasText("复制 TSV") {
 		t.Fatal(v.Texts())
 	}

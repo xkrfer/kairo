@@ -90,7 +90,7 @@ func TestOverlaySelectionInteraction(t *testing.T) {
 }
 
 func TestUploadToolbar(t *testing.T) {
-	for _, width := range []int{900, 630} {
+	for _, width := range []int{900, 680, 646, 645, 630, 614} {
 		var uploaded Selection
 		o := &Overlay{
 			bundle:    i18n.NewManager("zh-CN", nil),
@@ -100,7 +100,11 @@ func TestUploadToolbar(t *testing.T) {
 		}
 		v := ui.NewTester(func() { o.view(Point{X: 130, Y: 120}) }, float32(width), 600)
 		v.Drag(ui.Point{X: 140, Y: 110}, ui.Point{X: 430, Y: 220})
-		if width == 630 {
+		copyRect, ok := v.Find(o.textNow(i18n.ActionCopy))
+		if !ok || copyRect.X+copyRect.W > float32(width)-4 {
+			t.Errorf("%d: copy button outside toolbar: %+v", width, copyRect)
+		}
+		if width < 646 {
 			if err := v.Click("更多工具"); err != nil {
 				t.Fatal(err)
 			}
@@ -138,7 +142,7 @@ func TestToolbarQRButton(t *testing.T) {
 }
 
 func TestLoupeAvoidsToolbarAndSizeLabel(t *testing.T) {
-	bar := ui.Rect{X: 114, Y: 288, W: 606, H: 42}
+	bar := ui.Rect{X: 114, Y: 288, W: overlayToolbarMaxW, H: overlayToolbarMainH}
 	label := ui.Rect{X: 400, Y: 81, W: 86, H: 21}
 	for _, pt := range []ui.Point{{X: 600, Y: 170}, {X: 720, Y: 280}, {X: 890, Y: 598}, {X: 2, Y: 2}} {
 		box, ok := loupeBounds(pt.X, pt.Y, 168, 206, 900, 600, bar, label)

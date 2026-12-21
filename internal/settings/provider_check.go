@@ -36,7 +36,7 @@ func (w *Window) providerTest(d *providerDraft) {
 		}
 		model.Set(d.models[0].ID)
 	})
-	ui.Column().Style(s.Width(s.Fill), s.Padding(11, tcCardPadX), s.Gap(8)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(8)).Children(func() {
 		ui.Show(func() bool { d.modelsRev.Get(); return len(d.models) > 1 }, func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(16)).Children(func() {
 				ui.Text(func() string { return w.tr(i18n.SettingsCheckModel) }).Style(s.Width(tcFormLabelWidth), s.NoShrink(true), s.FontSize(13), s.FontWeight(500), s.TextColor(theme.TokensOf().Text))
@@ -72,7 +72,7 @@ func (w *Window) providerTest(d *providerDraft) {
 func (w *Window) speechTest(provider string) {
 	d := w.speech
 	w.settingsCard(func() {
-		ui.Box().Style(s.Width(s.Fill), s.Padding(12, 16)).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX)).Children(func() {
 			w.checkRow(true, func() {
 				d.zh.Get()
 				d.en.Get()
@@ -189,7 +189,7 @@ func (w *Window) checkRow(speech bool, dependencies func(), hint func() string, 
 		}()
 	}
 	tk := theme.TokensOf()
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
 		ui.Text(func() string {
 			if speech && state.Get() == bridge.PlaybackPlaying {
 				return hint()

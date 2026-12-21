@@ -289,9 +289,8 @@ import AppKit
         let text = title.trimmingCharacters(in: .whitespaces) as NSString
         let attrs: [NSAttributedString.Key: Any] = [.font: font ?? NSFont.systemFont(ofSize: 12, weight: .medium)]
         let textW = ceil(text.size(withAttributes: attrs).width)
-        let padX: CGFloat = variant == .primaryPill ? 13 : 10
-        let iconW: CGFloat = lucideIcon == nil ? 0 : iconSize + 6
-        return NSSize(width: padX * 2 + iconW + textW, height: height)
+        let iconW: CGFloat = lucideIcon == nil ? 0 : iconSize + StudioSpacing.inline
+        return NSSize(width: StudioSpacing.group * 2 + iconW + textW, height: height)
     }
 
     private func tintedImage(_ img: NSImage, color: NSColor) -> NSImage {
@@ -394,7 +393,7 @@ import AppKit
             .foregroundColor: fg,
         ]
         let textSize = label.size(withAttributes: attrs)
-        let gap: CGFloat = iconImg == nil ? 0 : 5
+        let gap: CGFloat = iconImg == nil ? 0 : StudioSpacing.inline
         let totalW = (iconImg == nil ? 0 : iconSize) + gap + textSize.width
         var x = (bounds.width - totalW) / 2
         if let iconImg {
@@ -405,6 +404,16 @@ import AppKit
         let ty = (bounds.height - textSize.height) / 2
         label.draw(at: CGPoint(x: x, y: ty), withAttributes: attrs)
     }
+}
+
+// In points, matching the logical spacing scale in internal/spacing.
+enum StudioSpacing {
+    static let inline: CGFloat = 4
+    static let related = 2 * inline
+    static let group = 3 * inline
+    static let panel = 4 * inline
+    static let rowHeight: CGFloat = 32
+    static let dockHeight = rowHeight + 2 * group
 }
 
 @MainActor enum StudioChrome {

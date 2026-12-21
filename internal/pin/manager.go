@@ -550,7 +550,7 @@ func (p *Pin) view() {
 			// file drag target.
 			view := ui.Current()
 			ui.Show(func() bool { return view.Modifiers()&ui.Alt != 0 }, func() {
-				ui.Box().Style(s.Position(s.Absolute), s.Top(4), s.Right(4), s.Background(s.RGBA(0, 0, 0, .75)), s.Radius(6), s.Padding(5, 8)).DragDataFrom(func() transfer.Data { return p.cb.OnDrag(p.Image()) }).Children(func() { ui.Text("PNG ↗").Style(s.TextColor(s.RGB(255, 255, 255)), s.FontSize(12)) })
+				ui.Box().Style(s.Position(s.Absolute), s.Top(8), s.Right(8), s.Background(s.RGBA(0, 0, 0, .75)), s.Radius(6), s.Padding(4, 8)).DragDataFrom(func() transfer.Data { return p.cb.OnDrag(p.Image()) }).Children(func() { ui.Text("PNG ↗").Style(s.TextColor(s.RGB(255, 255, 255)), s.FontSize(12)) })
 			})
 		}
 		// Bottom-right proportional resize grip (16x16 corner handle).

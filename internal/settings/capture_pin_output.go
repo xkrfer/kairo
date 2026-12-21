@@ -110,7 +110,7 @@ func (w *Window) rowDivider() {
 func (w *Window) plainRow(title, desc string, control func()) {
 	tk := theme.TokensOf()
 	ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Align(s.Center), s.Gap(16)).Children(func() {
-		ui.Column().Style(s.Grow(1), s.MinWidth(120), s.Gap(2)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(120), s.Gap(4)).Children(func() {
 			ui.Text(title).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(tk.Text), s.SingleLine(true))
 			if desc != "" {
 				ui.Text(desc).Style(s.FontSize(11.5), s.LineHeight(1.35), s.TextColor(tk.TextSecondary))
@@ -188,7 +188,7 @@ func (w *Window) pinSection() {
 			w.rowDivider()
 			w.plainRow("默认不透明度", "", func() {
 				tk := theme.TokensOf()
-				ui.Row().Style(s.Width(210), s.Align(s.Center), s.Gap(10), s.NoShrink(true)).Children(func() {
+				ui.Row().Style(s.Width(210), s.Align(s.Center), s.Gap(12), s.NoShrink(true)).Children(func() {
 					choice.Slider(w.pinOpacity, choice.SliderProps{Min: 0.2, Max: 1.0, Step: 0.05}).Style(s.Grow(1))
 					ui.Text(func() string {
 						return fmt.Sprintf("%d%%", int(w.pinOpacity.Get()*100+0.5))

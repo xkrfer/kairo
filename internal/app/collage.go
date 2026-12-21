@@ -16,6 +16,7 @@ import (
 	"github.com/xkrfer/kairo/internal/capture"
 	"github.com/xkrfer/kairo/internal/i18n"
 	"github.com/xkrfer/kairo/internal/pin"
+	"github.com/xkrfer/kairo/internal/spacing"
 	xdraw "golang.org/x/image/draw"
 )
 
@@ -160,12 +161,12 @@ func (c *Coordinator) collageView(input []*image.NRGBA, closeWindow func()) func
 				return
 			}
 			ui.Shortcut(0, ui.KeyEscape, closeWindow)
-			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tk.BgContainer), s.Padding(14), s.Gap(10)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tk.BgContainer), s.Padding(spacing.Panel), s.Gap(spacing.Panel)).Children(func() {
 				p := plan()
 				btn := func(label string, fn func()) {
 					action.Button(label, action.ButtonProps{Size: theme.Small}).OnClick(func() { fn(); change() })
 				}
-				ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
+				ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
 					btn(tr(i18n.JoinDown), func() { columns = 1 })
 					btn(tr(i18n.JoinAcross), func() { columns = len(items) })
 					btn(fmt.Sprintf("%s · %d", tr(i18n.JoinGrid), columns), func() { columns = columns%len(items) + 1 })
@@ -176,7 +177,7 @@ func (c *Coordinator) collageView(input []*image.NRGBA, closeWindow func()) func
 					btn(fmt.Sprintf("%s · %d", tr(i18n.SettingsTemplateRadius), radius), func() { radius = (radius + 4) % 36 })
 					btn(fmt.Sprintf("%s · %d%%", tr(i18n.CollageScale), percent), func() { percent = percent%200 + 25 })
 				})
-				ui.Row().Style(s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.Gap(8), s.Wrap(true), s.Align(s.Center)).Children(func() {
 					ui.Text(fmt.Sprintf("#%d", selected+1)).Style(s.TextColor(tk.TextSecondary))
 					btn(tr(i18n.EditImage), func() { editing = true })
 					btn(tr(i18n.PinRotateCW), func() { items[selected] = pin.Rotate90CW(items[selected]) })
@@ -197,7 +198,7 @@ func (c *Coordinator) collageView(input []*image.NRGBA, closeWindow func()) func
 				ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12)).Children(func() {
 					ui.ScrollView().Style(s.Width(192), s.Height(s.Fill)).Children(func() {
 						for i, img := range items {
-							ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(3)).Children(func() {
+							ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(4)).Children(func() {
 								variant := action.Default
 								if i == selected {
 									variant = action.Primary

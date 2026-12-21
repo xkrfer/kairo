@@ -87,7 +87,7 @@ func (w *Window) translationList() {
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(12), s.Align(s.Center)).Children(func() {
 			iconBadge(lucide.Languages(), macTeal, 28, 15, 7)
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
 				ui.Text(w.tr(i18n.SettingsTranslateEngine)).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(tk.Text))
 				ui.Text(func() string {
 					if len(options) == 0 {
@@ -119,10 +119,10 @@ func (w *Window) translationList() {
 				}
 				overlay.Popover(btn, open, overlay.PopoverProps{Placement: overlay.Bottom, Style: s.Padding(4)}, func() {
 					layout.ScrollArea(layout.ScrollAreaProps{Fade: true}, func() {
-						ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+						ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 							for _, opt := range options {
 								used := added[opt.ref]
-								ui.ButtonBase().Style(s.Width(s.Fill), s.Padding(7, 9), s.Radius(6), s.Align(s.Center), s.Gap(8), s.Hover(s.Background(tk.FillTertiary))).Disabled(used).OnClick(func() { open.Set(false); w.addTranslationModel(opt.ref) }).Children(func() {
+								ui.ButtonBase().Style(s.Width(s.Fill), s.Padding(8), s.Radius(6), s.Align(s.Center), s.Gap(8), s.Hover(s.Background(tk.FillTertiary))).Disabled(used).OnClick(func() { open.Set(false); w.addTranslationModel(opt.ref) }).Children(func() {
 									name := opt.model
 									if opt.id != name {
 										name += " (" + opt.id + ")"
@@ -145,7 +145,7 @@ func (w *Window) translationList() {
 			if !ok {
 				opt = translationOption{row.ref, w.tr(i18n.TranslateMissing), row.ref, row.ref}
 			}
-			ui.Row().Style(s.Width(s.Fill), s.Padding(10, 16), s.Gap(10), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(12), s.Align(s.Center)).Children(func() {
 				ui.Text(opt.provider).Style(s.FontSize(12.5), s.MaxWidth(146), s.SingleLine(true), s.TextColor(tk.TextSecondary))
 				ui.Text("/").Style(s.TextColor(tk.TextTertiary))
 				label := ui.Text(opt.model).Style(s.Grow(1), s.MinWidth(0), s.FontSize(13), s.FontWeight(500), s.SingleLine(true), s.TextColor(func() s.Color {

@@ -23,6 +23,7 @@ import (
 	"github.com/xkrfer/kairo/internal/annotate"
 	"github.com/xkrfer/kairo/internal/bridge"
 	"github.com/xkrfer/kairo/internal/i18n"
+	"github.com/xkrfer/kairo/internal/spacing"
 )
 
 // OverlayMode selects what happens after a selection is released.
@@ -170,10 +171,12 @@ var overlayColorPresets = []overlayColorPreset{
 }
 
 const (
-	overlayToolbarMainH = 42
+	overlayToolbarMainH = 44
 	overlayToolbarSubH  = 36
-	overlayToolbarGap   = 6
-	overlayToolbarMaxW  = 606
+	overlayToolbarGap   = spacing.Related
+	overlayToolbarMaxW  = 640
+	toolbarButtonSize   = 30
+	toolbarButtonGap    = spacing.Inline
 )
 
 // ShowOverlay opens a transparent overlay covering bounds and renders frame on a ui.Canvas.
@@ -409,7 +412,8 @@ func toolbarButtonStyle(dark bool, key i18n.Key, active bool) s.Attr {
 
 func (o *Overlay) toolbarIcon(btn ui.Element, svg *ui.SVG, key i18n.Key, active bool) ui.Element {
 	title := o.textNow(key)
-	btn.Label(title).Style(s.Width(30), s.Height(30), s.Radius(7), s.Align(s.Center), s.Justify(s.Center),
+	// Share a width deficit across all actions rather than clipping Copy.
+	btn.Label(title).Style(s.Width(toolbarButtonSize), s.Height(toolbarButtonSize), s.Shrink(1), s.MinWidth(0), s.Radius(7), s.Align(s.Center), s.Justify(s.Center),
 		toolbarButtonStyle(theme.TokensOf().Dark, key, active))
 	btn.Children(func() { ui.Icon(svg).Style(s.FontSize(18)) })
 	overlay.Tooltip(btn, title, overlay.TooltipProps{})
@@ -512,9 +516,8 @@ func (o *Overlay) view(initial Point) {
 		}
 		return activeTool.Get() != "" || selectedID.Get() != "" || backdropPanel.Get()
 	})
-	// One extra 30 pt action and its gap; keep Copy at the right edge.
-	const uploadWidth = overlayToolbarMaxW + 32
-	uploadInline := o.callbacks.OnUpload != nil && logicalW >= uploadWidth+8
+	// Keep the existing breakpoint for moving Upload into More Tools.
+	uploadInline := o.callbacks.OnUpload != nil && logicalW >= 646
 	toolbarBounds := ui.NewMemo(func() ui.Rect {
 		if scrolling.Get() || o.mode != ModeAnnotate || draggingSelSig.Get() || !hasSel.Get() {
 			return ui.Rect{}
@@ -523,10 +526,11 @@ func (o *Overlay) view(initial Point) {
 		if showStyleBar.Get() {
 			h += overlayToolbarGap + overlayToolbarSubH
 		}
-		w := minFloat(overlayToolbarMaxW, maxF(220, logicalW-8))
+		maxWidth := float32(overlayToolbarMaxW)
 		if uploadInline {
-			w = uploadWidth
+			maxWidth += toolbarButtonSize + toolbarButtonGap
 		}
+		w := minFloat(maxWidth, maxF(220, logicalW-8))
 		return toolbarBoundsFor(selRect.Get(), logicalW, logicalH, w, h)
 	})
 	overToolbar := func(x, y float32) bool {
@@ -1249,8 +1253,8 @@ func (o *Overlay) view(initial Point) {
 		root.Repaint()
 		initial := Selection{
 			SkipWatermark: hideStamp.Peek(),
-			Watermark: o.opts.Watermark,
-			Image:     baseCrop, Rect: pxRect, DisplayID: initialFrame.DisplayID,
+			Watermark:     o.opts.Watermark,
+			Image:         baseCrop, Rect: pxRect, DisplayID: initialFrame.DisplayID,
 			ScaleFactor: initialFrame.ScaleFactor, DisplayBounds: o.mapper.Bounds,
 			ExportScale: exportScale.Peek(), Backdrop: templateOptions(templates, backdropID.Peek(), initialFrame.ScaleFactor),
 		}
@@ -1828,7 +1832,7 @@ func (o *Overlay) view(initial Point) {
 					s.Width(s.Fill),
 					s.Height(overlayToolbarMainH),
 					s.Padding(0, 8),
-					s.Gap(2),
+					s.Gap(toolbarButtonGap),
 					s.Radius(12),
 					s.Align(s.Center),
 					s.Background(barBg),
@@ -2006,8 +2010,8 @@ func (o *Overlay) view(initial Point) {
 				// Contextual style sub-bar: only shown when drawing, an annotation is selected, or Backdrop panel is open.
 				ui.Show(showStyleBar, func() {
 					subBar := ui.Column().Style(
-						s.Padding(6, 10),
-						s.Gap(6),
+						s.Padding(4, 12),
+						s.Gap(4),
 						s.Radius(10),
 						s.Background(barBg),
 						s.BorderWidth(1),
@@ -2016,7 +2020,7 @@ func (o *Overlay) view(initial Point) {
 					)
 					subBar.Children(func() {
 						ui.Show(backdropPanel, func() {
-							ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
+							ui.Row().Style(s.Align(s.Center), s.Gap(4), s.Wrap(true)).Children(func() {
 								ui.Text("模板").Style(s.FontSize(10.5), s.TextColor(tk.TextSecondary), s.NoShrink(true))
 								ui.Dynamic(func() {
 									curID := backdropID.Get()
@@ -2059,7 +2063,7 @@ func (o *Overlay) view(initial Point) {
 									for _, pct := range []int{100, 75, 50, 25} {
 										pct := pct
 										ui.ButtonBase().Style(
-											s.Height(21), s.Padding(0, 6), s.Radius(5),
+											s.Height(21), s.Padding(0, 8), s.Radius(5),
 											s.Align(s.Center), s.Justify(s.Center),
 											toolbarButtonStyle(tk.Dark, i18n.ToolBackdrop, pct == curScale),
 										).OnClick(func() {
@@ -2072,7 +2076,7 @@ func (o *Overlay) view(initial Point) {
 								})
 							})
 						}, func() {
-							ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+							ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
 								ui.Dynamic(func() {
 									selected := colorIndex.Get()
 									for i, preset := range overlayColorPresets {
@@ -2112,7 +2116,7 @@ func (o *Overlay) view(initial Point) {
 								})
 								// Opacity cycle pill (100% / 60% / 30%) for translucent annotations.
 								ui.ButtonBase().Style(
-									s.Height(22), s.Padding(0, 7), s.Radius(6),
+									s.Height(22), s.Padding(0, 8), s.Radius(6),
 									s.Background(tk.FillQuaternary),
 									s.Align(s.Center), s.Justify(s.Center),
 									s.Cursor(s.CursorPointer),
@@ -2219,7 +2223,7 @@ func (o *Overlay) view(initial Point) {
 				s.Background(s.RGBA(18, 18, 22, 0.22)),
 				s.BorderWidth(1), s.BorderColor(s.RGBA(10, 132, 255, 0.5)),
 				s.Radius(4),
-				s.Padding(2, 5),
+				s.Padding(4),
 				s.Cursor(s.CursorText),
 			).Children(func() {
 				ui.Dynamic(func() {
@@ -2310,20 +2314,20 @@ func captureTools(open *ui.Signal[bool], groups []moreMenuGroup, maxHeight float
 		}
 	}
 	renderGrid := func() {
-		ui.Row().Style(s.Align(s.Stretch), s.Gap(6)).Children(func() {
+		ui.Row().Style(s.Align(s.Stretch), s.Gap(8)).Children(func() {
 			for idx, g := range groups {
 				if idx > 0 {
-					ui.Box().Style(s.Width(1), s.Background(tk.Split), s.Margin(4, 2))
+					ui.Box().Style(s.Width(1), s.Background(tk.Split), s.Margin(4))
 				}
-				ui.Column().Style(s.Width(g.width), s.Gap(1)).Children(func() {
+				ui.Column().Style(s.Width(g.width)).Children(func() {
 					ui.Text(g.title).Style(
-						s.Height(headerH), s.Padding(3, 8, 2, 8),
+						s.Height(headerH), s.Padding(4, 8),
 						s.FontSize(11), s.FontWeight(600), s.TextColor(tk.TextTertiary),
 						s.SingleLine(true),
 					)
 					for _, it := range g.items {
 						if it.Divider {
-							ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tk.Split), s.Margin(4, 6))
+							ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tk.Split), s.Margin(4, 8))
 							continue
 						}
 						it := it
@@ -2335,7 +2339,7 @@ func captureTools(open *ui.Signal[bool], groups []moreMenuGroup, maxHeight float
 							fg = tk.TextDisabled
 						}
 						m.Item().Key(it.Key).Disabled(it.Disabled).Style(
-							s.Width(s.Fill), s.Height(rowH), s.Padding(3, 8), s.Radius(6),
+							s.Width(s.Fill), s.Height(rowH), s.Padding(4, 8), s.Radius(6),
 							s.Focused(s.Background(tk.FillTertiary)), s.Hover(s.Background(tk.FillTertiary)),
 						).OnClick(func() { onChoose(it.Key) }).Children(func() {
 							ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {

@@ -13,10 +13,11 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	"github.com/xkrfer/kairo/internal/i18n"
 	"github.com/xkrfer/kairo/internal/loader"
+	"github.com/xkrfer/kairo/internal/spacing"
 )
 
 func (p *ResultPanel) translationCards(tk *theme.Tokens) {
-	ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(10), s.Align(s.Stretch)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(spacing.Panel), resultGroupMargin(), s.Align(s.Stretch)).Children(func() {
 		column := func(children func()) {
 			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(s.Fill)).Children(children)
 		}
@@ -30,7 +31,10 @@ func (p *ResultPanel) translationCards(tk *theme.Tokens) {
 // Use identical header and text metrics for both columns, including OCR and
 // pending states. Long provider names never push the first line down.
 func (p *ResultPanel) translationCard(tk *theme.Tokens, card TranslationCard, source bool) {
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12, 14, 10, 14), s.Gap(8), s.Radius(11), s.Background(appleCardSurface(tk)), s.BorderWidth(1), s.BorderColor(appleCardBorder(tk)), appleCardShadow(tk)).Children(func() {
+	ui.Column().Style(
+		s.Width(s.Fill), s.Height(s.Fill), s.Padding(spacing.Group, spacing.Panel), s.Gap(spacing.Related),
+		s.Radius(11), s.Background(appleCardSurface(tk)), s.BorderWidth(1), s.BorderColor(appleCardBorder(tk)), appleCardShadow(tk),
+	).Children(func() {
 		switchable := !source && len(card.Options) > 1
 		var header ui.Element
 		if switchable {
@@ -40,7 +44,7 @@ func (p *ResultPanel) translationCard(tk *theme.Tokens, card TranslationCard, so
 		} else {
 			header = ui.Row()
 		}
-		header.Style(s.Width(s.Fill), s.Height(18), s.NoShrink(true), s.Gap(6), s.Align(s.Center)).Children(func() {
+		header.Style(s.Width(s.Fill), s.Height(20), s.NoShrink(true), s.Gap(4), s.Align(s.Center)).Children(func() {
 			if switchable {
 				ui.Icon(lucide.ChevronDown()).Style(s.FontSize(13), s.TextColor(tk.TextSecondary), s.NoShrink(true))
 			}
@@ -145,11 +149,11 @@ func (p *ResultPanel) translationModelMenu(tk *theme.Tokens, trigger ui.Element,
 	open := p.modelMenuOpen
 	overlay.Popover(trigger, open, overlay.PopoverProps{Placement: overlay.Bottom, Style: s.Padding(4)}, func() {
 		ui.ScrollView().Style(s.Width(254), s.MaxHeight(196)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 				for _, option := range card.Options {
 					label := option.modelLabel()
 					selected := option.ID == card.ID
-					row := ui.ButtonBase().Style(s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Radius(6), s.Align(s.Center), s.Gap(6), s.Cursor(s.CursorPointer), s.Hover(s.Background(tk.FillTertiary))).OnClick(func() {
+					row := ui.ButtonBase().Style(s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Radius(6), s.Align(s.Center), s.Gap(4), s.Cursor(s.CursorPointer), s.Hover(s.Background(tk.FillTertiary))).OnClick(func() {
 						open.Set(false)
 						if !selected {
 							p.switchModel(option.ID)
@@ -193,15 +197,15 @@ func (p *ResultPanel) textActions(id string, value func() string) {
 }
 
 func (p *ResultPanel) selectionNoticeView(tk *theme.Tokens) {
-	ui.Row().DragWindow().Style(s.Width(s.Fill), s.Padding(12, 0, 2, 0), s.Align(s.Center)).Children(func() {
+	ui.Row().DragWindow().Style(s.Width(s.Fill), s.Padding(12, 0, 4, 0), s.Align(s.Center)).Children(func() {
 		ui.Text(p.title).Style(s.Grow(1), s.FontSize(13), s.FontWeight(600), s.TextColor(tk.TextSecondary))
 		action.ActionIcon(lucide.X(), action.ActionIconProps{Size: theme.Small, Title: p.text(i18n.PanelClose)}).OnClick(p.Hide)
 	})
-	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(6), s.Padding(10, 14), s.Radius(11), s.Background(appleCardSurface(tk)), s.BorderWidth(1), s.BorderColor(appleCardBorder(tk)), appleCardShadow(tk)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(4), s.Padding(12, 16), s.Radius(11), s.Background(appleCardSurface(tk)), s.BorderWidth(1), s.BorderColor(appleCardBorder(tk)), appleCardShadow(tk)).Children(func() {
 		ui.Icon(lucide.TextSelect()).Style(s.FontSize(22), s.TextColor(tk.TextTertiary), s.Margin(0, 0, 4, 0))
 		ui.Text(p.status).Style(s.FontWeight(600), s.FontSize(14), s.TextColor(tk.Text))
 		ui.Text(p.noticeHint).Style(s.FontSize(12), s.TextColor(tk.TextSecondary), s.TextAlign(s.Center), s.LineHeight(1.45))
-		ui.ButtonBase().Style(s.Padding(0, 12), s.Height(28), s.Margin(6, 0, 0, 0), s.Align(s.Center), s.Gap(5), s.Radius(7), s.Background(appleAccent(tk)), s.Cursor(s.CursorPointer), applePress()).OnClick(func() {
+		ui.ButtonBase().Style(s.Padding(0, 12), s.Height(28), s.Margin(8, 0, 0, 0), s.Align(s.Center), s.Gap(4), s.Radius(7), s.Background(appleAccent(tk)), s.Cursor(s.CursorPointer), applePress()).OnClick(func() {
 			p.cbMu.RLock()
 			fn := p.noticeAction
 			p.cbMu.RUnlock()
