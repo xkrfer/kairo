@@ -177,6 +177,12 @@ final class LivePinStreamGroup: NSObject, SCStreamDelegate, SCStreamOutput, @unc
     var lastFrame: CVPixelBuffer?
     var lastCGImage: CGImage?
     var lastContentBounds: LivePinNormalizedRect = .full
+    /// `SCWindow.frame` reported by `SCShareableContent` when the stream started.
+    var reportedWindowFrame: CGRect?
+    /// Backing scale factor of the display hosting the captured window.
+    var reportedWindowScale: CGFloat = 2.0
+    /// True logical source size reported by `SCStream` (`contentRect.size / contentScale`).
+    var lastActualLogicalSize: CGSize?
     var debounceTask: Task<Void, Never>?
     /// L2 fixed-Space timer (runs on `LivePinPool.frameQueue`).
     var spaceTimer: DispatchSourceTimer?
@@ -185,6 +191,11 @@ final class LivePinStreamGroup: NSObject, SCStreamDelegate, SCStreamOutput, @unc
     var suppressOcclusion = false
     /// Window IDs currently held in `LivePinOcclusionGuard` by this group.
     var suppressedWindows: Set<UInt32> = []
+    /// Window IDs scheduled to be acquired after the capture overlay settles.
+    var pendingSuppressedWindows: Set<UInt32> = []
+    /// Delayed acquisition task so occlusion suppression never fires while
+    /// `Kairo Capture` is still occluding the target window.
+    var occlusionDelayTask: Task<Void, Never>?
     private let spaceCaptureLock = NSLock()
     private var spaceCaptureInFlight = false
 
@@ -194,6 +205,9 @@ final class LivePinStreamGroup: NSObject, SCStreamDelegate, SCStreamOutput, @unc
     /// Invoked on the frame queue with the newest frame, surface, and
     /// normalized content bounds within the pixel buffer.
     var onFrame: ((CVPixelBuffer, IOSurface?, LivePinNormalizedRect) -> Void)?
+    /// Invoked on the frame queue when `SCStream` reports the captured source's
+    /// true logical size (which may exceed `SCWindow.frame` on fullscreen apps).
+    var onActualLogicalSize: ((CGSize) -> Void)?
     /// Invoked on the frame queue with the newest L2 fixed-Space CGImage.
     var onCGImage: ((CGImage) -> Void)?
     /// Invoked when the stream reports an unexpected stop.
@@ -234,36 +248,87 @@ final class LivePinStreamGroup: NSObject, SCStreamDelegate, SCStreamOutput, @unc
               let status = info[.status] as? Int,
               status == SCFrameStatus.complete.rawValue,
               let pixelBuffer = sampleBuffer.imageBuffer else { return }
-        let contentBounds = Self.extractContentBounds(info: info, pixelBuffer: pixelBuffer)
+        let metrics = Self.extractFrameMetrics(info: info, pixelBuffer: pixelBuffer)
+        let contentBounds = metrics.contentBounds
         lastFrame = pixelBuffer
         lastContentBounds = contentBounds
+        if let logical = metrics.logicalSize {
+            lastActualLogicalSize = logical
+            onActualLogicalSize?(logical)
+        }
         let surface = CVPixelBufferGetIOSurface(pixelBuffer)?.takeUnretainedValue()
         onFrame?(pixelBuffer, surface, contentBounds)
     }
 
+    /// Reconciles `SCWindow.frame` with the true logical backing-store size
+    /// reported by `SCStream` (`contentRect.size / contentScale`). On macOS
+    /// fullscreen apps (e.g. Chrome fullscreen), `SCWindow.frame` excludes the
+    /// detached top toolbar (`y = 88, h = 812`) while `SCStream` captures the
+    /// full backing store (`y = 0, h = 900`).
+    static func resolvedWindowFrame(reported: CGRect, capturedLogicalSize: CGSize) -> CGRect {
+        guard capturedLogicalSize.width >= 1, capturedLogicalSize.height >= 1 else {
+            return reported
+        }
+        let dW = capturedLogicalSize.width - reported.width
+        let dH = capturedLogicalSize.height - reported.height
+        if abs(dW) <= 2 && abs(dH) <= 2 {
+            return reported
+        }
+        return CGRect(
+            x: reported.origin.x - max(0, dW),
+            y: reported.origin.y - max(0, dH),
+            width: capturedLogicalSize.width,
+            height: capturedLogicalSize.height
+        )
+    }
+
+    /// True screen-space logical frame of the captured `.window` source, if known.
+    var actualWindowFrame: CGRect? {
+        guard let reported = reportedWindowFrame else { return nil }
+        guard let logical = lastActualLogicalSize else { return reported }
+        return Self.resolvedWindowFrame(reported: reported, capturedLogicalSize: logical)
+    }
+
     /// Computes normalized (0...1, top-left) bounds of actual source content
-    /// inside `pixelBuffer` from `SCStreamFrameInfo.contentRect` + `.scaleFactor`.
-    static func extractContentBounds(info: [SCStreamFrameInfo: Any],
-                                     pixelBuffer: CVPixelBuffer) -> LivePinNormalizedRect {
+    /// inside `pixelBuffer` and the true logical source size from
+    /// `SCStreamFrameInfo.contentRect`, `.scaleFactor`, and `.contentScale`.
+    static func extractFrameMetrics(info: [SCStreamFrameInfo: Any],
+                                    pixelBuffer: CVPixelBuffer) -> (contentBounds: LivePinNormalizedRect, logicalSize: CGSize?) {
         let pbW = Double(CVPixelBufferGetWidth(pixelBuffer))
         let pbH = Double(CVPixelBufferGetHeight(pixelBuffer))
         guard pbW > 0, pbH > 0,
-              let rectDict = info[.contentRect] as? NSDictionary else { return .full }
+              let rectDict = info[.contentRect] as? NSDictionary else { return (.full, nil) }
         var cr = CGRect.zero
         guard CGRectMakeWithDictionaryRepresentation(rectDict, &cr),
-              cr.width > 0, cr.height > 0 else { return .full }
+              cr.width > 0, cr.height > 0 else { return (.full, nil) }
         let scale: Double
         if let n = info[.scaleFactor] as? NSNumber, n.doubleValue > 0 {
             scale = n.doubleValue
         } else {
             scale = 1.0
         }
-        return LivePinNormalizedRect(
+        let bounds = LivePinNormalizedRect(
             x: Double(cr.origin.x) * scale / pbW,
             y: Double(cr.origin.y) * scale / pbH,
             w: Double(cr.size.width) * scale / pbW,
             h: Double(cr.size.height) * scale / pbH
         ).clamped()
+        let logicalSize: CGSize?
+        if let cs = info[.contentScale] as? NSNumber, cs.doubleValue > 0 {
+            let lw = Double(cr.size.width) / cs.doubleValue
+            let lh = Double(cr.size.height) / cs.doubleValue
+            logicalSize = (lw >= 1 && lh >= 1) ? CGSize(width: lw, height: lh) : nil
+        } else {
+            logicalSize = nil
+        }
+        return (bounds, logicalSize)
+    }
+
+    /// Computes normalized (0...1, top-left) bounds of actual source content
+    /// inside `pixelBuffer` from `SCStreamFrameInfo.contentRect` + `.scaleFactor`.
+    static func extractContentBounds(info: [SCStreamFrameInfo: Any],
+                                     pixelBuffer: CVPixelBuffer) -> LivePinNormalizedRect {
+        extractFrameMetrics(info: info, pixelBuffer: pixelBuffer).contentBounds
     }
 
     func snapshotRGBA(normalizedRect: LivePinNormalizedRect = .full) -> (buffer: UnsafeMutableRawPointer?, width: Int32, height: Int32)? {
@@ -420,6 +485,30 @@ func livePinRGBA(from cgImage: CGImage) -> (buffer: UnsafeMutableRawPointer?, wi
         scheduleAdaptiveResize(group)
     }
 
+    func setNormalizedRect(_ rect: LivePinNormalizedRect, id: Int64, key: LivePinSourceKey) {
+        guard let group = groups[key], let consumer = group.core.consumer(id: id) else { return }
+        let clamped = rect.clamped()
+        guard consumer.normalizedRect != clamped else { return }
+        consumer.normalizedRect = clamped
+        scheduleAdaptiveResize(group)
+    }
+
+    /// Updates a `.window` stream's physical source dimensions when `SCStream`
+    /// reveals a backing store larger than `SCWindow.frame` (e.g. fullscreen
+    /// Chrome), removing pillarbox padding on the next configuration update.
+    func updateSourceLogicalSize(_ logicalSize: CGSize, for key: LivePinSourceKey) {
+        guard case .window = key, let group = groups[key] else { return }
+        let scale = group.reportedWindowScale > 0 ? group.reportedWindowScale : 2.0
+        let trueW = max(64, Int((logicalSize.width * scale).rounded()))
+        let trueH = max(64, Int((logicalSize.height * scale).rounded()))
+        guard abs(trueW - group.core.sourceWidth) > 4 || abs(trueH - group.core.sourceHeight) > 4 else {
+            return
+        }
+        group.core.sourceWidth = trueW
+        group.core.sourceHeight = trueH
+        scheduleAdaptiveResize(group)
+    }
+
     func snapshot(for key: LivePinSourceKey,
                   normalizedRect: LivePinNormalizedRect = .full) -> (buffer: UnsafeMutableRawPointer?, width: Int32, height: Int32)? {
         groups[key]?.snapshotRGBA(normalizedRect: normalizedRect)
@@ -444,23 +533,70 @@ func livePinRGBA(from cgImage: CGImage) -> (buffer: UnsafeMutableRawPointer?, wi
         }
     }
 
+    /// Settle duration after the fullscreen capture overlay leaves WindowServer
+    /// so target apps (Chrome / Electron) receive `NSWindowOcclusionStateVisible`
+    /// before occlusion notifications are suppressed. Overridable in tests.
+    var occlusionSettleDelay: Duration = .milliseconds(300)
+    /// `.space` groups start immediately with no SCStream startup latency, so
+    /// give WindowServer + Chrome a full settle window before locking occlusion.
+    var spaceOcclusionSettleDelay: Duration = .milliseconds(650)
+
     private func releaseSuppressedWindows(for group: LivePinStreamGroup) {
+        group.occlusionDelayTask?.cancel()
+        group.occlusionDelayTask = nil
+        group.pendingSuppressedWindows.removeAll()
         guard !group.suppressedWindows.isEmpty else { return }
         let old = Array(group.suppressedWindows)
         group.suppressedWindows.removeAll()
         LivePinOcclusionGuard.shared.release(windowIDs: old)
     }
 
-    private func updateSuppressedWindows(for group: LivePinStreamGroup, desired: Set<UInt32>) {
-        let toAdd = desired.subtracting(group.suppressedWindows)
+    /// Updates L2 occlusion suppression for `group`. Removed windows are
+    /// restored immediately; newly added windows wait until any fullscreen
+    /// capture overlay has left WindowServer plus `settle` so target windows
+    /// are never frozen in an occluded state.
+    func scheduleSuppressedWindows(for group: LivePinStreamGroup, desired: Set<UInt32>, settle: Duration? = nil) {
         let toRemove = group.suppressedWindows.subtracting(desired)
-        if !toAdd.isEmpty {
-            LivePinOcclusionGuard.shared.acquire(windowIDs: Array(toAdd))
-        }
         if !toRemove.isEmpty {
+            group.suppressedWindows.subtract(toRemove)
             LivePinOcclusionGuard.shared.release(windowIDs: Array(toRemove))
         }
-        group.suppressedWindows = desired
+        let toAdd = desired.subtracting(group.suppressedWindows)
+        if toAdd.isEmpty {
+            group.occlusionDelayTask?.cancel()
+            group.occlusionDelayTask = nil
+            group.pendingSuppressedWindows.removeAll()
+            return
+        }
+        // Steady-state space ticks repeatedly report the same pending set:
+        // keep the in-flight timer instead of resetting it every frame.
+        if toAdd == group.pendingSuppressedWindows && group.occlusionDelayTask != nil {
+            return
+        }
+        group.occlusionDelayTask?.cancel()
+        group.pendingSuppressedWindows = toAdd
+        let delay = settle ?? occlusionSettleDelay
+        group.occlusionDelayTask = Task { @MainActor [weak group] in
+            // Wait for any fullscreen Kairo Capture overlay to leave WindowServer.
+            for _ in 0..<20 {
+                if Task.isCancelled { return }
+                if !LivePinSkyLight.shared.hasOwnOverlayOnScreen() { break }
+                try? await Task.sleep(for: .milliseconds(30))
+            }
+            if delay > .zero {
+                try? await Task.sleep(for: delay)
+            }
+            guard !Task.isCancelled, let group, group.isRunning, group.suppressOcclusion else {
+                return
+            }
+            let stillNeeded = toAdd.subtracting(group.suppressedWindows)
+            if !stillNeeded.isEmpty {
+                LivePinOcclusionGuard.shared.acquire(windowIDs: Array(stillNeeded))
+                group.suppressedWindows.formUnion(stillNeeded)
+            }
+            group.pendingSuppressedWindows.subtract(toAdd)
+            group.occlusionDelayTask = nil
+        }
     }
 
     private func stopGroup(_ group: LivePinStreamGroup) {
@@ -493,12 +629,18 @@ func livePinRGBA(from cgImage: CGImage) -> (buffer: UnsafeMutableRawPointer?, wi
             }
             group.lastCGImage = captured.image
             group.onCGImage?(captured.image)
-            if group.suppressOcclusion {
+            // Only discover/update suppressed windows while the user is on the
+            // captured Space (and only for visibly on-screen windows). Once the
+            // user switches to another Space, keep the already-locked windows
+            // suppressed so Chrome/Electron keep rendering in the background.
+            if group.suppressOcclusion,
+               LivePinSkyLight.shared.currentSpaceID(forRect: rect) == spaceID {
                 let targetWids = Set(LivePinSkyLight.shared.normalWindowsIntersecting(
-                    rect: rect, candidates: captured.windowIDs))
+                    rect: rect, candidates: captured.windowIDs, onScreenOnly: true))
                 DispatchQueue.main.async { [weak self, weak group] in
                     guard let self, let group, group.isRunning else { return }
-                    self.updateSuppressedWindows(for: group, desired: targetWids)
+                    self.scheduleSuppressedWindows(
+                        for: group, desired: targetWids, settle: self.spaceOcclusionSettleDelay)
                 }
             }
         }
@@ -522,14 +664,6 @@ func livePinRGBA(from cgImage: CGImage) -> (buffer: UnsafeMutableRawPointer?, wi
             reconcileSpaceGroup(group, spaceID: spaceID, rect: rect, fps: fps)
             return
         }
-        // L2 per-window occlusion suppression for `.window` streams.
-        if case .window(let wid) = group.key {
-            if group.suppressOcclusion {
-                updateSuppressedWindows(for: group, desired: [wid])
-            } else {
-                releaseSuppressedWindows(for: group)
-            }
-        }
         let adaptive = group.core.adaptiveSize()
         if group.stream == nil {
             group.isStarting = true
@@ -538,8 +672,10 @@ func livePinRGBA(from cgImage: CGImage) -> (buffer: UnsafeMutableRawPointer?, wi
                 // Start with exact source physical dimensions (preserving 1:1
                 // aspect ratio with zero letterboxing) and fill sourceW/H
                 // before applying aspect-preserving adaptive downscaling.
-                let (filter, config, sourceW, sourceH) = try await Self.makeFilterAndConfig(
+                let (filter, config, sourceW, sourceH, reportedFrame, winScale) = try await Self.makeFilterAndConfig(
                     key: group.key, fps: fps, adaptive: nil)
+                group.reportedWindowFrame = reportedFrame
+                group.reportedWindowScale = winScale
                 if let sourceW, let sourceH, sourceW > 0, sourceH > 0 {
                     group.core.sourceWidth = sourceW
                     group.core.sourceHeight = sourceH
@@ -555,6 +691,15 @@ func livePinRGBA(from cgImage: CGImage) -> (buffer: UnsafeMutableRawPointer?, wi
                 group.stream = stream
                 try await stream.startCapture()
                 group.isRunning = true
+                // L2 per-window occlusion suppression starts only after the
+                // stream is running and the capture overlay has settled.
+                if case .window(let wid) = group.key {
+                    if group.suppressOcclusion {
+                        scheduleSuppressedWindows(for: group, desired: [wid])
+                    } else {
+                        releaseSuppressedWindows(for: group)
+                    }
+                }
             } catch {
                 group.stream = nil
                 group.isRunning = false
@@ -562,6 +707,13 @@ func livePinRGBA(from cgImage: CGImage) -> (buffer: UnsafeMutableRawPointer?, wi
                 return
             }
             return
+        }
+        if case .window(let wid) = group.key {
+            if group.suppressOcclusion {
+                scheduleSuppressedWindows(for: group, desired: [wid])
+            } else {
+                releaseSuppressedWindows(for: group)
+            }
         }
         guard let stream = group.stream, let config = group.configuration else { return }
         let interval = CMTime(value: 1, timescale: Int32(fps.rawValue))
@@ -585,7 +737,7 @@ func livePinRGBA(from cgImage: CGImage) -> (buffer: UnsafeMutableRawPointer?, wi
     /// when available; adaptive sizing may override them later.
     private static func makeFilterAndConfig(
         key: LivePinSourceKey, fps: LivePinFPS, adaptive: (width: Int, height: Int)?
-    ) async throws -> (SCContentFilter, SCStreamConfiguration, Int?, Int?) {
+    ) async throws -> (SCContentFilter, SCStreamConfiguration, Int?, Int?, CGRect?, CGFloat) {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         let ownPID = getpid()
         let ownApps = content.applications.filter { $0.processID == ownPID }
@@ -614,7 +766,7 @@ func livePinRGBA(from cgImage: CGImage) -> (buffer: UnsafeMutableRawPointer?, wi
             let physH = max(64, Int((frame.height * windowScale).rounded()))
             config.width = adaptive.map { min($0.width, physW) } ?? physW
             config.height = adaptive.map { min($0.height, physH) } ?? physH
-            return (filter, config, physW, physH)
+            return (filter, config, physW, physH, frame, windowScale)
         case .display(let displayID):
             guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
                 throw LivePinError.unavailable
@@ -644,7 +796,7 @@ func livePinRGBA(from cgImage: CGImage) -> (buffer: UnsafeMutableRawPointer?, wi
             let physH = max(240, modeH)
             config.width = adaptive.map { min($0.width, physW) } ?? physW
             config.height = adaptive.map { min($0.height, physH) } ?? physH
-            return (filtered, config, physW, physH)
+            return (filtered, config, physW, physH, nil, Self.backingScale(displayID: displayID))
         case .space:
             throw LivePinError.unavailable
         }

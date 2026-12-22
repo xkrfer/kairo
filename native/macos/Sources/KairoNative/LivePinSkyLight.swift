@@ -77,12 +77,16 @@ final class LivePinSkyLight: @unchecked Sendable {
 
     /// Returns the active Space ID for the display containing `displayID`.
     func currentSpaceID(for displayID: CGDirectDisplayID) -> UInt64? {
+        currentSpaceID(forRect: CGDisplayBounds(displayID))
+    }
+
+    /// Returns the active Space ID for the display best matching `rect`.
+    func currentSpaceID(forRect rect: CGRect) -> UInt64? {
         guard let mainCIDFn, let bestDisplayForRectFn, let managedCurrentSpaceFn else { return nil }
-        let bounds = CGDisplayBounds(displayID)
-        guard bounds.width > 0, bounds.height > 0 else { return nil }
+        guard rect.width > 0, rect.height > 0 else { return nil }
         let cid = mainCIDFn()
         guard cid != 0,
-              let uuid = bestDisplayForRectFn(cid, bounds)?.takeRetainedValue() else { return nil }
+              let uuid = bestDisplayForRectFn(cid, rect)?.takeRetainedValue() else { return nil }
         let spaceID = managedCurrentSpaceFn(cid, uuid)
         return spaceID != 0 ? spaceID : nil
     }
@@ -141,10 +145,15 @@ final class LivePinSkyLight: @unchecked Sendable {
 
     /// Returns normal-layer (layer == 0) non-Kairo window IDs from `candidates`
     /// whose bounds intersect `rect` (used for targeted occlusion suppression
-    /// inside a fixed-Space region).
-    func normalWindowsIntersecting(rect: CGRect, candidates: [UInt32], excludingPID: pid_t = getpid()) -> [UInt32] {
+    /// inside a fixed-Space region). When `onScreenOnly` is true, only visibly
+    /// mapped windows (`kCGWindowIsOnscreen` + non-zero alpha) are returned so
+    /// hidden or already-occluded auxiliary windows are never frozen.
+    func normalWindowsIntersecting(rect: CGRect, candidates: [UInt32], onScreenOnly: Bool = false, excludingPID: pid_t = getpid()) -> [UInt32] {
+        let options: CGWindowListOption = onScreenOnly
+            ? [.optionOnScreenOnly, .excludeDesktopElements]
+            : [.optionAll, .excludeDesktopElements]
         guard !candidates.isEmpty,
-              let info = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+              let info = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
             return []
         }
         let candidateSet = Set(candidates)
@@ -155,12 +164,33 @@ final class LivePinSkyLight: @unchecked Sendable {
             guard candidateSet.contains(wid) else { continue }
             if let layer = entry[kCGWindowLayer as String] as? Int, layer != 0 { continue }
             if let pid = entry[kCGWindowOwnerPID as String] as? Int, pid == Int(excludingPID) { continue }
+            if onScreenOnly, let alpha = entry[kCGWindowAlpha as String] as? Double, alpha <= 0.01 { continue }
             guard let bDict = entry[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: bDict),
                   bounds.intersects(rect) else { continue }
             result.append(wid)
         }
         return result
+    }
+
+    /// Returns true if this process still has a screen-saver-level capture
+    /// overlay (`layer >= 1000`, e.g. `Kairo Capture`) on screen. Occlusion
+    /// suppression must wait until the capture overlay is gone and WindowServer
+    /// has restored `NSWindowOcclusionStateVisible` to underlying windows;
+    /// otherwise disabling occlusion notifications freezes target apps (such
+    /// as Chrome) in their occluded state.
+    func hasOwnOverlayOnScreen(excludingPID: pid_t = getpid()) -> Bool {
+        guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else {
+            return false
+        }
+        let ownPID = Int(excludingPID)
+        for entry in info {
+            guard let pid = entry[kCGWindowOwnerPID as String] as? Int, pid == ownPID else { continue }
+            if let layer = entry[kCGWindowLayer as String] as? Int, layer >= 1000 {
+                return true
+            }
+        }
+        return false
     }
 
     /// Enables or suppresses per-window occlusion notifications for `windowID`.

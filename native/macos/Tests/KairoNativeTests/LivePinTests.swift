@@ -595,6 +595,55 @@ func makeQuadrantPixelBuffer(width: Int, height: Int) -> CVPixelBuffer {
     #expect(!guardInst.activeWindowIDs.contains(999991))
 }
 
+@MainActor @Test func livePinOcclusionSuppressionWaitsAndCancelsCleanly() async throws {
+    let pool = LivePinPool()
+    pool.occlusionSettleDelay = .milliseconds(80)
+    let group = LivePinStreamGroup(key: .window(999992))
+    group.isRunning = true
+    group.suppressOcclusion = true
+
+    // Scheduling must NOT acquire immediately (prevents freezing Chrome while
+    // the fullscreen Kairo Capture overlay is still leaving WindowServer).
+    pool.scheduleSuppressedWindows(for: group, desired: [999992])
+    #expect(group.suppressedWindows.isEmpty)
+    #expect(group.pendingSuppressedWindows == [999992])
+
+    // Repeated ticks with the same desired set must keep the in-flight task.
+    let firstTask = group.occlusionDelayTask
+    pool.scheduleSuppressedWindows(for: group, desired: [999992])
+    #expect(group.occlusionDelayTask != nil)
+    _ = firstTask
+
+    // Clearing desired before settle cancels without ever acquiring.
+    pool.scheduleSuppressedWindows(for: group, desired: [])
+    #expect(group.occlusionDelayTask == nil)
+    #expect(group.pendingSuppressedWindows.isEmpty)
+    try? await Task.sleep(for: .milliseconds(120))
+    #expect(group.suppressedWindows.isEmpty)
+
+    // After settle elapses on a running group, suppression is acquired and
+    // then released symmetrically.
+    pool.scheduleSuppressedWindows(for: group, desired: [999993])
+    try? await Task.sleep(for: .milliseconds(160))
+    #expect(group.suppressedWindows == [999993])
+    pool.scheduleSuppressedWindows(for: group, desired: [])
+    #expect(group.suppressedWindows.isEmpty)
+}
+
+@Test func livePinResolvedWindowFrameReconcilesFullscreenToolbarOffset() {
+    // Normal window: captured logical size matches SCWindow.frame.
+    let normal = CGRect(x: 100, y: 120, width: 1000, height: 732)
+    #expect(LivePinStreamGroup.resolvedWindowFrame(
+        reported: normal, capturedLogicalSize: CGSize(width: 1000, height: 732)) == normal)
+
+    // macOS fullscreen Chrome: SCWindow.frame excludes 88pt top toolbar
+    // (0, 88, 1440, 812) while SCStream captures the full 1440x900 surface.
+    let fullscreen = CGRect(x: 0, y: 88, width: 1440, height: 812)
+    let resolved = LivePinStreamGroup.resolvedWindowFrame(
+        reported: fullscreen, capturedLogicalSize: CGSize(width: 1440, height: 900))
+    #expect(resolved == CGRect(x: 0, y: 0, width: 1440, height: 900))
+}
+
 @Test func livePinRGBAFromCGImageProducesExactPixels() throws {
     let w = 40, h = 30
     var rgba = [UInt8](repeating: 0, count: w * h * 4)

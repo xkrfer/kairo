@@ -186,6 +186,11 @@ enum LivePinLifecycle: Equatable {
     let pinToolbar = LivePinToolbar()
     weak var manager: LivePinManager?
 
+    /// Original screen-space logical selection rect for `window_region` pins,
+    /// used to recompute normalized crop coordinates if `SCStream` captures a
+    /// larger backing store than `SCWindow.frame` (e.g. Chrome fullscreen).
+    let selectionLogicalRect: CGRect?
+    private var didAlignWindowAspect = false
     private var lostView: LivePinLostView?
     private var lostLabel: NSTextField?
     private var reconnectTask: Task<Void, Never>?
@@ -196,6 +201,13 @@ enum LivePinLifecycle: Equatable {
         self.sourceKey = sourceKey
         kind = request.kindLabel
         normalizedRect = request.normalizedRect
+        if kind == "window_region",
+           let x = request.x, let y = request.y,
+           let w = request.width, let h = request.height, w >= 1, h >= 1 {
+            selectionLogicalRect = CGRect(x: x, y: y, width: w, height: h)
+        } else {
+            selectionLogicalRect = nil
+        }
         fps = LivePinFPS.valid(request.fps ?? 15) ? LivePinFPS(rawValue: request.fps ?? 15)! : .fps15
         opacity = clampLivePinOpacity(request.opacity ?? 1.0)
         cornerRadius = clampLivePinCornerRadius(request.cornerRadius ?? 10)
@@ -504,13 +516,32 @@ enum LivePinLifecycle: Equatable {
     }
 
     func presentFrame(_ pixelBuffer: CVPixelBuffer, surface: IOSurface?,
-                      contentBounds: LivePinNormalizedRect = .full) {
+                      contentBounds: LivePinNormalizedRect = .full,
+                      actualWindowFrame: CGRect? = nil) {
         guard acceptsFrames else { return }
         if case .reconnecting = lifecycle {
             lifecycle = .live
             reconnectTask?.cancel(); reconnectTask = nil
             clearLostPlaceholder()
             syncToolbarState()
+        }
+        // Reconcile crop against the true captured window backing store when
+        // SCStream captures more than SCWindow.frame (e.g. macOS fullscreen Chrome).
+        if kind == "window_region",
+           let sel = selectionLogicalRect,
+           let winFrame = actualWindowFrame,
+           winFrame.width >= 1, winFrame.height >= 1 {
+            let adjusted = LivePinNormalizedRect(
+                x: Double((sel.minX - winFrame.minX) / winFrame.width),
+                y: Double((sel.minY - winFrame.minY) / winFrame.height),
+                w: Double(sel.width / winFrame.width),
+                h: Double(sel.height / winFrame.height)
+            ).clamped()
+            if adjusted != normalizedRect {
+                normalizedRect = adjusted
+                canvas.normalizedRect = adjusted
+                manager?.pool.setNormalizedRect(adjusted, id: pinID, key: sourceKey)
+            }
         }
         let pw = CVPixelBufferGetWidth(pixelBuffer)
         let ph = CVPixelBufferGetHeight(pixelBuffer)
@@ -519,7 +550,22 @@ enum LivePinLifecycle: Equatable {
             let effW = eff.w * Double(pw)
             let effH = eff.h * Double(ph)
             if effW > 0, effH > 0 {
-                lockAspect(to: CGFloat(effW) / CGFloat(effH))
+                let actualAspect = CGFloat(effW / effH)
+                lockAspect(to: actualAspect)
+                // Whole-window pins sized from SCWindow.frame (e.g. 1440x812)
+                // snap once to the true captured aspect (e.g. 1440x900) so the
+                // live image is never stretched.
+                if kind == "window", !didAlignWindowAspect {
+                    didAlignWindowAspect = true
+                    let curAspect = frame.width / max(1, frame.height)
+                    if abs(actualAspect - curAspect) > 0.015 {
+                        let newH = max(120, (frame.width / actualAspect).rounded())
+                        let newFrame = NSRect(x: frame.minX, y: frame.maxY - newH, width: frame.width, height: newH)
+                        setFrame(newFrame, display: true)
+                        pinToolbar.reposition()
+                        syncDisplaySize()
+                    }
+                }
             }
         }
         canvas.setFrame(pixelBuffer: pixelBuffer, surface: surface, contentBounds: contentBounds)
@@ -892,12 +938,20 @@ public typealias LivePinFreezePin = @convention(c) (
         guard let group = pool.group(for: key) else { return }
         // onFrame runs on the frame queue: capture only the key and hop to
         // main BEFORE touching MainActor-isolated manager/panel state.
-        group.onFrame = { [weak self] buffer, surface, contentBounds in
+        group.onFrame = { [weak self, weak group] buffer, surface, contentBounds in
+            let actualFrame = group?.actualWindowFrame
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 for panel in self.panels(for: key) where panel.acceptsFrames {
-                    panel.presentFrame(buffer, surface: surface, contentBounds: contentBounds)
+                    panel.presentFrame(buffer, surface: surface,
+                                       contentBounds: contentBounds,
+                                       actualWindowFrame: actualFrame)
                 }
+            }
+        }
+        group.onActualLogicalSize = { [weak self] logicalSize in
+            DispatchQueue.main.async { [weak self] in
+                self?.pool.updateSourceLogicalSize(logicalSize, for: key)
             }
         }
         group.onCGImage = { [weak self] image in
