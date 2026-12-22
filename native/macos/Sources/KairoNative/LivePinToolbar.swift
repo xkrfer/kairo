@@ -263,7 +263,13 @@ struct LivePinToolbarState: Equatable {
         panel.level = NSWindow.Level(rawValue: anchor.level.rawValue + 1)
         panel.collectionBehavior = anchor.collectionBehavior
         rebuild()
-        position()
+        position(force: true)
+        if panel.parent !== anchor {
+            panel.parent?.removeChildWindow(panel)
+            if anchor.isVisible {
+                anchor.addChildWindow(panel, ordered: .above)
+            }
+        }
         panel.orderFrontRegardless()
     }
 
@@ -279,6 +285,7 @@ struct LivePinToolbarState: Equatable {
         hideWork = nil
         tooltip.hide()
         hideOpacityPanel()
+        panel.parent?.removeChildWindow(panel)
         panel.orderOut(nil)
     }
 
@@ -297,9 +304,12 @@ struct LivePinToolbarState: Equatable {
 
     var isVisible: Bool { panel.isVisible }
 
-    func reposition() { position() }
+    func reposition() {
+        tooltip.hide()
+        position(force: false)
+    }
 
-    private func position() {
+    private func position(force: Bool = false) {
         guard let anchor = anchorPanel else { return }
         let frame = anchor.frame
         let size = panel.frame.size
@@ -312,14 +322,20 @@ struct LivePinToolbarState: Equatable {
                 y = frame.maxY + Self.gap
             }
         }
-        panel.setFrameOrigin(NSPoint(x: x.rounded(), y: y.rounded()))
+        let target = NSPoint(x: x.rounded(), y: y.rounded())
+        // Child windows already move synchronously with `anchor` in WindowServer;
+        // skip redundant setFrameOrigin calls unless edge clamping or resizing changed it.
+        if !force && panel.frame.origin == target {
+            return
+        }
+        panel.setFrameOrigin(target)
     }
 
     private func rebuildIfNeeded() {
         guard panel.isVisible else { return }
         tooltip.hide()
         rebuild()
-        position()
+        position(force: true)
     }
 
     private func attachTooltip(_ button: StudioButton, tip: String) {
@@ -472,7 +488,10 @@ struct LivePinToolbarState: Equatable {
     // MARK: - Opacity panel (anchored directly to opacity button, crisp surface)
 
     private func hideOpacityPanel() {
-        opacityPanel?.orderOut(nil)
+        if let pop = opacityPanel {
+            pop.parent?.removeChildWindow(pop)
+            pop.orderOut(nil)
+        }
         opacityPanel = nil
         opacitySlider = nil
         opacityVal = nil
@@ -543,6 +562,9 @@ struct LivePinToolbarState: Equatable {
             }
         }
         pop.setFrameOrigin(NSPoint(x: x.rounded(), y: y.rounded()))
+        if panel.isVisible {
+            panel.addChildWindow(pop, ordered: .above)
+        }
         pop.orderFrontRegardless()
         opacityPanel = pop
     }

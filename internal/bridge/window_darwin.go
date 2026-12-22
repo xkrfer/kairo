@@ -21,6 +21,7 @@ const (
 	CollectionBehaviorFullScreenAux   = 1 << 8
 	CollectionBehaviorDefault         = CollectionBehaviorCanJoinAll | CollectionBehaviorFullScreenAux
 	CollectionBehaviorSameSpace       = 0
+	WindowOrderingAbove               = 1
 )
 
 type windowSelectors struct {
@@ -33,6 +34,8 @@ type windowSelectors struct {
 	setAnimationBehavior         objc.SEL
 	setMovable                   objc.SEL
 	setMovableByWindowBackground objc.SEL
+	addChildWindow               objc.SEL
+	removeChildWindow            objc.SEL
 }
 
 var (
@@ -52,6 +55,8 @@ func selectors() windowSelectors {
 			setAnimationBehavior:         objc.RegisterName("setAnimationBehavior:"),
 			setMovable:                   objc.RegisterName("setMovable:"),
 			setMovableByWindowBackground: objc.RegisterName("setMovableByWindowBackground:"),
+			addChildWindow:               objc.RegisterName("addChildWindow:ordered:"),
+			removeChildWindow:            objc.RegisterName("removeChildWindow:"),
 		}
 	})
 	return windowSel
@@ -173,4 +178,22 @@ func SetPinFollowSpaces(handle uintptr, followSpaces bool) {
 		return
 	}
 	SetWindowCollectionBehavior(handle, CollectionBehaviorSameSpace)
+}
+
+// AddChildWindowAbove attaches childHandle to parentHandle using AppKit's
+// addChildWindow:ordered: so WindowServer moves both windows in lockstep with
+// zero frame lag during drags.
+func AddChildWindowAbove(parentHandle, childHandle uintptr) {
+	if parentHandle == 0 || childHandle == 0 || parentHandle == childHandle {
+		return
+	}
+	objc.ID(parentHandle).Send(selectors().addChildWindow, objc.ID(childHandle), uintptr(WindowOrderingAbove))
+}
+
+// RemoveChildWindow detaches childHandle from parentHandle before hiding/closing.
+func RemoveChildWindow(parentHandle, childHandle uintptr) {
+	if parentHandle == 0 || childHandle == 0 {
+		return
+	}
+	objc.ID(parentHandle).Send(selectors().removeChildWindow, objc.ID(childHandle))
 }

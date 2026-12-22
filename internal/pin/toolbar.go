@@ -204,12 +204,20 @@ func (p *Pin) toggleToolbarPinned() {
 	p.syncToolbar()
 }
 
+func (p *Pin) detachToolbarWindow(bw *mygo.Window) {
+	if p == nil || bw == nil || p.win == nil {
+		return
+	}
+	bridge.RemoveChildWindow(p.win.NativeHandle(), bw.NativeHandle())
+}
+
 func (p *Pin) hideToolbarNow() {
 	p.mu.Lock()
 	p.cancelHideToolbarLocked()
 	bw := p.barWin
 	p.mu.Unlock()
 	if bw != nil {
+		p.detachToolbarWindow(bw)
 		bw.Hide()
 	}
 }
@@ -221,6 +229,7 @@ func (p *Pin) closeToolbarWindow() {
 	p.barWin = nil
 	p.mu.Unlock()
 	if bw != nil {
+		p.detachToolbarWindow(bw)
 		bw.Close()
 	}
 }
@@ -258,6 +267,7 @@ func (p *Pin) syncToolbar() {
 
 	if closed {
 		if bw != nil {
+			p.detachToolbarWindow(bw)
 			bw.Hide()
 		}
 		return
@@ -265,6 +275,7 @@ func (p *Pin) syncToolbar() {
 	selMode := p.selectionMenuOpen != nil && p.selection != nil && p.selectionMenuOpen.Peek() && !p.selection.Peek().Empty()
 	if !wantHover && !selMode {
 		if bw != nil {
+			p.detachToolbarWindow(bw)
 			bw.Hide()
 		}
 		return
@@ -283,6 +294,9 @@ func (p *Pin) syncToolbar() {
 	}
 	if !bw.IsVisible() {
 		bw.Show()
+		if p.win != nil {
+			bridge.AddChildWindowAbove(p.win.NativeHandle(), bw.NativeHandle())
+		}
 	}
 }
 
@@ -298,7 +312,12 @@ func (p *Pin) repositionToolbarIfVisible() {
 		return
 	}
 	selMode := p.selectionMenuOpen != nil && p.selection != nil && p.selectionMenuOpen.Peek() && !p.selection.Peek().Empty()
-	bw.SetBounds(p.computeToolbarBounds(selMode))
+	bounds := p.computeToolbarBounds(selMode)
+	// Attached child window already moves in lockstep with `p.win` in
+	// WindowServer; only adjust bounds when edge clamping or resize changed it.
+	if bw.Bounds() != bounds {
+		bw.SetBounds(bounds)
+	}
 }
 
 func (p *Pin) runOnPinWindow(fn func()) {

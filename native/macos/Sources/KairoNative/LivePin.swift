@@ -357,6 +357,9 @@ enum LivePinLifecycle: Equatable {
     }
 
     override func mouseExited(with event: NSEvent) {
+        // Fast dragging via isMovableByWindowBackground can transiently leave
+        // the tracking rect before the window catches up; don't hide mid-drag.
+        if (NSEvent.pressedMouseButtons & 1) != 0 { return }
         pinToolbar.scheduleHide()
     }
 
@@ -886,12 +889,12 @@ public typealias LivePinFreezePin = @convention(c) (
         allHidden = hidden
         for panel in pins.values {
             panel.hiddenByToggle = hidden
+            panel.pinToolbar.hide()
             if hidden {
                 panel.orderOut(nil)
             } else {
                 panel.orderFrontRegardless()
             }
-            panel.pinToolbar.hide()
         }
         notifyStateChange()
     }

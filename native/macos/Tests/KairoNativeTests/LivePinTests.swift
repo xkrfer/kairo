@@ -596,6 +596,10 @@ func makeQuadrantPixelBuffer(width: Int, height: Int) -> CVPixelBuffer {
 }
 
 @MainActor @Test func livePinOcclusionSuppressionWaitsAndCancelsCleanly() async throws {
+    let prevSpawn = LivePinOcclusionGuard.shared.spawnGuardianEnabled
+    LivePinOcclusionGuard.shared.spawnGuardianEnabled = false
+    defer { LivePinOcclusionGuard.shared.spawnGuardianEnabled = prevSpawn }
+
     let pool = LivePinPool()
     pool.occlusionSettleDelay = .milliseconds(80)
     let group = LivePinStreamGroup(key: .window(999992))
