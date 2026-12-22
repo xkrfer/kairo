@@ -1,11 +1,9 @@
 package app
 
 import (
-	"context"
 	"image"
 	"image/color"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/xkrfer/kairo/internal/i18n"
@@ -27,18 +25,6 @@ func TestShelfJoinOrderPaddingAndLimits(t *testing.T) {
 	}
 	if joinImages(items, true, 59) != nil || joinImages(items, false, 47) != nil {
 		t.Fatal("allocated over budget")
-	}
-}
-
-func TestCanceledCountdownIgnoresQueuedTick(t *testing.T) {
-	var ticks []int
-	d := &countdown{deadline: time.Now().Add(-time.Second)}
-	c := &Coordinator{ctx: context.Background(), delay: d, OnCountdown: func(n int) { ticks = append(ticks, n) }}
-	c.CancelDelay()
-	c.CancelDelay()
-	c.tickDelay(d)
-	if c.captureGen.Load() != 0 || len(ticks) != 1 || ticks[0] != 0 {
-		t.Fatal("stale tick scheduled a capture")
 	}
 }
 

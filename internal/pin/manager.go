@@ -10,6 +10,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
+	"github.com/lobehub/lobe-mygo/pkg/lucide"
+	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	"golang.org/x/image/draw"
 
@@ -412,14 +414,29 @@ func (p *Pin) view() {
 	var resizing bool
 	var resizeStartZoom float64
 	var resizeStartDiag float64
+	hovered := ui.NewSignal(false)
+	toolbarPinned := ui.NewSignal(false)
+	showToolbar := ui.NewMemo(func() bool {
+		if p.Collapsed() {
+			return false
+		}
+		return hovered.Get() || toolbarPinned.Get()
+	})
 	ui.Box().Style(
 		s.Width(s.Fill),
 		s.Height(s.Fill),
 		s.Background(s.Transparent),
 		s.BorderWidth(1),
-		s.BorderColor(s.RGBA(255, 255, 255, 0.24)),
+		s.Dynamic(func() s.Attr {
+			if theme.TokensOf().Dark {
+				return s.BorderColor(s.RGBA(255, 255, 255, 0.22))
+			}
+			return s.BorderColor(s.RGBA(15, 23, 42, 0.16))
+		}),
 		s.Cursor(s.CursorMove),
-	).DragWindow().OnWindowDoubleClick(func() {
+	).DragWindow().OnHover(func(inside bool) {
+		hovered.Set(inside)
+	}).OnWindowDoubleClick(func() {
 		// Suppress macOS title-bar double-click zoom/maximize on pin windows.
 	}).OnScroll(func(ev ui.ScrollEvent) bool {
 		if ev.DY != 0 {
@@ -527,7 +544,14 @@ func (p *Pin) view() {
 		ui.Shortcut(ui.Super, ui.KeyEqual, func() { p.ZoomBy(1.15) })
 		ui.Shortcut(ui.Super, ui.KeyMinus, func() { p.ZoomBy(1 / 1.15) })
 		ui.Shortcut(ui.Super, ui.Key0, func() { p.SetZoom(1.0) })
+		ui.Shortcut(0, ui.KeySpace, func() {
+			toolbarPinned.Set(!toolbarPinned.Peek())
+		})
 		ui.Shortcut(0, ui.KeyEscape, func() {
+			if toolbarPinned.Peek() {
+				toolbarPinned.Set(false)
+				return
+			}
 			p.Close()
 		})
 		ui.DynamicOn(p.imgVersion.Get, func(_ int) {
@@ -553,6 +577,93 @@ func (p *Pin) view() {
 				ui.Box().Style(s.Position(s.Absolute), s.Top(8), s.Right(8), s.Background(s.RGBA(0, 0, 0, .75)), s.Radius(6), s.Padding(4, 8)).DragDataFrom(func() transfer.Data { return p.cb.OnDrag(p.Image()) }).Children(func() { ui.Text("PNG ↗").Style(s.TextColor(s.RGB(255, 255, 255)), s.FontSize(12)) })
 			})
 		}
+		// PixPin-style floating quick toolbar (shown on hover or Space toggle).
+		ui.Show(showToolbar, func() {
+			w, h := p.WindowSize()
+			if w < 180 || h < 88 {
+				return
+			}
+			tr := p.manager.tr
+			tk := theme.TokensOf()
+			barBg := s.RGB(255, 255, 255)
+			barRim := s.RGBA(15, 23, 42, 0.10)
+			fg := s.Hex("#1E293B")
+			hoverBg := s.Hex("#F1F5F9")
+			divCol := s.Hex("#E2E8F0")
+			accentFg := s.Hex("#2B7CFF")
+			accentBg := s.Hex("#EEF5FF")
+			copyFg := s.Hex("#087D50")
+			copyBg := s.Hex("#E8F8EF")
+			dangerFg := s.Hex("#E5484D")
+			barShadow := s.Shadow(
+				s.BoxShadow{Y: 6, Blur: 20, Color: s.RGBA(15, 23, 42, 0.20)},
+				s.BoxShadow{Y: 1, Blur: 4, Color: s.RGBA(15, 23, 42, 0.08)},
+			)
+			if tk.Dark {
+				barBg = s.Hex("#1E222B")
+				barRim = s.RGBA(255, 255, 255, 0.12)
+				fg = s.Hex("#F1F5F9")
+				hoverBg = s.RGBA(255, 255, 255, 0.09)
+				divCol = s.RGBA(255, 255, 255, 0.14)
+				accentFg = s.Hex("#7CC0FF")
+				accentBg = s.RGBA(43, 124, 255, 0.22)
+				copyFg = s.Hex("#6EE7B7")
+				copyBg = s.RGBA(16, 185, 129, 0.18)
+				dangerFg = s.Hex("#FF777E")
+				barShadow = s.Shadow(
+					s.BoxShadow{Y: 8, Blur: 24, Color: s.RGBA(0, 0, 0, 0.45)},
+				)
+			}
+			pinToolBtn := func(svg *ui.SVG, label string, tintBg, tintFg s.Color, onClick func()) {
+				b := ui.ButtonBase().Label(label).Style(
+					s.Width(26), s.Height(26), s.Radius(6),
+					s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+					s.Background(tintBg), s.TextColor(tintFg), s.Cursor(s.CursorPointer),
+					s.Hover(s.Background(hoverBg)), s.Pressed(s.Scale(0.94)),
+				).OnClick(onClick).Children(func() {
+					ui.Icon(svg).Style(s.FontSize(14))
+				})
+				overlay.Tooltip(b, label, overlay.TooltipProps{})
+			}
+			vDiv := func() {
+				ui.Box().Style(s.Width(1), s.Height(14), s.Background(divCol), s.Margin(0, 2), s.NoShrink(true))
+			}
+
+			ui.Row().Style(
+				s.Position(s.Absolute), s.Left(8), s.Right(8), s.Bottom(8),
+				s.Justify(s.Center), s.Align(s.Center), s.Cursor(s.CursorDefault),
+			).Children(func() {
+				ui.Row().Style(
+					s.Height(34), s.Padding(0, 6), s.Gap(2), s.Radius(10),
+					s.Align(s.Center), s.Background(barBg),
+					s.BorderWidth(1), s.BorderColor(barRim), barShadow,
+				).Children(func() {
+					if p.cb.OnEdit != nil {
+						pinToolBtn(lucide.Pencil(), tr(i18n.EditImage), accentBg, accentFg, func() { p.cb.OnEdit(p.Image()) })
+					}
+					if p.cb.OnOCR != nil {
+						pinToolBtn(lucide.ScanText(), tr(i18n.PinOCR), s.Transparent, fg, func() { p.cb.OnOCR(p.Image()) })
+					}
+					if p.cb.OnTranslate != nil && w >= 260 {
+						pinToolBtn(lucide.Languages(), tr(i18n.PinTranslate), s.Transparent, fg, func() { p.cb.OnTranslate(p.Image()) })
+					}
+					if w >= 300 {
+						vDiv()
+						pinToolBtn(lucide.RotateCw(), tr(i18n.PinRotateCW), s.Transparent, fg, p.RotateCW)
+						pinToolBtn(lucide.FlipHorizontal2(), tr(i18n.PinFlipH), s.Transparent, fg, p.FlipH)
+						pinToolBtn(lucide.Eye(), tr(i18n.PinCompare), s.Transparent, fg, p.toggleCompare)
+					}
+					vDiv()
+					if p.cb.OnSave != nil && w >= 230 {
+						pinToolBtn(lucide.Download(), tr(i18n.ActionSave), s.Transparent, fg, func() { p.cb.OnSave(p.Image()) })
+					}
+					if p.cb.OnCopy != nil {
+						pinToolBtn(lucide.Copy(), tr(i18n.ActionCopy), copyBg, copyFg, func() { p.cb.OnCopy(p.Image()) })
+					}
+					pinToolBtn(lucide.X(), tr(i18n.PinClose), s.Transparent, dangerFg, p.Close)
+				})
+			})
+		})
 		// Bottom-right proportional resize grip (16x16 corner handle).
 		ui.Box().Style(
 			s.Position(s.Absolute), s.Right(0), s.Bottom(0),

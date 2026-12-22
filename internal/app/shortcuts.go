@@ -18,6 +18,7 @@ type ShortcutField string
 
 const (
 	ShortcutCapture             ShortcutField = "capture"
+	ShortcutOCR                 ShortcutField = "ocr"
 	ShortcutScreenshotTranslate ShortcutField = "screenshotTranslate"
 	ShortcutSilentOCR           ShortcutField = "silentOCR"
 	ShortcutGrabTranslate       ShortcutField = "grabTranslate"
@@ -25,26 +26,27 @@ const (
 	ShortcutPinFromClipboard    ShortcutField = "pinFromClipboard"
 	ShortcutTogglePins          ShortcutField = "togglePins"
 	ShortcutClipboardHistory    ShortcutField = "clipboardHistory"
-	ShortcutRepeat              ShortcutField = "repeat"
 	ShortcutLongShot            ShortcutField = "longShot"
 	ShortcutRecordArea          ShortcutField = "recordArea"
 	ShortcutShelf               ShortcutField = "shelf"
 	ShortcutManualTranslation   ShortcutField = "manualTranslation"
-	ShortcutDelay               ShortcutField = "delay"
-	ShortcutFullScreen          ShortcutField = "fullScreen"
 )
 
 // ShortcutFieldOrder lists all shortcut fields in UI order.
 var ShortcutFieldOrder = []ShortcutField{
 	ShortcutCapture,
+	ShortcutPinFromClipboard,
+	ShortcutOCR,
+	ShortcutRecordArea,
+	ShortcutClipboardHistory,
+	ShortcutShelf,
 	ShortcutScreenshotTranslate,
 	ShortcutGrabTranslate,
 	ShortcutSilentOCR,
 	ShortcutScreenshotAI,
-	ShortcutPinFromClipboard,
 	ShortcutTogglePins,
-	ShortcutClipboardHistory,
-	ShortcutRepeat, ShortcutLongShot, ShortcutRecordArea, ShortcutShelf, ShortcutManualTranslation, ShortcutDelay, ShortcutFullScreen,
+	ShortcutLongShot,
+	ShortcutManualTranslation,
 }
 
 func (field ShortcutField) Optional() bool { return DefaultShortcuts().Value(field) == "" }
@@ -54,6 +56,8 @@ func (s ShortcutConfig) Value(field ShortcutField) string {
 	switch field {
 	case ShortcutCapture:
 		return s.Capture
+	case ShortcutOCR:
+		return s.OCR
 	case ShortcutScreenshotTranslate:
 		return s.ScreenshotTranslate
 	case ShortcutSilentOCR:
@@ -68,8 +72,6 @@ func (s ShortcutConfig) Value(field ShortcutField) string {
 		return s.TogglePins
 	case ShortcutClipboardHistory:
 		return s.ClipboardHistory
-	case ShortcutRepeat:
-		return s.Repeat
 	case ShortcutLongShot:
 		return s.LongShot
 	case ShortcutRecordArea:
@@ -78,10 +80,6 @@ func (s ShortcutConfig) Value(field ShortcutField) string {
 		return s.Shelf
 	case ShortcutManualTranslation:
 		return s.ManualTranslation
-	case ShortcutDelay:
-		return s.Delay
-	case ShortcutFullScreen:
-		return s.FullScreen
 	default:
 		return ""
 	}
@@ -92,6 +90,8 @@ func (s *ShortcutConfig) Set(field ShortcutField, value string) {
 	switch field {
 	case ShortcutCapture:
 		s.Capture = value
+	case ShortcutOCR:
+		s.OCR = value
 	case ShortcutScreenshotTranslate:
 		s.ScreenshotTranslate = value
 	case ShortcutSilentOCR:
@@ -106,8 +106,6 @@ func (s *ShortcutConfig) Set(field ShortcutField, value string) {
 		s.TogglePins = value
 	case ShortcutClipboardHistory:
 		s.ClipboardHistory = value
-	case ShortcutRepeat:
-		s.Repeat = value
 	case ShortcutLongShot:
 		s.LongShot = value
 	case ShortcutRecordArea:
@@ -116,10 +114,6 @@ func (s *ShortcutConfig) Set(field ShortcutField, value string) {
 		s.Shelf = value
 	case ShortcutManualTranslation:
 		s.ManualTranslation = value
-	case ShortcutDelay:
-		s.Delay = value
-	case ShortcutFullScreen:
-		s.FullScreen = value
 	}
 }
 

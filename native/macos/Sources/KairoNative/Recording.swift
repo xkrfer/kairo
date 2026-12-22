@@ -144,8 +144,10 @@ enum ClipShortcut: Int, CaseIterable {
         window.level = .floating
         window.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
         window.hidesOnDeactivate = false
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
         window.title = text("Kairo · 选区录屏", "Kairo · Record Area")
-        label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
     }
 
     private func text(_ zh: String, _ en: String) -> String { chinese ? zh : en }
@@ -226,10 +228,12 @@ enum ClipShortcut: Int, CaseIterable {
         label.stringValue = "\(region.width) × \(region.height) · 5 min"
         var options: [NSView] = [cursor]
         if #available(macOS 15, *) { options.append(clicks) }
+        let startBtn = button("开始录制", "Record", #selector(begin))
+        startBtn.bezelColor = .systemRed
         layout(
             [
                 label, audio, button("取消", "Cancel", #selector(discard)),
-                button("开始录制", "Record", #selector(begin)),
+                startBtn,
             ], tools: options + [annotate, countdown])
     }
 
@@ -363,11 +367,13 @@ enum ClipShortcut: Int, CaseIterable {
         let menu = ClipShortcut.menu(chinese: chinese, target: self, action: #selector(finishDirect))
         finishMenu = menu
         ClipShortcut.updateGIF(menu, enabled: recorded <= 30)
+        let stopBtn = button("停止并预览", "Stop & Review", #selector(stop))
+        stopBtn.bezelColor = .systemRed
         layout(
             [
                 label,
                 live ? button("暂停", "Pause", #selector(pauseRecording)) : button("继续", "Resume", #selector(resumeRecording)),
-                button("放弃", "Discard", #selector(discard)), menu, button("停止并预览", "Stop & Review", #selector(stop)),
+                button("放弃", "Discard", #selector(discard)), menu, stopBtn,
             ], tools: controls)
     }
 

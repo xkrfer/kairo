@@ -37,12 +37,12 @@ private func showToast(_ displayID: UInt32, _ message: UnsafePointer<CChar>?, wa
         icon.contentTintColor = warning ? .systemOrange : .systemGreen
         icon.setAccessibilityRole(.image)
         icon.setAccessibilityLabel(warning ? "Warning" : "Completed")
-        icon.frame = NSRect(x: 16, y: 12, width: 16, height: 16)
-        label.setFrameOrigin(NSPoint(x: 40, y: floor((40 - label.frame.height) / 2)))
+        icon.frame = NSRect(x: 15, y: 11, width: 16, height: 16)
+        label.setFrameOrigin(NSPoint(x: 38, y: floor((38 - label.frame.height) / 2)))
 
         let width = ceil(label.frame.maxX) + 16
         let area = screen.visibleFrame
-        let height: CGFloat = 40
+        let height: CGFloat = 38
         let frame = NSRect(x: round(area.midX - width / 2), y: area.maxY - 12 - height, width: width, height: height)
         let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
@@ -63,15 +63,15 @@ private func showToast(_ displayID: UInt32, _ message: UnsafePointer<CChar>?, wa
         background.wantsLayer = true
         background.setAccessibilityRole(.group)
         background.setAccessibilityLabel(text)
-        background.layer?.cornerRadius = 16
+        background.layer?.cornerRadius = 19
         background.layer?.masksToBounds = true
         background.layer?.borderWidth = 1
-        background.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.65).cgColor
+        background.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.45).cgColor
         let gradient = CAGradientLayer()
         gradient.frame = background.bounds
         gradient.colors = [
             NSColor.controlBackgroundColor.withAlphaComponent(0.98).cgColor,
-            NSColor.windowBackgroundColor.withAlphaComponent(0.94).cgColor,
+            NSColor.windowBackgroundColor.withAlphaComponent(0.96).cgColor,
         ]
         gradient.startPoint = CGPoint(x: 0.5, y: 1)
         gradient.endPoint = CGPoint(x: 0.5, y: 0)
@@ -81,10 +81,10 @@ private func showToast(_ displayID: UInt32, _ message: UnsafePointer<CChar>?, wa
         panel.contentView = background
         copyToast = panel
         panel.alphaValue = 0
-        panel.setFrame(frame.offsetBy(dx: 0, dy: 10), display: false)
+        panel.setFrame(frame.offsetBy(dx: 0, dy: 8), display: false)
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.5
+            context.duration = 0.24
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             panel.animator().alphaValue = 1
             panel.animator().setFrame(frame, display: true)

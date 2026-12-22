@@ -15,9 +15,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/xkrfer/kairo/internal/annotate"
-	"github.com/xkrfer/kairo/internal/bridge"
-	"github.com/xkrfer/kairo/internal/capture"
 	"github.com/xkrfer/kairo/internal/i18n"
 )
 
@@ -71,26 +68,6 @@ func TestDragPNGMaterializesOnlyOnRequest(t *testing.T) {
 	}
 	if !marked {
 		t.Fatal("export lacked watermark")
-	}
-}
-
-func TestRecaptureNeedsFreshMatchingFrame(t *testing.T) {
-	var c Coordinator
-	c.rememberArea(capture.Selection{DisplayID: 3, ScaleFactor: 2, Rect: capture.PixelRect{X: 12, Y: 6, Width: 10, Height: 4}, DisplayBounds: capture.LogicalRect{X: -20, Width: 20, Height: 10}, Annotations: []annotate.Annotation{{Kind: annotate.KindBlur}}})
-	f := bridge.CaptureFrame{Image: image.NewNRGBA(image.Rect(0, 0, 40, 20)), ScaleFactor: 2, DisplayID: 3}
-	f.Image.Set(12, 6, color.White)
-	s, ok := c.lastArea.crop(f)
-	if !ok || !c.lastArea.review || s.Image.NRGBAAt(0, 0).R != 255 || len(s.Annotations) != 0 {
-		t.Fatal("wrong pixels or unsafe replay")
-	}
-	f.ScaleFactor = 1
-	if _, ok = c.lastArea.crop(f); ok {
-		t.Fatal("changed scale")
-	}
-	f.ScaleFactor = 2
-	f.DisplayID = 7
-	if _, ok = c.lastArea.crop(f); ok {
-		t.Fatal("changed display")
 	}
 }
 
@@ -222,17 +199,17 @@ func TestOptionalShortcutRoundTrip(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Output.ShowCard = true
 	cfg.Output.AdaptiveClipboard = true
-	cfg.Shortcuts.Repeat = "Option+9"
-	cfg.Shortcuts.Shelf = "Alt+9"
+	cfg.Shortcuts.LongShot = "Option+9"
+	cfg.Shortcuts.ManualTranslation = "Alt+9"
 	if !errors.Is(ValidateShortcuts(cfg.Shortcuts), ErrShortcutConflict) {
 		t.Fatal("missed conflict")
 	}
-	cfg.Shortcuts.Shelf = ""
+	cfg.Shortcuts.ManualTranslation = ""
 	if err := SaveConfigTo(path, cfg); err != nil {
 		t.Fatal(err)
 	}
 	out, err := LoadConfigFrom(path)
-	if err != nil || !out.Output.ShowCard || !out.Output.AdaptiveClipboard || out.Shortcuts.Repeat != "Alt+9" || out.Shortcuts.Shelf != "" {
+	if err != nil || !out.Output.ShowCard || !out.Output.AdaptiveClipboard || out.Shortcuts.LongShot != "Alt+9" || out.Shortcuts.ManualTranslation != "" {
 		t.Fatal(err, out.Shortcuts)
 	}
 }

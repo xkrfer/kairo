@@ -389,15 +389,15 @@ func (c *Coordinator) clipboardHistoryView(st *clipboardPanelState, tr func(i18n
 			}
 			return en
 		}
-		accent := s.Hex("#007AFF")
-		accentHover := s.Hex("#0066D6")
+		accent := s.Hex("#2B7CFF")
+		accentHover := s.Hex("#1A66E8")
 		pinColor := s.Hex("#D97706")
-		dangerFg := s.Hex("#D92D36")
-		shellBg := s.RGBA(246, 247, 250, 0.92)
-		shellRim := s.RGBA(0, 0, 0, 0.10)
-		cardBg := s.RGBA(255, 255, 255, 0.94)
-		cardSelBg := s.Hex("#EAF2FF")
-		cardRim := s.RGBA(0, 0, 0, 0.08)
+		dangerFg := s.Hex("#E5484D")
+		shellBg := s.RGBA(250, 251, 253, 0.95)
+		shellRim := s.RGBA(15, 23, 42, 0.09)
+		cardBg := s.RGBA(255, 255, 255, 0.98)
+		cardSelBg := s.Hex("#EEF5FF")
+		cardRim := s.RGBA(15, 23, 42, 0.08)
 		pillBg := s.Hex("#F2F4F8")
 		pillHover := s.Hex("#E6EAF0")
 		if tk.Dark {

@@ -2058,6 +2058,12 @@ func shortcutVisual(fieldID app.ShortcutField) (*ui.SVG, s.Color) {
 	switch fieldID {
 	case app.ShortcutCapture:
 		return lucide.Crop(), macBlue
+	case app.ShortcutOCR:
+		return lucide.ScanText(), macOrange
+	case app.ShortcutRecordArea:
+		return lucide.Video(), macPink
+	case app.ShortcutShelf:
+		return lucide.Images(), macSky
 	case app.ShortcutScreenshotTranslate:
 		return lucide.Languages(), macTeal
 	case app.ShortcutSilentOCR:
@@ -2134,8 +2140,6 @@ func (w *Window) shortcutsSection() {
 
 func shortcutLabelKey(fieldID app.ShortcutField) i18n.Key {
 	switch fieldID {
-	case app.ShortcutRepeat:
-		return i18n.RepeatArea
 	case app.ShortcutLongShot:
 		return i18n.ToolScroll
 	case app.ShortcutRecordArea:
@@ -2144,12 +2148,10 @@ func shortcutLabelKey(fieldID app.ShortcutField) i18n.Key {
 		return i18n.Shelf
 	case app.ShortcutManualTranslation:
 		return i18n.ManualTranslation
-	case app.ShortcutDelay:
-		return i18n.DelayFive
-	case app.ShortcutFullScreen:
-		return i18n.QuickCapture
 	case app.ShortcutCapture:
 		return i18n.SettingsShortcutCapture
+	case app.ShortcutOCR:
+		return i18n.SettingsShortcutOCR
 	case app.ShortcutScreenshotTranslate:
 		return i18n.SettingsShortcutScreenshotTranslate
 	case app.ShortcutSilentOCR:

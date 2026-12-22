@@ -10,16 +10,16 @@ import (
 
 func appleAccent(tk *theme.Tokens) s.Color {
 	if tk.Dark {
-		return s.Hex("#0A84FF")
+		return s.Hex("#3B8BFF")
 	}
-	return s.Hex("#007AFF")
+	return s.Hex("#2B7CFF")
 }
 
 func appleAccentHover(tk *theme.Tokens) s.Color {
 	if tk.Dark {
-		return s.Hex("#2E96FF")
+		return s.Hex("#5EA2FF")
 	}
-	return s.Hex("#0066D6")
+	return s.Hex("#1A66E8")
 }
 
 // appleGlassRim returns the subtle specular border that catches light on
@@ -35,16 +35,16 @@ func appleGlassRim(tk *theme.Tokens) s.Color {
 // of a translucent VibrancyPopover window (never stacking light glass on glass).
 func appleCardSurface(tk *theme.Tokens) s.Color {
 	if tk.Dark {
-		return s.RGBA(34, 34, 38, 0.82)
+		return s.RGBA(30, 34, 43, 0.90)
 	}
-	return s.RGBA(255, 255, 255, 0.84)
+	return s.RGBA(255, 255, 255, 0.92)
 }
 
 func appleCardBorder(tk *theme.Tokens) s.Color {
 	if tk.Dark {
-		return s.RGBA(255, 255, 255, 0.08)
+		return s.RGBA(255, 255, 255, 0.10)
 	}
-	return s.RGBA(0, 0, 0, 0.06)
+	return s.RGBA(15, 23, 42, 0.08)
 }
 
 func appleQuoteSurface(tk *theme.Tokens) s.Color {
@@ -80,9 +80,12 @@ func appleSegmentShadow(tk *theme.Tokens) s.Attr {
 
 func appleCardShadow(tk *theme.Tokens) s.Attr {
 	if tk.Dark {
-		return s.Shadow(s.BoxShadow{Y: 1, Blur: 4, Color: s.RGBA(0, 0, 0, 0.28)})
+		return s.Shadow(s.BoxShadow{Y: 4, Blur: 14, Color: s.RGBA(0, 0, 0, 0.34)})
 	}
-	return s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: s.RGBA(0, 0, 0, 0.04)})
+	return s.Shadow(
+		s.BoxShadow{Y: 4, Blur: 14, Color: s.RGBA(15, 23, 42, 0.07)},
+		s.BoxShadow{Y: 1, Blur: 3, Color: s.RGBA(15, 23, 42, 0.04)},
+	)
 }
 
 // applePress gives instant pointer-down physical feedback (Apple Design §1).

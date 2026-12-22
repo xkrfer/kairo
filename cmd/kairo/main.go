@@ -21,7 +21,6 @@ import (
 	"github.com/xkrfer/kairo/internal/intel/ai"
 	"github.com/xkrfer/kairo/internal/ipc"
 	"github.com/xkrfer/kairo/internal/notification"
-	"github.com/xkrfer/kairo/internal/pin"
 	"github.com/xkrfer/kairo/internal/settings"
 )
 
@@ -129,7 +128,7 @@ func start() {
 		if tray == nil || settingsWin == nil {
 			return
 		}
-		tray.SetMenu(buildTrayMenu(coord, settingsWin, bundle, coord.PinMenuState()))
+		tray.SetMenu(buildTrayMenu(coord, settingsWin, bundle))
 	}
 
 	registry := &shortcutRegistry{host: mygo.GlobalShortcut}
@@ -221,31 +220,12 @@ func start() {
 		Icon:           brand.TrayPNG,
 		IconIsTemplate: true,
 		ToolTip:        "Kairo",
-		Menu:           buildTrayMenu(coord, settingsWin, bundle, coord.PinMenuState()),
+		Menu:           buildTrayMenu(coord, settingsWin, bundle),
 	})
 	if err != nil {
 		log.Printf("kairo: tray unavailable")
-	} else {
-		coord.SetPinMenuChanged(refreshTray)
 	}
 
-	counting := false
-	coord.OnCountdown = func(seconds int) {
-		if tray == nil {
-			return
-		}
-		statusGen.Add(1)
-		wasCounting := counting
-		counting = seconds > 0
-		if counting {
-			tray.SetTitle(fmt.Sprintf(" %ds · Esc", seconds))
-		} else {
-			tray.SetTitle("")
-		}
-		if wasCounting != counting {
-			refreshTray()
-		}
-	}
 	coord.SetStatusReporter(func(msg string, ok bool) {
 		if msg == "" {
 			return
@@ -262,7 +242,7 @@ func start() {
 			badge = "!"
 		}
 		mygo.RunOnMain(func() {
-			if tray == nil || counting || statusGen.Load() != gen {
+			if tray == nil || statusGen.Load() != gen {
 				return
 			}
 			tray.SetToolTip(msg)
@@ -274,7 +254,7 @@ func start() {
 				return
 			}
 			mygo.RunOnMain(func() {
-				if tray == nil || counting || statusGen.Load() != gen {
+				if tray == nil || statusGen.Load() != gen {
 					return
 				}
 				tray.SetTitle("")
@@ -288,9 +268,6 @@ func start() {
 			switch action {
 			case "capture":
 				coord.StartCapture()
-			case "capture-delay-3", "capture-delay-5", "capture-delay-10":
-				seconds := map[string]int{"capture-delay-3": 3, "capture-delay-5": 5, "capture-delay-10": 10}[action]
-				mygo.RunOnMain(func() { coord.DelayCapture(seconds) })
 			case "long-shot":
 				coord.StartLongShot()
 			case "input-translate":
@@ -348,69 +325,24 @@ func start() {
 	}
 }
 
-func buildTrayMenu(coord *app.Coordinator, settingsWin *settings.Window, bundle *i18n.Manager, pins pin.MenuState) *mygo.Menu {
+func buildTrayMenu(coord *app.Coordinator, settingsWin *settings.Window, bundle *i18n.Manager) *mygo.Menu {
 	sc := coord.Config().Shortcuts
 	item := func(id string, label i18n.Key, shortcut string, run func()) *mygo.MenuItem {
 		return &mygo.MenuItem{ID: id, Label: bundle.TNow(label), Accelerator: shortcut, Click: func(*mygo.MenuItem, *mygo.Window) { run() }}
 	}
-	var extra []*mygo.MenuItem
-	for _, seconds := range []int{3, 5, 10} {
-		entry := item(fmt.Sprintf("delay-%d", seconds), i18n.DelayCapture, "", func() { coord.DelayCapture(seconds) })
-		entry.Label = fmt.Sprintf(entry.Label, seconds)
-		if seconds == 5 {
-			entry.Accelerator = sc.Delay
-		}
-		extra = append(extra, entry)
-	}
-	if coord.DelayActive() {
-		extra = append(extra, item("delay-cancel", i18n.ActionCancel, "", coord.CancelDelay))
-	}
-	extra = append(extra,
-		mygo.Separator(),
-		item("repeat", i18n.RepeatArea, sc.Repeat, coord.RepeatCapture),
-		item("long-shot", i18n.ToolScroll, sc.LongShot, coord.StartLongShot),
-		item("screen-copy", i18n.QuickCapture, sc.FullScreen, func() { coord.QuickCapture(false) }),
-		item("screen-save", i18n.QuickSave, "", func() { coord.QuickCapture(true) }),
-		mygo.Separator(),
-		item("history-clear", i18n.ClearHistory, "", coord.ClearHistory),
-		item("history-recent", i18n.RecentImages, "", coord.ShowRecent),
-	)
-	translation := []*mygo.MenuItem{
-		item("translate-capture", i18n.TrayScreenshotTranslate, sc.ScreenshotTranslate, coord.StartScreenshotTranslate),
-		item("translate-selection", i18n.TrayGrabTranslate, sc.GrabTranslate, coord.TranslateSelection),
-		item("input-translate", i18n.ManualTranslation, sc.ManualTranslation, coord.ManualTranslation),
-	}
-	recognition := []*mygo.MenuItem{
-		item("batch-ocr", i18n.BatchOCR, "", coord.BatchOCR),
-		item("silent-ocr", i18n.TraySilentOCR, sc.SilentOCR, coord.StartSilentOCR),
-		item("screenshot-ai", i18n.TrayScreenshotAI, sc.ScreenshotAI, coord.StartScreenshotAI),
-	}
 	items := []*mygo.MenuItem{
 		item("capture", i18n.TrayCapture, sc.Capture, coord.StartCapture),
-		item("record-area", i18n.RecordArea, sc.RecordArea, coord.StartRecording),
-		{ID: "capture-extra", Label: bundle.TNow(i18n.ExtraCapture), Submenu: extra},
-		{ID: "translation-tools", Label: bundle.TNow(i18n.TrayTranslationGroup), Submenu: translation},
-		{ID: "recognition-tools", Label: bundle.TNow(i18n.TrayRecognitionGroup), Submenu: recognition},
-		mygo.Separator(),
 		item("pin-clipboard", i18n.TrayPinClipboard, sc.PinFromClipboard, coord.PinFromClipboard),
+		item("ocr", i18n.ActionOCR, sc.OCR, coord.StartScreenshotOCR),
+		item("record-area", i18n.TrayRecord, sc.RecordArea, coord.StartRecording),
+		mygo.Separator(),
 		item("clipboard-history", i18n.TrayClipboardHistory, sc.ClipboardHistory, coord.ShowClipboardHistory),
 		item("shelf", i18n.Shelf, sc.Shelf, coord.ShowShelf),
-	}
-	if pins.HasPins {
-		toggle := i18n.TrayHidePins
-		if pins.Hidden {
-			toggle = i18n.TrayShowPins
-		}
-		items = append(items, item("pin-toggle-hidden", toggle, sc.TogglePins, func() { coord.TogglePins() }))
-		if pins.ClickThrough {
-			items = append(items, item("pin-click-through", i18n.TrayResetPinClickThrough, "", coord.ResetPinClickThrough))
-		}
-		items = append(items, item("pin-close", i18n.TrayClosePins, "", coord.ClosePins))
-	}
-	items = append(items, mygo.Separator(),
+		mygo.Separator(),
 		item("preferences", i18n.TrayPreferences, "Cmd+,", func() { settingsWin.Show(0) }),
-		item("notifications", i18n.Notifications, "", settingsWin.ShowNotifications),
+		item("notifications", i18n.Notifications, "Cmd+I", settingsWin.ShowNotifications),
+		mygo.Separator(),
 		item("quit", i18n.TrayQuit, "Cmd+Q", mygo.App.Quit),
-	)
+	}
 	return mygo.NewMenu(items)
 }

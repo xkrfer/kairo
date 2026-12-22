@@ -7,6 +7,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/math/fixed"
@@ -26,21 +27,99 @@ func CompositeWithCache(src *image.NRGBA, annotations []Annotation, cache *Regio
 		return nil
 	}
 	dst := cloneImage(src)
+	now := time.Now()
+	var magnifiers []Annotation
 	for _, a := range annotations {
 		switch a.Kind {
 		case KindMosaic, KindBlur:
 			renderFilter(dst, a, cache, cacheKey)
 		case KindErase:
 			applyErase(dst, a)
+		case KindMagnifier:
+			// Render magnifiers after filters so sensitive regions stay masked
+			// if needed, sampling from the post-filter state or clean source.
+			magnifiers = append(magnifiers, a)
+		case KindWatermark:
+			renderWatermarkLayer(dst, a, now)
 		default:
 			renderVector(dst, a)
 		}
 	}
-	shade := image.NewUniform(color.NRGBA{A: 145})
-	for _, r := range SpotlightShade(dst.Rect, annotations) {
-		draw.Draw(dst, r, shade, image.Point{}, draw.Over)
+	applySpotlightShade(dst, annotations)
+	// Render magnifiers above spotlight shade so magnified callouts stay crisp and luminous.
+	if len(magnifiers) > 0 {
+		cleanSample := cloneImage(src)
+		for _, a := range annotations {
+			switch a.Kind {
+			case KindMosaic, KindBlur:
+				renderFilter(cleanSample, a, cache, cacheKey)
+			case KindErase:
+				applyErase(cleanSample, a)
+			}
+		}
+		for _, m := range magnifiers {
+			renderMagnifier(dst, cleanSample, m)
+		}
 	}
 	return dst
+}
+
+func applySpotlightShade(dst *image.NRGBA, items []Annotation) {
+	var spots []Annotation
+	hasEllipse := false
+	dim := uint8(145)
+	for _, a := range items {
+		if a.Kind == KindSpotlight {
+			spots = append(spots, a)
+			if a.SpotlightShape == SpotlightEllipse {
+				hasEllipse = true
+			}
+			dim = a.EffectiveSpotlightDim()
+		}
+	}
+	if len(spots) == 0 {
+		return
+	}
+	if !hasEllipse {
+		shade := image.NewUniform(color.NRGBA{A: dim})
+		for _, r := range SpotlightShade(dst.Rect, spots) {
+			draw.Draw(dst, r, shade, image.Point{}, draw.Over)
+		}
+		return
+	}
+	// Pixel-accurate union for elliptical/mixed spotlight cutouts.
+	w, h := dst.Rect.Dx(), dst.Rect.Dy()
+	shadeCol := color.NRGBA{A: dim}
+	for y := 0; y < h; y++ {
+		py := float64(y) + 0.5
+		for x := 0; x < w; x++ {
+			px := float64(x) + 0.5
+			lit := false
+			for _, s := range spots {
+				b := s.Bounds()
+				if b.Empty() {
+					continue
+				}
+				if s.SpotlightShape == SpotlightEllipse {
+					cx, cy := b.X+b.W/2, b.Y+b.H/2
+					rx, ry := b.W/2, b.H/2
+					if rx > 0 && ry > 0 {
+						nx, ny := (px-cx)/rx, (py-cy)/ry
+						if nx*nx+ny*ny <= 1 {
+							lit = true
+							break
+						}
+					}
+				} else if px >= b.X && px <= b.X+b.W && py >= b.Y && py <= b.Y+b.H {
+					lit = true
+					break
+				}
+			}
+			if !lit {
+				blendPixel(dst, x, y, shadeCol, 1)
+			}
+		}
+	}
 }
 
 // SpotlightShade subtracts the union of all focus areas. Rectangles never
@@ -94,19 +173,50 @@ func renderVector(dst *image.NRGBA, a Annotation) {
 	}
 	switch a.Kind {
 	case KindRect:
-		renderRect(dst, a.Start, a.End, a.lineWidth(), c, a.Rotation)
+		renderRectStyled(dst, normalizeRect(a.Start, a.End), a.lineWidth(), c, a.Rotation, a.ShapeMode, a.CornerRadius)
 	case KindEllipse:
-		renderEllipse(dst, a.Start, a.End, a.lineWidth(), c, a.Rotation)
+		renderEllipseStyled(dst, a.Start, a.End, a.lineWidth(), c, a.Rotation, a.ShapeMode)
 	case KindLine:
-		drawThickLine(dst, a.Start, a.End, a.lineWidth(), c)
+		switch a.LineStyle {
+		case LineDashed:
+			drawDashedLine(dst, a.Start, a.End, a.lineWidth(), c)
+		case LineWavy:
+			renderBrush(dst, WavyPolyline([]Point{a.Start, a.End}, math.Max(4, a.lineWidth()*1.5), math.Max(16, a.lineWidth()*6)), a.lineWidth(), c)
+		default:
+			drawThickLine(dst, a.Start, a.End, a.lineWidth(), c)
+		}
+	case KindPolyline:
+		renderPolyline(dst, a, c)
 	case KindArrow:
-		renderArrow(dst, a.Start, a.End, a.lineWidth(), c)
+		renderArrowStyled(dst, a, c)
 	case KindBrush, KindHighlighter:
-		renderBrush(dst, a.Points, a.lineWidth(), c)
+		pts := a.Points
+		if a.SmoothBrush && len(pts) >= 3 {
+			pts = SmoothPoints(pts)
+		}
+		renderBrush(dst, pts, a.lineWidth(), c)
 	case KindText:
 		renderText(dst, a, c)
 	case KindStep:
 		renderStep(dst, a, c)
+	}
+}
+
+func renderPolyline(dst *image.NRGBA, a Annotation, c color.NRGBA) {
+	if len(a.Points) < 2 {
+		return
+	}
+	w := a.lineWidth()
+	switch a.LineStyle {
+	case LineDashed:
+		for i := 1; i < len(a.Points); i++ {
+			drawDashedLine(dst, a.Points[i-1], a.Points[i], w, c)
+		}
+	case LineWavy:
+		waved := WavyPolyline(a.Points, math.Max(4, w*1.4), math.Max(16, w*6))
+		renderBrush(dst, waved, w, c)
+	default:
+		renderBrush(dst, a.Points, w, c)
 	}
 }
 
@@ -130,66 +240,74 @@ func renderRect(dst *image.NRGBA, p1, p2 Point, width float64, c color.NRGBA, ro
 	}
 }
 
-func renderEllipse(dst *image.NRGBA, p1, p2 Point, width float64, c color.NRGBA, rotation float64) {
-	r := normalizeRect(p1, p2)
-	if r.W < 1 || r.H < 1 {
-		return
-	}
-	cx := r.X + r.W/2
-	cy := r.Y + r.H/2
-	rx := r.W / 2
-	ry := r.H / 2
-	half := width / 2
-	minScale := math.Min(rx, ry)
-	if minScale <= 0 {
-		return
-	}
-	rad := rotation * math.Pi / 180
-	sin, cos := math.Sin(rad), math.Cos(rad)
-	pad := half + 1
-	extX := math.Hypot(rx*cos, ry*sin) + pad
-	extY := math.Hypot(rx*sin, ry*cos) + pad
-	minX := max(0, int(math.Floor(cx-extX)))
-	minY := max(0, int(math.Floor(cy-extY)))
-	maxX := min(dst.Rect.Dx()-1, int(math.Ceil(cx+extX)))
-	maxY := min(dst.Rect.Dy()-1, int(math.Ceil(cy+extY)))
-	for y := minY; y <= maxY; y++ {
-		for x := minX; x <= maxX; x++ {
-			dx := float64(x) + 0.5 - cx
-			dy := float64(y) + 0.5 - cy
-			if rotation != 0 {
-				// Rotate into the ellipse's local frame (inverse rotation).
-				rxLocal := dx*cos + dy*sin
-				ryLocal := -dx*sin + dy*cos
-				dx, dy = rxLocal, ryLocal
-			}
-			nx := dx / rx
-			ny := dy / ry
-			q := math.Sqrt(nx*nx + ny*ny)
-			dist := math.Abs(q-1) * minScale
-			coverage := clamp01(half + 0.5 - dist)
-			if coverage > 0 {
-				blendPixel(dst, x, y, c, coverage)
-			}
-		}
-	}
-}
-
-func renderArrow(dst *image.NRGBA, start, end Point, width float64, c color.NRGBA) {
+func renderArrowStyled(dst *image.NRGBA, a Annotation, c color.NRGBA) {
+	start, end := a.Start, a.End
+	width := a.lineWidth()
 	dx, dy := end.X-start.X, end.Y-start.Y
 	length := math.Hypot(dx, dy)
 	if length < 0.5 {
 		drawThickLine(dst, start, end, width, c)
 		return
 	}
-	drawThickLine(dst, start, end, width, c)
-	head := math.Max(12, width*4)
-	angle := math.Atan2(dy, dx)
-	const spread = math.Pi / 6
-	for _, dir := range []float64{angle + math.Pi - spread, angle + math.Pi + spread} {
-		tip := Point{X: end.X + math.Cos(dir)*head, Y: end.Y + math.Sin(dir)*head}
-		drawThickLine(dst, end, tip, width, c)
+	if a.CurvePoint != nil {
+		pts := QuadBezierPoints(start, *a.CurvePoint, end, 28)
+		renderBrush(dst, pts, width, c)
+		endAngle := math.Atan2(end.Y-a.CurvePoint.Y, end.X-a.CurvePoint.X)
+		drawArrowHead(dst, end, endAngle, width, c, a.ArrowStyle == ArrowOpen)
+		if a.ArrowStyle == ArrowDouble {
+			startAngle := math.Atan2(start.Y-a.CurvePoint.Y, start.X-a.CurvePoint.X)
+			drawArrowHead(dst, start, startAngle, width, c, false)
+		}
+		return
 	}
+	angle := math.Atan2(dy, dx)
+	switch a.ArrowStyle {
+	case ArrowOpen:
+		drawThickLine(dst, start, end, width, c)
+		drawArrowHead(dst, end, angle, width, c, true)
+	case ArrowDouble:
+		headLen := math.Max(14, width*4.2)
+		trim := math.Min(length*0.35, headLen*0.7)
+		ux, uy := dx/length, dy/length
+		drawThickLine(dst, Point{X: start.X + ux*trim, Y: start.Y + uy*trim}, Point{X: end.X - ux*trim, Y: end.Y - uy*trim}, width, c)
+		drawArrowHead(dst, end, angle, width, c, false)
+		drawArrowHead(dst, start, angle+math.Pi, width, c, false)
+	default: // ArrowSolid: PixPin tapered dart arrow
+		headLen := math.Min(length*0.85, math.Max(16, width*5.0))
+		headHalfW := math.Max(7.5, width*2.3)
+		ux, uy := dx/length, dy/length
+		nx, ny := -uy, ux
+		neckDist := math.Max(0, length-headLen*0.76)
+		baseDist := math.Max(0, length-headLen)
+		tailW := math.Max(1.0, width*0.36)
+		neckW := math.Max(2.6, width*0.95)
+		neckCenter := Point{X: start.X + ux*neckDist, Y: start.Y + uy*neckDist}
+		baseCenter := Point{X: start.X + ux*baseDist, Y: start.Y + uy*baseDist}
+		poly := []Point{
+			{X: start.X + nx*tailW, Y: start.Y + ny*tailW},
+			{X: neckCenter.X + nx*neckW, Y: neckCenter.Y + ny*neckW},
+			{X: baseCenter.X + nx*headHalfW, Y: baseCenter.Y + ny*headHalfW},
+			end,
+			{X: baseCenter.X - nx*headHalfW, Y: baseCenter.Y - ny*headHalfW},
+			{X: neckCenter.X - nx*neckW, Y: neckCenter.Y - ny*neckW},
+			{X: start.X - nx*tailW, Y: start.Y - ny*tailW},
+		}
+		fillPolygon(dst, poly, c)
+	}
+}
+
+func drawArrowHead(dst *image.NRGBA, tip Point, angle, width float64, c color.NRGBA, open bool) {
+	head := math.Max(14, width*4.2)
+	const spread = math.Pi / 6
+	left := Point{X: tip.X + math.Cos(angle+math.Pi-spread)*head, Y: tip.Y + math.Sin(angle+math.Pi-spread)*head}
+	right := Point{X: tip.X + math.Cos(angle+math.Pi+spread)*head, Y: tip.Y + math.Sin(angle+math.Pi+spread)*head}
+	if open {
+		drawThickLine(dst, tip, left, width, c)
+		drawThickLine(dst, tip, right, width, c)
+		return
+	}
+	notch := Point{X: tip.X + math.Cos(angle+math.Pi)*head*0.72, Y: tip.Y + math.Sin(angle+math.Pi)*head*0.72}
+	fillPolygon(dst, []Point{tip, left, notch, right}, c)
 }
 
 func renderBrush(dst *image.NRGBA, points []Point, width float64, c color.NRGBA) {
@@ -251,29 +369,78 @@ func renderText(dst *image.NRGBA, a Annotation, c color.NRGBA) {
 	ascent := float64(metrics.Ascent) / 64
 	lineHeight := size * 1.3
 	lines := strings.Split(a.Text, "\n")
-	for i, line := range lines {
-		if line == "" {
-			continue
+
+	if a.TextBg {
+		b := a.Bounds()
+		bg := c
+		bg.A = 235
+		renderRectStyled(dst, b, 1, bg, 0, ShapeFilled, math.Max(6, size*0.28))
+		// Switch foreground text to high-contrast white or dark over pill background.
+		if isLightColor(c) {
+			c = color.NRGBA{R: 15, G: 23, B: 42, A: 255}
+		} else {
+			c = color.NRGBA{R: 255, G: 255, B: 255, A: 255}
 		}
-		d := font.Drawer{
-			Dst:  dst,
-			Src:  image.NewUniform(c),
-			Face: face,
-			Dot:  fixed.P(int(math.Floor(a.Start.X)), int(math.Floor(a.Start.Y+float64(i)*lineHeight+ascent))),
-		}
-		d.DrawString(line)
 	}
+
+	drawLines := func(col color.NRGBA, ox, oy float64) {
+		for i, line := range lines {
+			if line == "" {
+				continue
+			}
+			d := font.Drawer{
+				Dst:  dst,
+				Src:  image.NewUniform(col),
+				Face: face,
+				Dot:  fixed.P(int(math.Floor(a.Start.X+ox)), int(math.Floor(a.Start.Y+float64(i)*lineHeight+ascent+oy))),
+			}
+			d.DrawString(line)
+		}
+	}
+
+	if a.TextStroke && !a.TextBg {
+		outline := color.NRGBA{R: 255, G: 255, B: 255, A: 240}
+		if isLightColor(c) {
+			outline = color.NRGBA{R: 15, G: 23, B: 42, A: 225}
+		}
+		r := math.Max(1.5, size*0.07)
+		for _, off := range [][2]float64{{-r, 0}, {r, 0}, {0, -r}, {0, r}, {-r, -r}, {r, -r}, {-r, r}, {r, r}} {
+			drawLines(outline, off[0], off[1])
+		}
+	}
+	drawLines(c, 0, 0)
+	if a.TextBold {
+		drawLines(c, 1, 0)
+	}
+}
+
+func isLightColor(c color.NRGBA) bool {
+	return float64(c.R)*0.299+float64(c.G)*0.587+float64(c.B)*0.114 > 180
 }
 
 func renderStep(dst *image.NRGBA, a Annotation, c color.NRGBA) {
 	radius := a.StepRadius()
-	stampDisc(dst, a.Start.X, a.Start.Y, radius, c)
-	// White/contrast ring for clarity on mixed backgrounds.
-	ring := colorNRGBA(255, 255, 255, 230)
-	if !a.StepNumberLabel() {
-		ring = colorNRGBA(0, 0, 0, 200)
+	if a.StepStyle == StepArrow && (a.End.X != a.Start.X || a.End.Y != a.Start.Y) {
+		arrowW := math.Max(3, radius*0.24)
+		renderArrowStyled(dst, Annotation{
+			Kind:       KindArrow,
+			Start:      a.Start,
+			End:        a.End,
+			ArrowStyle: ArrowSolid,
+			Style:      Style{Color: c, LineWidth: arrowW},
+		}, c)
 	}
-	drawRing(dst, a.Start, radius-1, 1.5, ring)
+	if a.StepStyle == StepOutline {
+		stampDisc(dst, a.Start.X, a.Start.Y, radius, colorNRGBA(255, 255, 255, 245))
+		drawRing(dst, a.Start, radius-1.5, math.Max(2, radius*0.16), c)
+	} else {
+		stampDisc(dst, a.Start.X, a.Start.Y, radius, c)
+		ring := colorNRGBA(255, 255, 255, 230)
+		if a.StepNumberLabel() {
+			ring = colorNRGBA(0, 0, 0, 200)
+		}
+		drawRing(dst, a.Start, radius-1, 1.5, ring)
+	}
 	label := strconv.Itoa(a.StepNumber)
 	if a.StepNumber <= 0 {
 		label = "1"
@@ -294,7 +461,9 @@ func renderStep(dst *image.NRGBA, a Annotation, c color.NRGBA) {
 	ascent := float64(metrics.Ascent) / 64
 	descent := float64(metrics.Descent) / 64
 	textColor := colorNRGBA(255, 255, 255, 255)
-	if c.R > 200 && c.G > 200 && c.B > 200 {
+	if a.StepStyle == StepOutline {
+		textColor = c
+	} else if c.R > 200 && c.G > 200 && c.B > 200 {
 		textColor = colorNRGBA(0, 0, 0, 255)
 	}
 	d := font.Drawer{

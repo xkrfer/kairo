@@ -401,16 +401,12 @@ type scrollBarProps struct {
 // clamp them directly over the action icons.
 func scrollBarView(p scrollBarProps) {
 	tk := theme.TokensOf()
-	barBg := s.RGB(255, 255, 255)
-	barRim := s.Hex("#D9E0EA")
-	idlePillBg := s.Hex("#182234").Alpha(0.055)
-	if tk.Dark {
-		barBg = s.Hex("#181E29")
-		barRim = s.Hex("#465064")
-		idlePillBg = s.Hex("#F5F7FC").Alpha(0.08)
-	}
+	pt := pixpinPalette(tk.Dark)
+	barBg := pt.Surface
+	barRim := pt.Rim
+	idlePillBg := pt.PillBg
 	vDivider := func() {
-		ui.Box().Style(s.Width(1), s.Height(18), s.Background(tk.Split), s.Margin(0, 4), s.NoShrink(true))
+		ui.Box().Style(s.Width(1), s.Height(18), s.Background(pt.Divider), s.Margin(0, 4), s.NoShrink(true))
 	}
 	scrollIconBtn := func(svg *ui.SVG, key i18n.Key, active bool, disabled func() bool, onClick func()) {
 		title := p.tr(key)

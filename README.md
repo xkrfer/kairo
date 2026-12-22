@@ -190,7 +190,7 @@ The menu bar and shortcuts start in [`cmd/kairo`](cmd/kairo). The [capture overl
 - [moejs](https://github.com/MoeForge/moejs) — JavaScript runtime for custom speech requests and image uploads
 - [edge-tts-go](https://github.com/wujunwei928/edge-tts-go) — Edge speech synthesis
 
-Thanks to the creators of [MSnip](https://github.com/xy-tuoren/MSnip), [Snipaste](https://www.snipaste.com), and [Shottr](https://shottr.cc) for inspiring how Kairo handles screenshot selection, annotation, and pinning.
+Thanks to the creators of [PixPin](https://pixpin.com), [MSnip](https://github.com/xy-tuoren/MSnip), [Snipaste](https://www.snipaste.com), and [Shottr](https://shottr.cc) for inspiring how Kairo handles screenshot selection, toolbars, annotation, and pinning.
 
 ## License
 

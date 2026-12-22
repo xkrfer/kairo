@@ -190,7 +190,7 @@ open build/Kairo.app
 - [moejs](https://github.com/MoeForge/moejs) — 自定义朗读和图片上传脚本的 JavaScript 运行时
 - [edge-tts-go](https://github.com/wujunwei928/edge-tts-go) — Edge 语音合成
 
-Kairo 在截图选区、标注和贴图的交互设计上借鉴了 [MSnip](https://github.com/xy-tuoren/MSnip)、[Snipaste](https://www.snipaste.com) 和 [Shottr](https://shottr.cc)。感谢这些工具的开发者！
+Kairo 在截图选区、浮动工具栏、标注和贴图的交互与视觉设计上借鉴了 [PixPin](https://pixpin.com)、[MSnip](https://github.com/xy-tuoren/MSnip)、[Snipaste](https://www.snipaste.com) 和 [Shottr](https://shottr.cc)。感谢这些工具的开发者！
 
 ## 许可证
 

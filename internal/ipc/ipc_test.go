@@ -25,7 +25,7 @@ func shortSocketPath(t *testing.T) (string, string) {
 
 func TestAllowedActionsWhitelist(t *testing.T) {
 	want := []string{
-		"batch-ocr", "capture", "capture-delay-10", "capture-delay-3", "capture-delay-5", "clipboard", "grab-translate", "input-translate", "long-shot",
+		"batch-ocr", "capture", "clipboard", "grab-translate", "input-translate", "long-shot",
 		"ocr", "pin-clipboard", "preferences", "screenshot-ai", "shelf",
 		"silent-ocr", "translate",
 	}
@@ -40,7 +40,7 @@ func TestAllowedActionsWhitelist(t *testing.T) {
 	}
 	rejected := []string{
 		"", "capture ", "Capture", "capture;rm", "../capture", "capture\n", "eval",
-		"capture-delay-0", "capture-delay-4", "batch-ocr?file=x", "input-translate?text=x", strings.Repeat("a", 100), "capture/../../x", "open -a Calculator",
+		"capture-delay-3", "capture-delay-5", "capture-delay-10", "capture-delay-0", "capture-delay-4", "batch-ocr?file=x", "input-translate?text=x", strings.Repeat("a", 100), "capture/../../x", "open -a Calculator",
 	}
 	for _, action := range rejected {
 		if IsAllowedAction(action) {

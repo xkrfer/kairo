@@ -26,22 +26,42 @@ func hitPrecise(a Annotation, pt Point, tol float64) bool {
 	switch a.Kind {
 	case KindStep:
 		radius := a.StepRadius()
-		return distance(pt, a.Start) <= radius+tol
-	case KindLine, KindArrow:
-		return distanceToSegment(pt, a.Start, a.End) <= a.lineWidth()/2+tol
-	case KindBrush, KindHighlighter:
-		if len(a.Points) == 0 {
-			return false
+		if distance(pt, a.Start) <= radius+tol {
+			return true
 		}
-		if len(a.Points) == 1 {
-			return distance(pt, a.Points[0]) <= a.lineWidth()/2+tol
-		}
-		for i := 1; i < len(a.Points); i++ {
-			if distanceToSegment(pt, a.Points[i-1], a.Points[i]) <= a.lineWidth()/2+tol {
-				return true
-			}
+		if a.StepStyle == StepArrow && (a.End.X != a.Start.X || a.End.Y != a.Start.Y) {
+			return distanceToSegment(pt, a.Start, a.End) <= radius*0.5+tol
 		}
 		return false
+	case KindLine, KindArrow:
+		if a.CurvePoint != nil {
+			pts := QuadBezierPoints(a.Start, *a.CurvePoint, a.End, 20)
+			for i := 1; i < len(pts); i++ {
+				if distanceToSegment(pt, pts[i-1], pts[i]) <= a.lineWidth()/2+tol {
+					return true
+				}
+			}
+			return false
+		}
+		return distanceToSegment(pt, a.Start, a.End) <= a.lineWidth()/2+tol
+	case KindBrush, KindHighlighter, KindPolyline:
+		return hitPoints(a.Points, pt, a.lineWidth()/2+tol)
+	case KindMosaic:
+		if len(a.Points) > 0 {
+			return hitPoints(a.Points, pt, math.Max(a.lineWidth()/2, float64(max(a.BlockSize, 12))*0.75)+tol)
+		}
+		return true
+	case KindMagnifier:
+		src, loupe := MagnifierGeometry(a)
+		inSrc := pt.X >= src.X-tol && pt.X <= src.X+src.W+tol && pt.Y >= src.Y-tol && pt.Y <= src.Y+src.H+tol
+		if inSrc {
+			return true
+		}
+		if a.MagnifierShape == MagnifierRect {
+			return pt.X >= loupe.X-tol && pt.X <= loupe.X+loupe.W+tol && pt.Y >= loupe.Y-tol && pt.Y <= loupe.Y+loupe.H+tol
+		}
+		cx, cy := loupe.X+loupe.W/2, loupe.Y+loupe.H/2
+		return distance(pt, Point{X: cx, Y: cy}) <= math.Min(loupe.W, loupe.H)/2+tol
 	case KindRect, KindEllipse:
 		r := normalizeRect(a.Start, a.End)
 		cx, cy := r.X+r.W/2, r.Y+r.H/2
@@ -50,6 +70,21 @@ func hitPrecise(a Annotation, pt Point, tol float64) bool {
 	default:
 		return true
 	}
+}
+
+func hitPoints(pts []Point, pt Point, maxDist float64) bool {
+	if len(pts) == 0 {
+		return false
+	}
+	if len(pts) == 1 {
+		return distance(pt, pts[0]) <= maxDist
+	}
+	for i := 1; i < len(pts); i++ {
+		if distanceToSegment(pt, pts[i-1], pts[i]) <= maxDist {
+			return true
+		}
+	}
+	return false
 }
 
 func distance(a, b Point) float64 {

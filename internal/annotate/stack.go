@@ -318,5 +318,9 @@ func cloneAnnotation(a Annotation) Annotation {
 	if len(a.Points) > 0 {
 		a.Points = append([]Point(nil), a.Points...)
 	}
+	if a.CurvePoint != nil {
+		cp := *a.CurvePoint
+		a.CurvePoint = &cp
+	}
 	return a
 }

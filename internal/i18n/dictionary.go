@@ -68,6 +68,7 @@ const (
 	ReplaceFailed         Key = "translate.replaceFailed"
 	// Tray menu and feedback.
 	TrayCapture             Key = "tray.capture"
+	TrayRecord              Key = "tray.record"
 	TrayTranslationGroup    Key = "tray.translationGroup"
 	TrayRecognitionGroup    Key = "tray.recognitionGroup"
 	TrayScreenshotTranslate Key = "tray.screenshotTranslate"
@@ -137,9 +138,13 @@ const (
 	ToolEllipse         Key = "tool.ellipse"
 	ToolArrow           Key = "tool.arrow"
 	ToolLine            Key = "tool.line"
+	ToolPolyline        Key = "tool.polyline"
 	ToolBrush           Key = "tool.brush"
 	ToolText            Key = "tool.text"
 	ToolMosaic          Key = "tool.mosaic"
+	ToolAutoMosaic      Key = "tool.autoMosaic"
+	ToolMagnifier       Key = "tool.magnifier"
+	ToolWatermark       Key = "tool.watermark"
 	ToolBlur            Key = "tool.blur"
 	ToolErase           Key = "tool.erase"
 	ToolBackdrop        Key = "tool.backdrop"
@@ -342,6 +347,7 @@ const (
 	SettingsCredentialsImport           Key = "settings.credentials.import"
 	SettingsCredentialsRetained         Key = "settings.credentials.retained"
 	SettingsShortcutCapture             Key = "settings.shortcut.capture"
+	SettingsShortcutOCR                 Key = "settings.shortcut.ocr"
 	SettingsShortcutScreenshotTranslate Key = "settings.shortcut.screenshotTranslate"
 	SettingsShortcutSilentOCR           Key = "settings.shortcut.silentOCR"
 	SettingsShortcutGrabTranslate       Key = "settings.shortcut.grabTranslate"
@@ -589,7 +595,7 @@ var allKeys = []Key{
 	ReplaceSelection, ReplaceFailed,
 	CopyTable, CopyTSV, OriginalLines, MergeLines,
 	SystemDictionary, NoDefinition, MissingPack, TranslationOS, UnsupportedPair,
-	TrayCapture, TrayTranslationGroup, TrayRecognitionGroup, TrayScreenshotTranslate, TraySilentOCR, TrayGrabTranslate, TrayScreenshotAI,
+	TrayCapture, TrayRecord, TrayTranslationGroup, TrayRecognitionGroup, TrayScreenshotTranslate, TraySilentOCR, TrayGrabTranslate, TrayScreenshotAI,
 	TrayPreferences, TrayPermissions, TrayResetPinClickThrough, TrayClosePins, TrayQuit,
 	ToastOCRCopied, TrayStatusNoText, TrayStatusImageCopied, TrayStatusImageSaved, TrayStatusActionFailed,
 	ToastImageUploaded, ToastUploadFailed, ToastUploadTimeout, ToastUploadOnly, ToastCopyUploadFailed, ToastCopyUploadTimeout, ActionUpload,
@@ -598,7 +604,7 @@ var allKeys = []Key{
 	SettingsUploadProvider, SettingsUploadCustom, SettingsUploadEndpoint, SettingsUploadEndpointHint,
 	SettingsUploadBucket, SettingsUploadBucketName, SettingsUploadPrefix, SettingsUploadPrefixHint, SettingsUploadOptional,
 	SettingsUploadRegion, SettingsUploadRegionHint, SettingsUploadPath, SettingsUploadS3Invalid, SettingsUploadS3Required,
-	ToolSelect, ToolRect, ToolEllipse, ToolArrow, ToolLine, ToolBrush, ToolText, ToolMosaic, ToolBlur, ToolErase, ToolBackdrop,
+	ToolSelect, ToolRect, ToolEllipse, ToolArrow, ToolLine, ToolPolyline, ToolBrush, ToolText, ToolMosaic, ToolAutoMosaic, ToolMagnifier, ToolWatermark, ToolBlur, ToolErase, ToolBackdrop,
 	ToolUndo, ToolRedo, ToolClear, ToolLabelWidth, ToolLabelFont, ToolTextPlaceholder,
 	ActionOCR, ActionQR, NoQRCode, ActionTranslate, ActionAI, ActionPin, ActionSave, ActionCopy, ActionCancel, ActionRefresh,
 	ToolHighlighter, ToolStep, ToolRotateLeft, ToolRotateRight, ToolColorCopied, ToolCopyColorHint, ToolColorFormatHint, ToolRefreshed,
@@ -631,7 +637,7 @@ var allKeys = []Key{
 	SettingsCheckOK, SettingsSpeechPlayed, SettingsCheckFailed, SettingsSpeechFailed, SettingsCheckAudio, SettingsCheckTimeout,
 	SettingsModelVision, SettingsModelText, SettingsUseTextModel, SettingsUseVisionModel,
 	SettingsSave, SettingsSaved, SettingsSaveFailed, SettingsCredentialsLocked, SettingsCredentialsImport, SettingsCredentialsRetained,
-	SettingsShortcutCapture, SettingsShortcutScreenshotTranslate, SettingsShortcutSilentOCR,
+	SettingsShortcutCapture, SettingsShortcutOCR, SettingsShortcutScreenshotTranslate, SettingsShortcutSilentOCR,
 	SettingsShortcutGrabTranslate, SettingsShortcutScreenshotAI,
 	SettingsShortcutPinFromClipboard, SettingsShortcutTogglePins, SettingsShortcutClipboardHistory,
 	ClipboardHistory, TrayClipboardHistory, ClipboardSearch, ClipboardAll, ClipboardText, ClipboardImage, ClipboardFile, ClipboardPinned, ClipboardEmpty, ClipboardNoResults, ClipboardCopied, ClipboardPasteHint, ClipboardDeleted, ClipboardHint,
@@ -741,6 +747,7 @@ var dictionaries = map[Locale]map[Key]string{
 		MoreGroupAnnotate:       "标注与修饰",
 		MoreGroupCapture:        "画面与采集",
 		TrayCapture:             "截图",
+		TrayRecord:              "录屏",
 		TrayTranslationGroup:    "翻译",
 		TrayRecognitionGroup:    "识别与 AI",
 		TrayScreenshotTranslate: "截图翻译",
@@ -837,9 +844,13 @@ var dictionaries = map[Locale]map[Key]string{
 		ToolEllipse:         "椭圆",
 		ToolArrow:           "箭头",
 		ToolLine:            "直线",
+		ToolPolyline:        "折线",
 		ToolBrush:           "画笔",
 		ToolText:            "文本",
 		ToolMosaic:          "马赛克",
+		ToolAutoMosaic:      "自动马赛克",
+		ToolMagnifier:       "放大镜",
+		ToolWatermark:       "水印",
 		ToolBlur:            "模糊",
 		ToolErase:           "智能抹除",
 		ToolBackdrop:        "背景模板与缩放",
@@ -1012,6 +1023,7 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsCredentialsImport:           "无法读取旧钥匙串条目。重启可重试，或重新填写密钥并保存。手动保存后将只使用本地配置，旧条目会保留。",
 		SettingsCredentialsRetained:         "已切换到本地加密配置。旧钥匙串条目未能完全迁移或删除，请确认各服务可用后再手动清理。",
 		SettingsShortcutCapture:             "区域截图",
+		SettingsShortcutOCR:                 "截图 OCR",
 		SettingsShortcutScreenshotTranslate: "截图翻译",
 		SettingsShortcutSilentOCR:           "静默 OCR",
 		SettingsShortcutGrabTranslate:       "划词翻译",
@@ -1297,6 +1309,7 @@ var dictionaries = map[Locale]map[Key]string{
 		MoreGroupAnnotate:       "Annotate",
 		MoreGroupCapture:        "Frame & Capture",
 		TrayCapture:             "Capture",
+		TrayRecord:              "Record Screen",
 		TrayTranslationGroup:    "Translation",
 		TrayRecognitionGroup:    "Recognition & AI",
 		TrayScreenshotTranslate: "Screenshot Translate",
@@ -1393,9 +1406,13 @@ var dictionaries = map[Locale]map[Key]string{
 		ToolEllipse:         "Ellipse",
 		ToolArrow:           "Arrow",
 		ToolLine:            "Line",
+		ToolPolyline:        "Polyline",
 		ToolBrush:           "Brush",
 		ToolText:            "Text",
 		ToolMosaic:          "Mosaic",
+		ToolAutoMosaic:      "Auto Mosaic",
+		ToolMagnifier:       "Magnifier",
+		ToolWatermark:       "Watermark",
 		ToolBlur:            "Blur",
 		ToolErase:           "Smart Erase",
 		ToolBackdrop:        "Background Templates & Resize",
@@ -1568,6 +1585,7 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsCredentialsImport:           "Could not read the old Keychain item. Restart to retry, or re-enter your keys and save. Saving switches to local storage and leaves the old item intact.",
 		SettingsCredentialsRetained:         "Kairo now uses the encrypted local configuration. The old Keychain item could not be fully migrated or removed. Check your services before deleting it manually.",
 		SettingsShortcutCapture:             "Capture Area",
+		SettingsShortcutOCR:                 "Screenshot OCR",
 		SettingsShortcutScreenshotTranslate: "Screenshot Translate",
 		SettingsShortcutSilentOCR:           "Silent OCR",
 		SettingsShortcutGrabTranslate:       "Translate Selection",

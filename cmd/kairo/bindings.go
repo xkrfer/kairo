@@ -15,13 +15,13 @@ type bindings map[string]func()
 
 func desiredBindings(c *app.Coordinator, sc app.ShortcutConfig, custom []ai.Action) bindings {
 	b := bindings{
-		sc.Capture: c.StartCapture, sc.ScreenshotTranslate: c.StartScreenshotTranslate,
+		sc.Capture: c.StartCapture, sc.OCR: c.StartScreenshotOCR,
+		sc.ScreenshotTranslate: c.StartScreenshotTranslate,
 		sc.GrabTranslate: c.TranslateSelection, sc.SilentOCR: c.StartSilentOCR,
 		sc.ScreenshotAI: c.StartScreenshotAI, sc.PinFromClipboard: c.PinFromClipboard,
-		sc.TogglePins: func() { c.TogglePins() }, sc.ClipboardHistory: c.ShowClipboardHistory, sc.Repeat: c.RepeatCapture,
+		sc.TogglePins: func() { c.TogglePins() }, sc.ClipboardHistory: c.ShowClipboardHistory,
 		sc.LongShot: c.StartLongShot, sc.RecordArea: c.StartRecording, sc.Shelf: c.ShowShelf,
-		sc.ManualTranslation: c.ManualTranslation, sc.Delay: func() { c.DelayCapture(5) },
-		sc.FullScreen: func() { c.QuickCapture(false) },
+		sc.ManualTranslation: c.ManualTranslation,
 	}
 	delete(b, "")
 	for _, act := range custom {

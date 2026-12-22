@@ -24,11 +24,8 @@ const (
 )
 
 var allowedActions = map[string]struct{}{
-	"capture":          {},
-	"capture-delay-3":  {},
-	"capture-delay-5":  {},
-	"capture-delay-10": {},
-	"long-shot":        {},
+	"capture":         {},
+	"long-shot":       {},
 	"shelf":            {},
 	"input-translate":  {},
 	"batch-ocr":        {},

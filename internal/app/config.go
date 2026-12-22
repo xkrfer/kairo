@@ -74,6 +74,7 @@ func ValidEngineType(t string) bool {
 // ShortcutConfig holds the core configurable global accelerators.
 type ShortcutConfig struct {
 	Capture             string `json:"capture"`
+	OCR                 string `json:"ocr,omitempty"`
 	ScreenshotTranslate string `json:"screenshotTranslate"`
 	SilentOCR           string `json:"silentOCR"`
 	GrabTranslate       string `json:"grabTranslate"`
@@ -81,13 +82,10 @@ type ShortcutConfig struct {
 	PinFromClipboard    string `json:"pinFromClipboard"`
 	TogglePins          string `json:"togglePins"`
 	ClipboardHistory    string `json:"clipboardHistory,omitempty"`
-	Repeat              string `json:"repeat,omitempty"`
 	LongShot            string `json:"longShot,omitempty"`
 	RecordArea          string `json:"recordArea,omitempty"`
 	Shelf               string `json:"shelf,omitempty"`
 	ManualTranslation   string `json:"manualTranslation,omitempty"`
-	Delay               string `json:"delay,omitempty"`
-	FullScreen          string `json:"fullScreen,omitempty"`
 }
 
 // ClipboardHistoryConfig holds history retention and privacy preferences.
@@ -104,6 +102,8 @@ type ClipboardHistoryConfig struct {
 func DefaultShortcuts() ShortcutConfig {
 	return ShortcutConfig{
 		Capture:             "Alt+1",
+		OCR:                 "Alt+O",
+		RecordArea:          "Alt+R",
 		ScreenshotTranslate: "Alt+S",
 		SilentOCR:           "Alt+C",
 		GrabTranslate:       "Alt+D",
@@ -111,6 +111,7 @@ func DefaultShortcuts() ShortcutConfig {
 		PinFromClipboard:    "Alt+3",
 		TogglePins:          "Alt+H",
 		ClipboardHistory:    "Alt+V",
+		Shelf:               "Alt+E",
 	}
 }
 
@@ -917,6 +918,8 @@ func sanitizeShortcuts(sc ShortcutConfig) ShortcutConfig {
 		def string
 	}{
 		{&sc.Capture, def.Capture},
+		{&sc.OCR, def.OCR},
+		{&sc.RecordArea, def.RecordArea},
 		{&sc.ScreenshotTranslate, def.ScreenshotTranslate},
 		{&sc.SilentOCR, def.SilentOCR},
 		{&sc.GrabTranslate, def.GrabTranslate},
@@ -924,6 +927,7 @@ func sanitizeShortcuts(sc ShortcutConfig) ShortcutConfig {
 		{&sc.PinFromClipboard, def.PinFromClipboard},
 		{&sc.TogglePins, def.TogglePins},
 		{&sc.ClipboardHistory, def.ClipboardHistory},
+		{&sc.Shelf, def.Shelf},
 	}
 	seen := make(map[string]bool)
 	for i, f := range fields {

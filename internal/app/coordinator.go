@@ -93,9 +93,6 @@ type Coordinator struct {
 	OpenTranslationSettings func()
 	selectionGen            atomic.Uint64
 	captureGen              atomic.Uint64
-	delay                   *countdown
-	lastArea                *captureTarget
-	OnCountdown             func(int)
 	selectionMu             sync.Mutex
 
 	statusMu      sync.Mutex
@@ -194,7 +191,6 @@ func (c *Coordinator) Close() {
 	if c.inputWindow != nil {
 		c.inputWindow.Close()
 	}
-	c.CancelDelay()
 	if c.shelfWindow != nil {
 		c.shelfWindow.Close()
 	}
@@ -406,7 +402,6 @@ func (c *Coordinator) startCapture(mode capture.OverlayMode) {
 	c.selectionGen.Add(1)
 	// Screen queries and window creation are main-thread APIs; only capture I/O runs off-main.
 	mygo.RunOnMain(func() {
-		c.CancelDelay()
 		c.closeOverlays()
 		c.dismissFeedback()
 		displays := mygo.Screen.Displays()
@@ -468,7 +463,6 @@ func (c *Coordinator) openOverlays(jobs []captureJob, windows []bridge.WindowInf
 				c.reportStatusKey(i18n.PanelCaptureFailed)
 			}
 		},
-		OnArea: c.rememberArea,
 		OnScrollStart: func(active *capture.Overlay) {
 			c.overlayMu.Lock()
 			var others []*capture.Overlay
@@ -521,11 +515,6 @@ func (c *Coordinator) openOverlays(jobs []captureJob, windows []bridge.WindowInf
 		},
 		OnEdit: func(sel capture.Selection) {
 			c.closeOverlays()
-			// The long capture's viewport was just remembered. Edits can add
-			// masks later, so repeating this area must also open the editor.
-			if c.lastArea != nil {
-				c.lastArea.review = true
-			}
 			c.editSelection(sel)
 		},
 		OnShelf: func(sel capture.Selection) { c.closeOverlays(); c.handleSelection(sel, actionShelf) },

@@ -8,14 +8,12 @@ import (
 	"image/draw"
 	"math"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
@@ -24,7 +22,6 @@ import (
 	"github.com/xkrfer/kairo/internal/bridge"
 	"github.com/xkrfer/kairo/internal/i18n"
 	"github.com/xkrfer/kairo/internal/layout"
-	"github.com/xkrfer/kairo/internal/spacing"
 )
 
 // OverlayMode selects what happens after a selection is released.
@@ -157,27 +154,13 @@ type Overlay struct {
 	scrollBar    *mygo.Window
 }
 
-type overlayColorPreset struct {
-	color color.NRGBA
-}
-
-var overlayColorPresets = []overlayColorPreset{
-	{color: color.NRGBA{R: 255, G: 59, B: 48, A: 255}},
-	{color: color.NRGBA{R: 255, G: 204, B: 0, A: 255}},
-	{color: color.NRGBA{R: 52, G: 199, B: 89, A: 255}},
-	{color: color.NRGBA{R: 10, G: 132, B: 255, A: 255}},
-	{color: color.NRGBA{R: 0, G: 0, B: 0, A: 255}},
-	{color: color.NRGBA{R: 255, G: 255, B: 255, A: 255}},
-	{color: color.NRGBA{R: 0, G: 0, B: 0, A: 0}}, // Transparent
-}
-
 const (
-	overlayToolbarMainH = 44
+	overlayToolbarMainH = 38
 	overlayToolbarSubH  = 36
-	overlayToolbarGap   = spacing.Related
-	overlayToolbarMaxW  = 640
-	toolbarButtonSize   = 30
-	toolbarButtonGap    = spacing.Inline
+	overlayToolbarGap   = 6
+	overlayToolbarMaxW  = 524
+	toolbarButtonSize   = 28
+	toolbarButtonGap    = 2
 )
 
 // ShowOverlay opens a transparent overlay covering bounds and renders frame on a ui.Canvas.
@@ -371,13 +354,6 @@ func (o *Overlay) Close() {
 	}
 }
 
-func (o *Overlay) text(key i18n.Key) string {
-	if o.bundle != nil {
-		return o.bundle.T(key)
-	}
-	return i18n.Translate(i18n.LocaleEN, key)
-}
-
 func (o *Overlay) textNow(key i18n.Key) string {
 	if o.bundle != nil {
 		return o.bundle.TNow(key)
@@ -389,26 +365,35 @@ func (o *Overlay) iconAction(svg *ui.SVG, key i18n.Key, active bool, onClick fun
 	return o.toolbarIcon(ui.ButtonBase(), svg, key, active).OnClick(onClick)
 }
 
+func (o *Overlay) annotationIconAction(svg *ui.SVG, key i18n.Key, active bool, hasGroup bool, onClick func()) ui.Element {
+	title := o.textNow(key)
+	pt := pixpinPalette(theme.TokensOf().Dark)
+	btn := ui.ButtonBase().Label(title).Style(
+		s.Width(toolbarButtonSize), s.Height(toolbarButtonSize), s.Shrink(1), s.MinWidth(0), s.Radius(7),
+		s.Align(s.Center), s.Justify(s.Center),
+		pixpinToolbarButtonStyle(theme.TokensOf().Dark, key, active, true),
+	).OnClick(onClick)
+	btn.Children(func() {
+		ui.Icon(svg).Style(s.FontSize(16))
+		if hasGroup {
+			dotCol := pt.TextSecondary.Alpha(0.45)
+			if active {
+				dotCol = pt.ActiveCoralFg.Alpha(0.75)
+			}
+			ui.Box().Style(
+				s.Position(s.Absolute), s.Right(3), s.Bottom(3),
+				s.Width(3), s.Height(3), s.Radius(1.5),
+				s.Background(dotCol),
+			)
+		}
+	})
+	overlay.Tooltip(btn, title, overlay.TooltipProps{})
+	return btn
+}
+
 // Tint the surface, not the glyph. Keep icons at their native size on press.
 func toolbarButtonStyle(dark bool, key i18n.Key, active bool) s.Attr {
-	fg, blue := s.Hex("#182234"), s.Hex("#096BD8")
-	green, red := s.Hex("#087D50"), s.Hex("#D92D36")
-	if dark {
-		fg, blue = s.Hex("#F5F7FC"), s.Hex("#82BDFF")
-		green, red = s.Hex("#64DFA6"), s.Hex("#FF777E")
-	}
-	var tint float32
-	switch {
-	case active:
-		fg, tint = blue, 0.11
-	case key == i18n.ActionCopy:
-		fg, tint = green, 0.09
-	case key == i18n.ActionCancel:
-		fg = red
-	}
-	return s.Of(s.TextColor(fg), s.Background(fg.Alpha(tint)), s.Cursor(s.CursorPointer),
-		s.Hover(s.Background(fg.Alpha(tint+0.055))), s.Pressed(s.Background(fg.Alpha(tint+0.105))),
-		s.Disabled(s.Background(fg.Alpha(0)), s.TextColor(fg.Alpha(0.32)), s.Cursor(s.CursorDefault)))
+	return pixpinToolbarButtonStyle(dark, key, active, false)
 }
 
 func (o *Overlay) toolbarIcon(btn ui.Element, svg *ui.SVG, key i18n.Key, active bool) ui.Element {
@@ -416,16 +401,9 @@ func (o *Overlay) toolbarIcon(btn ui.Element, svg *ui.SVG, key i18n.Key, active 
 	// Share a width deficit across all actions rather than clipping Copy.
 	btn.Label(title).Style(s.Width(toolbarButtonSize), s.Height(toolbarButtonSize), s.Shrink(1), s.MinWidth(0), s.Radius(7), s.Align(s.Center), s.Justify(s.Center),
 		toolbarButtonStyle(theme.TokensOf().Dark, key, active))
-	btn.Children(func() { ui.Icon(svg).Style(s.FontSize(18)) })
+	btn.Children(func() { ui.Icon(svg).Style(s.FontSize(16)) })
 	overlay.Tooltip(btn, title, overlay.TooltipProps{})
 	return btn
-}
-
-func (o *Overlay) smallIconAction(svg *ui.SVG, key i18n.Key, onClick func()) ui.Element {
-	return action.ActionIcon(svg, action.ActionIconProps{
-		BlockSize: 24, GlyphSize: 16,
-		Title: o.textNow(key),
-	}).Style(s.TextColor(theme.TokensOf().Text)).OnClick(onClick)
 }
 
 func (o *Overlay) view(initial Point) {
@@ -449,10 +427,7 @@ func (o *Overlay) view(initial Point) {
 	o.mu.Unlock()
 	stackRev := ui.NewSignal(0)
 	activeTool := ui.NewSignal("")
-	colorIndex := ui.NewSignal(0)
-	opacitySig := ui.NewSignal(100)
-	widthSig := ui.NewSignal(float64(3))
-	fontSig := ui.NewSignal(float64(18))
+	sub := newPixPinSubBarState(o.bundle == nil || o.bundle.Locale() == i18n.LocaleZhCN)
 	textEditing := ui.NewSignal(false)
 	textDraft := ui.NewSignal("")
 
@@ -466,6 +441,7 @@ func (o *Overlay) view(initial Point) {
 	colorFormat := Hex
 	shiftTap := false
 	var drawing bool
+	var polylineActive bool
 	var draft annotate.Annotation
 	var pendingTextPos annotate.Point
 	var editingID string
@@ -474,7 +450,40 @@ func (o *Overlay) view(initial Point) {
 	canvasRev := ^uint64(0)
 	filterGenSeen := o.filterGeneration()
 
+	scaleX := o.mapper.ScaleX()
+	scaleY := o.mapper.ScaleY()
+	averageScale := (scaleX + scaleY) / 2
+	if averageScale <= 0 {
+		averageScale = 1
+	}
+	physicalPoint := func(sel ui.Rect, x, y float32) annotate.Point {
+		return annotate.Point{
+			X: (float64(x) - float64(sel.X)) * scaleX,
+			Y: (float64(y) - float64(sel.Y)) * scaleY,
+		}
+	}
+
 	selectedID := ui.NewSignal("")
+	setSelected := func(id string) {
+		selectedID.Set(id)
+		if id == "" {
+			return
+		}
+		if ann, ok := stack.Get(id); ok {
+			sub.syncSelected(ann, averageScale)
+		}
+	}
+	subBarKind := ui.NewMemo(func() annotate.Kind {
+		if cur := annotate.Kind(activeTool.Get()); cur != "" {
+			return cur
+		}
+		if id := selectedID.Get(); id != "" {
+			if ann, ok := stack.Get(id); ok {
+				return ann.Kind
+			}
+		}
+		return ""
+	})
 	moreMenuOpen := ui.NewSignal(false)
 	scrolling := ui.NewSignal(false)
 	backdropPanel := ui.NewSignal(false)
@@ -506,15 +515,6 @@ func (o *Overlay) view(initial Point) {
 	var resizeCurrentPhys annotate.Point
 
 	showStyleBar := ui.NewMemo(func() bool {
-		stackRev.Get()
-		if !backdropPanel.Get() {
-			if activeTool.Get() == string(annotate.KindSpotlight) {
-				return false
-			}
-			if ann, ok := stack.Get(selectedID.Get()); ok && ann.Kind == annotate.KindSpotlight && activeTool.Get() == "" {
-				return false
-			}
-		}
 		return activeTool.Get() != "" || selectedID.Get() != "" || backdropPanel.Get()
 	})
 	// Keep the existing breakpoint for moving Upload into More Tools.
@@ -531,7 +531,7 @@ func (o *Overlay) view(initial Point) {
 		if uploadInline {
 			maxWidth += toolbarButtonSize + toolbarButtonGap
 		}
-		w := minFloat(maxWidth, maxF(220, logicalW-8))
+		w := minFloat(maxWidth, maxF(240, logicalW-8))
 		return toolbarBoundsFor(selRect.Get(), logicalW, logicalH, w, h)
 	})
 	overToolbar := func(x, y float32) bool {
@@ -555,7 +555,11 @@ func (o *Overlay) view(initial Point) {
 		case overToolbar(x, y) || moreMenuOpen.Peek():
 			shape = s.CursorDefault
 		case activeTool.Peek() == string(annotate.KindText) && pointInRect(selRect.Peek(), x, y):
-			shape = s.CursorText
+			if _, ok := annotate.HitTest(stack.Items(), physicalPoint(selRect.Peek(), x, y), 6*averageScale); ok {
+				shape = s.CursorMove
+			} else {
+				shape = s.CursorText
+			}
 		default:
 			shape = selectionAt(x, y).cursor()
 		}
@@ -568,8 +572,6 @@ func (o *Overlay) view(initial Point) {
 		}
 	}
 
-	scaleX := o.mapper.ScaleX()
-	scaleY := o.mapper.ScaleY()
 	bumpStack := func() {
 		colorStatus.Set("")
 		stackRev.Set(stackRev.Peek() + 1)
@@ -584,72 +586,103 @@ func (o *Overlay) view(initial Point) {
 	}
 
 	currentStyle := func(kind annotate.Kind) annotate.Style {
-		scale := (scaleX + scaleY) / 2
-		if scale <= 0 {
-			scale = 1
-		}
-		preset := overlayColorPresets[clampInt(colorIndex.Peek(), 0, len(overlayColorPresets)-1)]
-		c := preset.color
-		if c.A > 0 {
-			pct := opacitySig.Peek()
-			if pct < 0 {
-				pct = 0
-			}
-			if pct > 100 {
-				pct = 100
-			}
-			c.A = uint8(math.Round(255 * float64(pct) / 100))
-		}
-		lineWidth := widthSig.Peek() * scale
-		if kind == annotate.KindHighlighter {
-			if c.A > 0 {
-				c.A = uint8(math.Min(float64(c.A), 96))
-			}
-			lineWidth *= 3
-			if lineWidth < 12*scale {
-				lineWidth = 12 * scale
-			}
-		}
-		return annotate.Style{
-			Color:     c,
-			LineWidth: lineWidth,
-			FontSize:  fontSig.Peek() * scale,
-		}
+		return sub.currentStyle(kind, averageScale)
 	}
-
-	physicalPoint := func(sel ui.Rect, x, y float32) annotate.Point {
-		return annotate.Point{
-			X: (float64(x) - float64(sel.X)) * scaleX,
-			Y: (float64(y) - float64(sel.Y)) * scaleY,
+	commitPolyline := func() {
+		if !polylineActive {
+			return
 		}
-	}
-	averageScale := (scaleX + scaleY) / 2
-	if averageScale <= 0 {
-		averageScale = 1
-	}
-	styleColorFor := func(kind annotate.Kind, c color.NRGBA) color.NRGBA {
-		if c.A == 0 {
-			return c
+		polylineActive = false
+		drawing = false
+		if len(draft.Points) >= 2 {
+			newID := stack.Add(draft)
+			selectedID.Set(newID)
+			bumpStack()
 		}
-		pct := opacitySig.Peek()
-		c.A = uint8(math.Round(255 * float64(pct) / 100))
-		if kind == annotate.KindHighlighter && c.A > 96 {
-			c.A = 96
-		}
-		return c
+		draft = annotate.Annotation{}
+		root.Repaint()
 	}
-	lineWidthFor := func(kind annotate.Kind, base float64) float64 {
-		v := base * averageScale
-		if kind == annotate.KindHighlighter {
-			v *= 3
-			if v < 12*averageScale {
-				v = 12 * averageScale
+	applyWatermarkLayer := func() {
+		sel := selRect.Peek()
+		if sel.W <= 0 || sel.H <= 0 {
+			return
+		}
+		txt := sub.watermarkText.Peek()
+		if txt == "" {
+			return
+		}
+		// Update existing watermark annotation if present, otherwise add a new one.
+		for _, it := range stack.Items() {
+			if it.Kind == annotate.KindWatermark {
+				it.Text = txt
+				it.WatermarkLayout = sub.watermarkLayout.Peek()
+				it.WatermarkOpacity = sub.watermarkOpacity.Peek()
+				it.Style = currentStyle(annotate.KindWatermark)
+				stack.Update(it.ID, it)
+				selectedID.Set(it.ID)
+				bumpStack()
+				return
 			}
 		}
-		if v < 1 {
-			v = 1
+		ann := annotate.Annotation{
+			Kind:  annotate.KindWatermark,
+			Start: annotate.Point{X: 0, Y: 0},
+			End:   annotate.Point{X: float64(sel.W) * scaleX, Y: float64(sel.H) * scaleY},
+			Style: currentStyle(annotate.KindWatermark),
 		}
-		return v
+		sub.applyToolProps(&ann, averageScale)
+		newID := stack.Add(ann)
+		selectedID.Set(newID)
+		bumpStack()
+	}
+	runAutoMosaicScan := func() {
+		if sub.autoScanning.Peek() {
+			return
+		}
+		sel := selRect.Peek()
+		if sel.W <= 0 || sel.H <= 0 {
+			return
+		}
+		frame, _ := o.currentFrame()
+		if frame.Image == nil {
+			return
+		}
+		crop, _, err := CropSelection(frame.Image, o.mapper, Point{X: float64(sel.X), Y: float64(sel.Y)}, Point{X: float64(sel.X + sel.W), Y: float64(sel.Y + sel.H)})
+		if err != nil || crop == nil {
+			return
+		}
+		opts := sub.autoMosaicOptions(averageScale)
+		sub.autoScanning.Set(true)
+		sub.autoStatus.Set("")
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+			defer cancel()
+			res, ocrErr := bridge.RecognizeImage(ctx, crop)
+			var masks []annotate.Annotation
+			if ocrErr == nil {
+				masks = annotate.DetectSensitiveRegions(res, crop.Rect.Dx(), crop.Rect.Dy(), opts)
+			}
+			mygo.RunOnMain(func() {
+				o.mu.Lock()
+				closed := o.closed
+				o.mu.Unlock()
+				if closed {
+					return
+				}
+				sub.autoScanning.Set(false)
+				if ocrErr != nil {
+					sub.autoStatus.Set(sub.tr("扫描失败", "Scan failed"))
+					return
+				}
+				if len(masks) == 0 {
+					sub.autoStatus.Set(sub.tr("未检测到敏感信息", "No sensitive items found"))
+					return
+				}
+				stack.AddBatch(masks)
+				sub.autoStatus.Set(fmt.Sprintf(sub.tr("已打码 %d 处", "Masked %d items"), len(masks)))
+				bumpStack()
+			})
+		}()
 	}
 	mutateSelected := func(fn func(*annotate.Annotation)) bool {
 		id := selectedID.Peek()
@@ -804,11 +837,11 @@ func (o *Overlay) view(initial Point) {
 		if !ok {
 			return
 		}
-		const cell, cols, rows = 8, 21, 15
+		const cell, cols, rows = 8, 19, 13
 		const boxW, gridH = cols * cell, rows * cell
-		footerH := float32(48)
+		footerH := float32(46)
 		if o.opts.ShowHints {
-			footerH = 86
+			footerH = 66
 		}
 		box, ok := loupeBounds(x, y, boxW, gridH+footerH, logicalW, logicalH, toolbarBounds.Get(), label)
 		if !ok {
@@ -816,61 +849,86 @@ func (o *Overlay) view(initial Point) {
 		}
 		gx, gy := box.X, box.Y
 
-		// Sample physical pixels from the frozen frame, never the tinted overlay.
-		for row := range rows {
-			sy := clampInt(py+row-rows/2, 0, frame.Height()-1)
-			for col := range cols {
-				sx := clampInt(px+col-cols/2, 0, frame.Width()-1)
-				c := frame.Image.NRGBAAt(sx, sy)
-				p.Fill(ui.Rect{
-					X: gx + float32(col)*cell, Y: gy + float32(row)*cell,
-					W: cell, H: cell,
-				}, s.RGBA(c.R, c.G, c.B, 1), 0)
+		p.Clip(box, 10, func() {
+			// Sample physical pixels from the frozen frame, never the tinted overlay.
+			for row := range rows {
+				sy := clampInt(py+row-rows/2, 0, frame.Height()-1)
+				for col := range cols {
+					sx := clampInt(px+col-cols/2, 0, frame.Width()-1)
+					c := frame.Image.NRGBAAt(sx, sy)
+					p.Fill(ui.Rect{
+						X: gx + float32(col)*cell, Y: gy + float32(row)*cell,
+						W: cell, H: cell,
+					}, s.RGBA(c.R, c.G, c.B, 1), 0)
+				}
 			}
-		}
-		crossColor := s.RGBA(48, 118, 255, 0.76)
-		center := ui.Rect{X: gx + (cols/2)*cell, Y: gy + (rows/2)*cell, W: cell, H: cell}
-		p.Fill(ui.Rect{X: center.X, Y: gy, W: cell, H: gridH}, crossColor, 0)
-		p.Fill(ui.Rect{X: gx, Y: center.Y, W: boxW, H: cell}, crossColor, 0)
-		p.Fill(center, s.RGB(current.R, current.G, current.B), 0)
-		p.Border(ui.Rect{X: center.X - 1, Y: center.Y - 1, W: cell + 2, H: cell + 2}, s.RGB(18, 18, 18), 1, 0)
-		p.Border(center, s.RGB(255, 255, 255), 1, 0)
-		p.Border(ui.Rect{X: gx, Y: gy, W: boxW, H: gridH}, s.RGBA(255, 255, 255, 0.94), 1, 0)
+			crossColor := s.RGBA(43, 124, 255, 0.42)
+			center := ui.Rect{X: gx + (cols/2)*cell, Y: gy + (rows/2)*cell, W: cell, H: cell}
+			p.Fill(ui.Rect{X: center.X, Y: gy, W: cell, H: gridH}, crossColor, 0)
+			p.Fill(ui.Rect{X: gx, Y: center.Y, W: boxW, H: cell}, crossColor, 0)
+			p.Fill(center, s.RGB(current.R, current.G, current.B), 0)
+			p.Border(ui.Rect{X: center.X - 1, Y: center.Y - 1, W: cell + 2, H: cell + 2}, s.RGB(18, 18, 18), 1, 0)
+			p.Border(center, s.RGB(255, 255, 255), 1, 0)
 
-		// Dark info footer with coordinates, color swatch + RGB/HEX, and optional shortcut hints.
-		fy := gy + gridH
-		p.Fill(ui.Rect{X: gx, Y: fy, W: boxW, H: footerH}, s.RGBA(12, 12, 14, 0.85), 0)
+			// Sleek dark frosted info footer.
+			fy := gy + gridH
+			p.Fill(ui.Rect{X: gx, Y: fy, W: boxW, H: footerH}, s.RGBA(20, 23, 30, 0.92), 0)
 
-		coordText := fmt.Sprintf("(%d, %d)", px, py)
-		coordLayout := p.ShapeText(coordText, s.FontSize(12), 0)
-		p.Text(coordLayout, gx+(boxW-coordLayout.Width)/2, fy+6, s.RGBA(240, 242, 246, 0.96))
+			coordText := fmt.Sprintf("(%d, %d)", px, py)
+			coordLayout := p.ShapeText(coordText, s.FontSize(11), 0)
+			p.Text(coordLayout, gx+(boxW-coordLayout.Width)/2, fy+5, s.RGBA(203, 213, 225, 0.96))
 
-		colorText := colorFormat.Format(current)
-		colorLayout := p.ShapeText(colorText, s.FontSize(12), 0)
-		rowW := 14 + 6 + colorLayout.Width
-		rowX := gx + (boxW-rowW)/2
-		swatchY := fy + 24
-		swatch := ui.Rect{X: rowX, Y: swatchY, W: 14, H: 14}
-		p.Fill(swatch, s.RGB(current.R, current.G, current.B), 1)
-		p.Border(swatch, s.RGB(255, 255, 255), 1, 1)
-		p.Text(colorLayout, rowX+20, fy+23, s.RGB(255, 255, 255))
+			colorText := colorFormat.Format(current)
+			colorLayout := p.ShapeText(colorText, s.FontSize(11.5), 0)
+			rowW := 12 + 6 + colorLayout.Width
+			rowX := gx + (boxW-rowW)/2
+			swatchY := fy + 23
+			swatch := ui.Rect{X: rowX, Y: swatchY, W: 12, H: 12}
+			p.Fill(swatch, s.RGB(current.R, current.G, current.B), 2)
+			p.Border(swatch, s.RGB(255, 255, 255), 1, 2)
+			p.Text(colorLayout, rowX+18, fy+21, s.RGB(255, 255, 255))
 
-		if o.opts.ShowHints {
-			for i, key := range []i18n.Key{i18n.ToolCopyColorHint, i18n.ToolColorFormatHint} {
-				hint := p.ShapeText(o.textNow(key), s.FontSize(11), 0)
-				p.Text(hint, gx+(boxW-hint.Width)/2, fy+45+float32(i)*18, s.RGB(236, 238, 242))
+			if o.opts.ShowHints {
+				hint := p.ShapeText(o.textNow(i18n.ToolCopyColorHint), s.FontSize(10), 0)
+				p.Text(hint, gx+(boxW-hint.Width)/2, fy+44, s.RGBA(148, 163, 184, 0.95))
 			}
-		}
+		})
+		p.Border(box, s.RGBA(255, 255, 255, 0.35), 1, 10)
 	}
 	type overlayHandle struct {
 		kind annotate.ResizeHandle
 		x, y float32
 	}
 	selectionHandles := func(ann annotate.Annotation, sel ui.Rect) []overlayHandle {
-		if ann.Kind == annotate.KindLine || ann.Kind == annotate.KindArrow {
+		if ann.Kind == annotate.KindLine {
 			return []overlayHandle{
 				{annotate.HandleStart, sel.X + float32(ann.Start.X/scaleX), sel.Y + float32(ann.Start.Y/scaleY)},
 				{annotate.HandleEnd, sel.X + float32(ann.End.X/scaleX), sel.Y + float32(ann.End.Y/scaleY)},
+			}
+		}
+		if ann.Kind == annotate.KindArrow {
+			mid := annotate.Point{X: (ann.Start.X + ann.End.X) / 2, Y: (ann.Start.Y + ann.End.Y) / 2}
+			if ann.CurvePoint != nil {
+				mid = *ann.CurvePoint
+			}
+			return []overlayHandle{
+				{annotate.HandleStart, sel.X + float32(ann.Start.X/scaleX), sel.Y + float32(ann.Start.Y/scaleY)},
+				{annotate.HandleCurve, sel.X + float32(mid.X/scaleX), sel.Y + float32(mid.Y/scaleY)},
+				{annotate.HandleEnd, sel.X + float32(ann.End.X/scaleX), sel.Y + float32(ann.End.Y/scaleY)},
+			}
+		}
+		if ann.Kind == annotate.KindMagnifier {
+			src, loupe := annotate.MagnifierGeometry(ann)
+			lx, ly := sel.X+float32(src.X/scaleX), sel.Y+float32(src.Y/scaleY)
+			lw, lh := float32(src.W/scaleX), float32(src.H/scaleY)
+			lcx := sel.X + float32((loupe.X+loupe.W/2)/scaleX)
+			lcy := sel.Y + float32((loupe.Y+loupe.H/2)/scaleY)
+			return []overlayHandle{
+				{annotate.HandleLoupe, lcx, lcy},
+				{annotate.HandleTL, lx, ly},
+				{annotate.HandleTR, lx + lw, ly},
+				{annotate.HandleBL, lx, ly + lh},
+				{annotate.HandleBR, lx + lw, ly + lh},
 			}
 		}
 		b := ann.Bounds()
@@ -881,24 +939,38 @@ func (o *Overlay) view(initial Point) {
 		ly := sel.Y + float32(b.Y/scaleY)
 		lw := float32(b.W / scaleX)
 		lh := float32(b.H / scaleY)
-		return []overlayHandle{
+		if ann.Kind == annotate.KindText {
+			lx -= 4
+			ly -= 3
+			lw += 8
+			lh += 6
+		}
+		handles := []overlayHandle{
 			{annotate.HandleTL, lx, ly},
 			{annotate.HandleTR, lx + lw, ly},
 			{annotate.HandleBL, lx, ly + lh},
 			{annotate.HandleBR, lx + lw, ly + lh},
 		}
+		if ann.Kind == annotate.KindStep && ann.StepStyle == annotate.StepArrow {
+			handles = append(handles, overlayHandle{annotate.HandleEnd, sel.X + float32(ann.End.X/scaleX), sel.Y + float32(ann.End.Y/scaleY)})
+		}
+		return handles
 	}
 	hitSelectionHandle := func(ann annotate.Annotation, sel ui.Rect, x, y float32) annotate.ResizeHandle {
-		const hitRadius = 9.0
+		const hitRadius = 6.5
 		for _, h := range selectionHandles(ann, sel) {
-			if math.Hypot(float64(x-h.x), float64(y-h.y)) <= hitRadius {
+			r := hitRadius
+			if h.kind == annotate.HandleLoupe {
+				r = 22.0
+			}
+			if math.Hypot(float64(x-h.x), float64(y-h.y)) <= r {
 				return h.kind
 			}
 		}
 		return annotate.HandleNone
 	}
 	drawSelectionOverlay := func(p *ui.Painter, ann annotate.Annotation, sel ui.Rect) {
-		if ann.Kind != annotate.KindLine && ann.Kind != annotate.KindArrow {
+		if ann.Kind != annotate.KindLine && ann.Kind != annotate.KindArrow && ann.Kind != annotate.KindMagnifier {
 			b := ann.Bounds()
 			lx := sel.X + float32(b.X/scaleX)
 			ly := sel.Y + float32(b.Y/scaleY)
@@ -907,26 +979,86 @@ func (o *Overlay) view(initial Point) {
 			if lw <= 0 || lh <= 0 {
 				return
 			}
+			if ann.Kind == annotate.KindText {
+				lx -= 4
+				ly -= 3
+				lw += 8
+				lh += 6
+			}
 			r := ui.Rect{X: lx, Y: ly, W: lw, H: lh}
-			p.Border(r, s.RGBA(10, 132, 255, 0.95), 1.5, 0)
+			p.Border(r, s.Hex("#2B7CFF"), 1.25, 2)
 		}
-		handle := float32(8)
 		for _, h := range selectionHandles(ann, sel) {
+			handle := float32(7)
+			fill := s.RGB(255, 255, 255)
+			border := s.Hex("#2B7CFF")
+			if ann.Kind == annotate.KindArrow && (h.kind == annotate.HandleStart || h.kind == annotate.HandleEnd) {
+				handle = 6.5
+			}
+			if h.kind == annotate.HandleCurve || h.kind == annotate.HandleLoupe {
+				handle = 8
+				fill = s.Hex("#2B7CFF")
+				border = s.RGB(255, 255, 255)
+			}
 			hr := ui.Rect{X: h.x - handle/2, Y: h.y - handle/2, W: handle, H: handle}
-			p.Fill(hr, s.RGBA(255, 255, 255, 1), handle/2)
-			p.Border(hr, s.RGBA(10, 132, 255, 1), 1.5, handle/2)
+			p.Fill(hr, fill, handle/2)
+			p.Border(hr, border, 1.5, handle/2)
 		}
 	}
 
 	ui.Shortcut(0, ui.KeyEscape, func() {
+		if polylineActive {
+			commitPolyline()
+			return
+		}
 		if textEditing.Peek() {
 			editingID = ""
 			textEditing.Set(false)
 			textDraft.Set("")
 			return
 		}
+		if activeTool.Peek() != "" || selectedID.Peek() != "" {
+			activeTool.Set("")
+			selectedID.Set("")
+			root.Repaint()
+			return
+		}
 		o.finishCancel()
 	})
+	ui.Shortcut(0, ui.KeyEnter, func() {
+		if polylineActive {
+			commitPolyline()
+		}
+	})
+	// PixPin Shift+key quick annotation switching.
+	bindToolKey := func(k ui.Key, kind annotate.Kind) {
+		ui.Shortcut(ui.Shift, k, func() {
+			if textEditing.Peek() || !hasSel.Peek() || o.mode != ModeAnnotate {
+				return
+			}
+			if polylineActive {
+				commitPolyline()
+			}
+			backdropPanel.Set(false)
+			sub.rememberTool(kind)
+			activeTool.Set(string(kind))
+			if kind == annotate.KindAutoMosaic {
+				runAutoMosaicScan()
+			}
+			root.Repaint()
+		})
+	}
+	bindToolKey(ui.Key1, annotate.KindRect)
+	bindToolKey(ui.Key2, annotate.KindPolyline)
+	bindToolKey(ui.Key3, annotate.KindArrow)
+	bindToolKey(ui.Key4, annotate.KindStep)
+	bindToolKey(ui.Key5, annotate.KindBrush)
+	bindToolKey(ui.Key6, annotate.KindHighlighter)
+	bindToolKey(ui.Key7, annotate.KindMosaic)
+	bindToolKey(ui.Key8, annotate.KindText)
+	bindToolKey(ui.Key9, annotate.KindMagnifier)
+	bindToolKey(ui.Key0, annotate.KindSpotlight)
+	bindToolKey(ui.KeyMinus, annotate.KindWatermark)
 	applyHistoryCommand := func(redo bool) {
 		if textEditing.Peek() || scrolling.Peek() {
 			return
@@ -1064,6 +1196,7 @@ func (o *Overlay) view(initial Point) {
 			Text:  text,
 			Style: currentStyle(annotate.KindText),
 		}
+		sub.applyToolProps(&ann, averageScale)
 		newID := stack.Add(ann)
 		selectedID.Set(newID)
 		bumpStack()
@@ -1075,6 +1208,9 @@ func (o *Overlay) view(initial Point) {
 		o.mu.Unlock()
 		if closed {
 			return
+		}
+		if polylineActive {
+			commitPolyline()
 		}
 		if textEditing.Peek() {
 			commitText()
@@ -1371,19 +1507,24 @@ func (o *Overlay) view(initial Point) {
 				items[i] = annotate.Translate(items[i], float64(original.X-adjusted.X), float64(original.Y-adjusted.Y))
 			}
 		}
-		var filters []annotate.Annotation
+		var rasterLayers []annotate.Annotation
 		for _, ann := range items {
-			if ann.Kind == annotate.KindMosaic || ann.Kind == annotate.KindBlur || ann.Kind == annotate.KindErase {
-				filters = append(filters, ann)
+			switch ann.Kind {
+			case annotate.KindMosaic, annotate.KindBlur, annotate.KindErase, annotate.KindMagnifier, annotate.KindWatermark:
+				rasterLayers = append(rasterLayers, ann)
+			case annotate.KindSpotlight:
+				if ann.SpotlightShape == annotate.SpotlightEllipse {
+					rasterLayers = append(rasterLayers, ann)
+				}
 			}
 		}
-		if len(filters) > 0 {
+		if len(rasterLayers) > 0 {
 			pxRect, ok := o.mapper.PixelRect(Point{X: float64(sel.X), Y: float64(sel.Y)}, Point{X: float64(sel.X + sel.W), Y: float64(sel.Y + sel.H)})
 			if ok {
 				if previewDirty || previewBitmap == nil {
 					cropSource := frame.Image
 					if crop, err := CropPhysical(cropSource, pxRect); err == nil {
-						previewBitmap = ui.NewBitmap(annotate.Composite(crop, filters))
+						previewBitmap = ui.NewBitmap(annotate.Composite(crop, rasterLayers))
 						previewDirty = false
 					}
 				}
@@ -1425,14 +1566,31 @@ func (o *Overlay) view(initial Point) {
 			))
 		}
 		if drawing {
-			previewItems = append(previewItems, draft)
+			if polylineActive && cursorKnown {
+				live := draft
+				live.Points = append(append([]annotate.Point(nil), draft.Points...), physicalPoint(sel, float32(cursorLocal.X), float32(cursorLocal.Y)))
+				previewItems = append(previewItems, live)
+			} else {
+				previewItems = append(previewItems, draft)
+			}
 		}
 		if len(previewItems) > 0 {
 			p.Clip(sel, 0, func() {
+				var rectSpotlights []annotate.Annotation
 				for _, ann := range previewItems {
-					drawAnnotationPreview(p, ann, sel, scaleX, scaleY)
+					if ann.Kind == annotate.KindSpotlight && ann.SpotlightShape == annotate.SpotlightRect {
+						rectSpotlights = append(rectSpotlights, ann)
+					}
+					// Committed magnifiers/watermarks/filters are already in previewBitmap; only draw draft or active resize/drag outline.
+					isCommittedRaster := (ann.Kind == annotate.KindMagnifier || ann.Kind == annotate.KindWatermark) && ann.ID != "" && !draggingAnnotation && !resizingAnnotation
+					if isCommittedRaster {
+						continue
+					}
+					drawPixPinAnnotationPreview(p, ann, sel, scaleX, scaleY)
 				}
-				drawSpotlights(p, sel, scaleX, scaleY, previewItems)
+				if len(rectSpotlights) > 0 {
+					drawSpotlights(p, sel, scaleX, scaleY, rectSpotlights)
+				}
 			})
 		}
 		if o.opts.Watermark != nil && !hideStamp.Peek() && o.mode == ModeAnnotate {
@@ -1459,29 +1617,8 @@ func (o *Overlay) view(initial Point) {
 				}
 			}
 		}
-		blue := s.RGB(25, 125, 255)
-		p.Border(sel, blue, o.opts.BorderWidth, 0)
-		if o.opts.ShowAnchors && o.mode == ModeAnnotate && (!draggingSel || dragHit != 0) {
-			aSize := float32(10)
-			mx, my := sel.X+sel.W/2, sel.Y+sel.H/2
-			anchors := [][2]float32{
-				{sel.X, sel.Y}, {mx, sel.Y}, {sel.X + sel.W, sel.Y},
-				{sel.X, my}, {sel.X + sel.W, my},
-				{sel.X, sel.Y + sel.H}, {mx, sel.Y + sel.H}, {sel.X + sel.W, sel.Y + sel.H},
-			}
-			for _, pt := range anchors {
-				ar := ui.Rect{X: pt[0] - aSize/2, Y: pt[1] - aSize/2, W: aSize, H: aSize}
-				p.Fill(ar, blue, aSize/2)
-				p.Border(ar, s.RGB(255, 255, 255), 1.5, aSize/2)
-			}
-		}
-
-		label := fmt.Sprintf("%.5g × %.5g pt", sel.W, sel.H)
-		layout := p.ShapeText(label, s.FontSize(12), 0)
-		badge := sizeLabelBounds(sel, toolbarBounds.Get(), layout.Width+14, layout.Height+8, logicalW, logicalH)
-		p.Fill(badge, s.RGBA(12, 12, 14, 0.72), 6)
-		p.Border(badge, s.RGBA(255, 255, 255, 0.65), 1, 6)
-		p.Text(layout, badge.X+7, badge.Y+4, s.RGB(255, 255, 255))
+		showAnchors := o.opts.ShowAnchors && o.mode == ModeAnnotate && (!draggingSel || dragHit != 0)
+		badge := drawPixPinSelectionChrome(p, sel, toolbarBounds.Get(), o.opts.BorderWidth, showAnchors, logicalW, logicalH)
 		drawMagnifier(p, badge)
 		drawStatus()
 		drawCursor(p)
@@ -1522,13 +1659,12 @@ func (o *Overlay) view(initial Point) {
 			if moreMenuOpen.Peek() || overToolbar(ev.X, ev.Y) {
 				return
 			}
-			// The text tool reopens a label on click. In selection mode a
-			// single press still drags it, while a double click edits in place.
-			if pointInRect(sel, ev.X, ev.Y) && (activeTool.Peek() == string(annotate.KindText) || (activeTool.Peek() == "" && ev.Clicks == 2)) {
-				if hit, ok := annotate.HitTest(stack.Items(), physicalPoint(sel, ev.X, ev.Y), 3*averageScale); ok && hit.Kind == annotate.KindText {
+			// Double-clicking a text annotation reopens it for inline editing in any mode.
+			if pointInRect(sel, ev.X, ev.Y) && ev.Clicks >= 2 {
+				if hit, ok := annotate.HitTest(stack.Items(), physicalPoint(sel, ev.X, ev.Y), 8*averageScale); ok && hit.Kind == annotate.KindText {
 					editingID = hit.ID
 					pendingTextPos = hit.Start
-					selectedID.Set(hit.ID)
+					setSelected(hit.ID)
 					textDraft.Set(hit.Text)
 					textEditing.Set(true)
 					root.Repaint()
@@ -1551,10 +1687,60 @@ func (o *Overlay) view(initial Point) {
 					}
 				}
 			}
+			// Clicking inside an existing text annotation (while Text tool is active) or
+			// inside the currently selected annotation immediately drags/moves it.
+			if sel.W > 0 && sel.H > 0 && o.mode == ModeAnnotate && pointInRect(sel, ev.X, ev.Y) {
+				phys := physicalPoint(sel, ev.X, ev.Y)
+				toolNow := activeTool.Peek()
+				if hit, ok := annotate.HitTest(stack.Items(), phys, 8*averageScale); ok {
+					canDrag := toolNow == "" ||
+						(toolNow == string(annotate.KindText) && hit.Kind == annotate.KindText) ||
+						hit.ID == selectedID.Peek()
+					if canDrag {
+						setSelected(hit.ID)
+						draggingAnnotation = true
+						movingID = hit.ID
+						moveOriginal = hit
+						dragStartPhys = phys
+						dragCurrentPhys = phys
+						duplicating = ev.Mods&ui.Alt != 0
+						root.Repaint()
+						return
+					}
+				}
+			}
 			tool := activeTool.Peek()
 			if sel.W > 0 && sel.H > 0 && o.mode == ModeAnnotate && tool != "" && pointInRect(sel, ev.X, ev.Y) {
 				phys := physicalPoint(sel, ev.X, ev.Y)
 				kind := annotate.Kind(tool)
+				if kind == annotate.KindWatermark {
+					applyWatermarkLayer()
+					return
+				}
+				if kind == annotate.KindAutoMosaic {
+					runAutoMosaicScan()
+					return
+				}
+				if kind == annotate.KindPolyline {
+					if !polylineActive {
+						polylineActive = true
+						drawing = true
+						draft = annotate.Annotation{
+							Kind:   annotate.KindPolyline,
+							Points: []annotate.Point{phys},
+							Style:  currentStyle(kind),
+						}
+						sub.applyToolProps(&draft, averageScale)
+					} else {
+						draft.Points = append(draft.Points, phys)
+						if ev.Clicks >= 2 {
+							commitPolyline()
+							return
+						}
+					}
+					root.Repaint()
+					return
+				}
 				if kind == annotate.KindText {
 					editingID = ""
 					selectedID.Set("")
@@ -1564,14 +1750,30 @@ func (o *Overlay) view(initial Point) {
 					return
 				}
 				if kind == annotate.KindStep {
+					num := maxInt(sub.stepNext.Peek(), stack.NextStepNumber())
+					if sub.stepStyle.Peek() == annotate.StepArrow {
+						drawing = true
+						draft = annotate.Annotation{
+							Kind:       kind,
+							Start:      phys,
+							End:        phys,
+							Style:      currentStyle(kind),
+							StepNumber: num,
+						}
+						sub.applyToolProps(&draft, averageScale)
+						root.Repaint()
+						return
+					}
 					ann := annotate.Annotation{
 						Kind:       kind,
 						Start:      phys,
 						End:        phys,
 						Style:      currentStyle(kind),
-						StepNumber: stack.NextStepNumber(),
+						StepNumber: num,
 					}
+					sub.applyToolProps(&ann, averageScale)
 					newID := stack.Add(ann)
+					sub.stepNext.Set(num + 1)
 					selectedID.Set(newID)
 					bumpStack()
 					return
@@ -1585,20 +1787,15 @@ func (o *Overlay) view(initial Point) {
 					Style:  style,
 					Points: nil,
 				}
-				scale := scaleX
-				if scale <= 0 {
-					scale = 1
-				}
-				physScale := averageScale
+				sub.applyToolProps(&draft, averageScale)
 				switch kind {
 				case annotate.KindBrush, annotate.KindHighlighter:
 					draft.Points = []annotate.Point{phys}
 				case annotate.KindMosaic:
-					draft.BlockSize = maxInt(6, int(math.Round(10*physScale)))
-				case annotate.KindBlur:
-					draft.BlurRadius = maxInt(3, int(math.Round(8*physScale)))
+					if sub.mosaicBrushMode.Peek() {
+						draft.Points = []annotate.Point{phys}
+					}
 				}
-				_ = scale
 				root.Repaint()
 				return
 			}
@@ -1645,8 +1842,12 @@ func (o *Overlay) view(initial Point) {
 				if !(sel.W > 0 && sel.H > 0) {
 					return
 				}
+				if polylineActive {
+					root.Repaint()
+					return
+				}
 				phys := physicalPoint(sel, ev.X, ev.Y)
-				if draft.Kind == annotate.KindBrush || draft.Kind == annotate.KindHighlighter {
+				if draft.Kind == annotate.KindBrush || draft.Kind == annotate.KindHighlighter || (draft.Kind == annotate.KindMosaic && len(draft.Points) > 0) {
 					if len(draft.Points) == 0 || math.Hypot(phys.X-draft.Points[len(draft.Points)-1].X, phys.Y-draft.Points[len(draft.Points)-1].Y) >= 1 {
 						draft.Points = append(draft.Points, phys)
 					}
@@ -1720,8 +1921,14 @@ func (o *Overlay) view(initial Point) {
 				return
 			}
 			if drawing {
+				if polylineActive {
+					return
+				}
 				drawing = false
 				if !cancelled && annotationHasArea(draft) {
+					if draft.Kind == annotate.KindStep {
+						sub.stepNext.Set(draft.StepNumber + 1)
+					}
 					newID := stack.Add(draft)
 					selectedID.Set(newID)
 					bumpStack()
@@ -1789,6 +1996,9 @@ func (o *Overlay) view(initial Point) {
 	}).Children(func() {
 		ui.Show(func() bool { return toolbarBounds.Get().W > 0 }, func() {
 			selectTool := func(kind annotate.Kind) {
+				if polylineActive {
+					commitPolyline()
+				}
 				if textEditing.Peek() {
 					commitText()
 				}
@@ -1796,12 +2006,32 @@ func (o *Overlay) view(initial Point) {
 				if activeTool.Peek() == string(kind) {
 					activeTool.Set("")
 				} else {
+					sub.rememberTool(kind)
 					activeTool.Set(string(kind))
+					if kind == annotate.KindAutoMosaic {
+						runAutoMosaicScan()
+					}
 				}
 				root.Repaint()
 			}
+			switchTool := func(kind annotate.Kind) {
+				if polylineActive {
+					commitPolyline()
+				}
+				if textEditing.Peek() {
+					commitText()
+				}
+				backdropPanel.Set(false)
+				sub.rememberTool(kind)
+				activeTool.Set(string(kind))
+				if kind == annotate.KindAutoMosaic {
+					runAutoMosaicScan()
+				}
+				root.Repaint()
+			}
+			pt := pixpinPalette(tk.Dark)
 			toolbarDivider := func() {
-				ui.Box().Style(s.Width(1), s.Height(18), s.Background(tk.Split), s.Margin(0, 4), s.NoShrink(true))
+				ui.Box().Style(s.Width(1), s.Height(16), s.Background(pt.Divider), s.Margin(0, 3), s.NoShrink(true))
 			}
 
 			ui.Column().Style(
@@ -1812,125 +2042,89 @@ func (o *Overlay) view(initial Point) {
 					return s.Of(s.Left(b.X), s.Top(b.Y), s.Width(b.W))
 				}),
 				s.Gap(overlayToolbarGap),
-				s.Align(s.Start),
+				s.Align(s.End),
 			).Children(func() {
-				// Main single-row compact icon toolbar (opaque floating bar).
-				barBg := s.RGB(255, 255, 255)
-				barRim := s.Hex("#D9E0EA")
-				barShadow := s.Shadow(
-					s.BoxShadow{Y: 6, Blur: 20, Color: s.RGBA(0, 0, 0, 0.16)},
-					s.BoxShadow{Y: 1, Blur: 3, Color: s.RGBA(0, 0, 0, 0.08)},
-				)
-				if tk.Dark {
-					barBg = s.Hex("#181E29")
-					barRim = s.Hex("#465064")
-					barShadow = s.Shadow(
-						s.BoxShadow{Y: 8, Blur: 24, Color: s.RGBA(0, 0, 0, 0.45)},
-						s.BoxShadow{Y: 1, Blur: 3, Color: s.RGBA(0, 0, 0, 0.25)},
-					)
-				}
+				// Compact PixPin-style floating main toolbar (~524px, zero wasted gap).
 				mainBar := ui.Row().Style(
 					s.Width(s.Fill),
 					s.Height(overlayToolbarMainH),
-					s.Padding(0, 8),
+					s.Padding(0, 6),
 					s.Gap(toolbarButtonGap),
-					s.Radius(12),
+					s.Radius(10),
 					s.Align(s.Center),
-					s.Background(barBg),
+					s.Justify(s.Center),
+					s.Background(pt.Surface),
 					s.BorderWidth(1),
-					s.BorderColor(barRim),
-					barShadow,
+					s.BorderColor(pt.Rim),
+					pt.Shadow,
 				)
 				mainBar.Children(func() {
-					// Select / Move tool + Core annotation tools.
-					ui.DynamicOn(activeTool.Get, func(cur string) {
-						o.iconAction(lucide.MousePointer2(), i18n.ToolSelect, cur == "", func() {
-							if textEditing.Peek() {
-								commitText()
+					// 7 PixPin annotation groups covering all 13 tools (active icon follows sub-tool).
+					ui.Dynamic(func() {
+						cur := annotate.Kind(activeTool.Get())
+						for _, slot := range sub.primarySlots() {
+							slot := slot
+							shownKind := slot.current()
+							isActive := slices.Contains(slot.kinds, cur)
+							if isActive {
+								shownKind = cur
 							}
-							activeTool.Set("")
-							root.Repaint()
-						})
-						coreTools := []struct {
-							kind annotate.Kind
-							key  i18n.Key
-							svg  func() *ui.SVG
-						}{
-							{annotate.KindRect, i18n.ToolRect, lucide.Square},
-							{annotate.KindEllipse, i18n.ToolEllipse, lucide.Circle},
-							{annotate.KindArrow, i18n.ToolArrow, lucide.MoveUpRight},
-							{annotate.KindBrush, i18n.ToolBrush, lucide.Pencil},
-							{annotate.KindText, i18n.ToolText, lucide.Type},
-							{annotate.KindStep, i18n.ToolStep, lucide.Hash},
-							{annotate.KindMosaic, i18n.ToolMosaic, lucide.Grid2x2},
-						}
-						for _, tool := range coreTools {
-							tool := tool
-							o.iconAction(tool.svg(), tool.key, cur == string(tool.kind), func() {
-								selectTool(tool.kind)
+							key, svgFn := toolMetaFor(shownKind)
+							o.annotationIconAction(svgFn(), key, isActive, slot.hasGroup, func() {
+								if isActive {
+									selectTool(cur)
+								} else {
+									switchTool(shownKind)
+								}
 							})
 						}
 					})
 
-					// More tools & secondary actions dropdown.
+					toolbarDivider()
+
+					// Undo + More tools menu (Redo, Clear, LongShot, Record, Backdrop, Shelf, QR).
+					o.iconAction(lucide.Undo2(), i18n.ToolUndo, false, undo).Disabled(func() bool { stackRev.Get(); return !stack.CanUndo() })
+
 					ui.Dynamic(func() {
 						stackRev.Get()
-						cur := activeTool.Get()
-						isSecondaryActive := cur == string(annotate.KindLine) ||
-							cur == string(annotate.KindSpotlight) ||
-							cur == string(annotate.KindBlur) ||
-							cur == string(annotate.KindErase) ||
-							cur == string(annotate.KindHighlighter) ||
-							backdropPanel.Get() ||
+						isSecondaryActive := backdropPanel.Get() ||
 							backdropID.Get() != "none" ||
 							exportScale.Get() != 100
-						annotateItems := []overlay.MenuItem{
-							{Key: "line", Label: o.textNow(i18n.ToolLine), Icon: lucide.Minus()},
-							{Key: "highlighter", Label: o.textNow(i18n.ToolHighlighter), Icon: lucide.Highlighter()},
-							{Key: "blur", Label: o.textNow(i18n.ToolBlur), Icon: lucide.Droplets()},
-							{Key: "spotlight", Label: o.textNow(i18n.Spotlight), Icon: lucide.Sparkles()},
-							{Key: "erase", Label: o.textNow(i18n.ToolErase), Icon: lucide.Wand2()},
-						}
+						var menuItems []overlay.MenuItem
 						if stack.CanRedo() || stack.Len() > 0 {
-							annotateItems = append(annotateItems, overlay.MenuItem{Divider: true})
+							menuItems = append(menuItems, overlay.MenuItem{Key: "redo", Label: o.textNow(i18n.ToolRedo), Icon: lucide.Redo2(), Disabled: !stack.CanRedo()})
+							if stack.Len() > 0 {
+								menuItems = append(menuItems, overlay.MenuItem{Key: "clear", Label: o.textNow(i18n.ToolClear), Icon: lucide.Trash2(), Danger: true})
+							}
+							menuItems = append(menuItems, overlay.MenuItem{Divider: true})
 						}
-						if stack.CanRedo() {
-							annotateItems = append(annotateItems, overlay.MenuItem{Key: "redo", Label: o.textNow(i18n.ToolRedo), Icon: lucide.Redo2(), Hotkey: "mod+shift+z"})
-						}
-						if stack.Len() > 0 {
-							annotateItems = append(annotateItems, overlay.MenuItem{Key: "clear", Label: o.textNow(i18n.ToolClear), Icon: lucide.Trash2(), Danger: true})
-						}
-
-						captureItems := []overlay.MenuItem{
-							{Key: "backdrop", Label: o.textNow(i18n.ToolBackdrop), Icon: lucide.Image()},
-						}
+						menuItems = append(menuItems, overlay.MenuItem{Key: "backdrop", Label: o.textNow(i18n.ToolBackdrop), Icon: lucide.Image()})
 						if o.opts.Watermark != nil {
 							label := i18n.HideStamp
 							if hideStamp.Get() {
 								label = i18n.ShowStamp
 							}
-							captureItems = append(captureItems, overlay.MenuItem{Key: "stamp", Label: o.textNow(label), Icon: lucide.Eye()})
+							menuItems = append(menuItems, overlay.MenuItem{Key: "stamp", Label: o.textNow(label), Icon: lucide.Eye()})
 						}
-						captureItems = append(captureItems,
+						menuItems = append(menuItems,
 							overlay.MenuItem{Divider: true},
 							overlay.MenuItem{Key: "scroll", Label: o.textNow(i18n.ToolScroll), Icon: lucide.ScrollText(), Disabled: stack.Len() > 0},
 							overlay.MenuItem{Key: "across", Label: o.textNow(i18n.ScrollAcross), Icon: lucide.ScrollText(), Disabled: stack.Len() > 0},
 						)
 						if o.callbacks.OnRecord != nil {
-							captureItems = append(captureItems, overlay.MenuItem{Key: "record", Label: o.textNow(i18n.RecordArea), Icon: lucide.Video(), Disabled: stack.Len() > 0 || textEditing.Get()})
+							menuItems = append(menuItems, overlay.MenuItem{Key: "record", Label: o.textNow(i18n.TrayRecord), Icon: lucide.Video(), Disabled: stack.Len() > 0 || textEditing.Get()})
 						}
-						captureItems = append(captureItems, overlay.MenuItem{Divider: true})
-						captureItems = append(captureItems, overlay.MenuItem{Key: "qr", Label: o.textNow(i18n.ActionQR), Icon: lucide.QrCode()})
+						menuItems = append(menuItems, overlay.MenuItem{Divider: true})
+						menuItems = append(menuItems, overlay.MenuItem{Key: "qr", Label: o.textNow(i18n.ActionQR), Icon: lucide.QrCode()})
 						if o.callbacks.OnShelf != nil {
-							captureItems = append(captureItems, overlay.MenuItem{Key: "shelf", Label: o.textNow(i18n.AddShelf), Icon: lucide.Plus()})
+							menuItems = append(menuItems, overlay.MenuItem{Key: "shelf", Label: o.textNow(i18n.AddShelf), Icon: lucide.Plus()})
 						}
 						if o.callbacks.OnUpload != nil && !uploadInline {
-							captureItems = append(captureItems, overlay.MenuItem{Key: "upload", Label: o.textNow(i18n.ActionUpload), Icon: lucide.CloudUpload()})
+							menuItems = append(menuItems, overlay.MenuItem{Key: "upload", Label: o.textNow(i18n.ActionUpload), Icon: lucide.CloudUpload()})
 						}
 
 						groups := []moreMenuGroup{
-							{title: o.textNow(i18n.MoreGroupAnnotate), width: 176, items: annotateItems},
-							{title: o.textNow(i18n.MoreGroupCapture), width: 204, items: captureItems},
+							{width: 184, items: menuItems},
 						}
 						captureTools(moreMenuOpen, groups, logicalH-80, func(key string) {
 							switch key {
@@ -1941,20 +2135,10 @@ func (o *Overlay) view(initial Point) {
 								startRecording(selRect.Peek())
 							case "qr":
 								confirm("qr", selRect.Peek())
-							case "spotlight":
-								selectTool(annotate.KindSpotlight)
 							case "shelf":
 								confirm("shelf", selRect.Peek())
 							case "upload":
 								confirm("upload", selRect.Peek())
-							case "erase":
-								selectTool(annotate.KindErase)
-							case "line":
-								selectTool(annotate.KindLine)
-							case "blur":
-								selectTool(annotate.KindBlur)
-							case "highlighter":
-								selectTool(annotate.KindHighlighter)
 							case "backdrop":
 								backdropPanel.Set(!backdropPanel.Peek())
 								root.Repaint()
@@ -1976,13 +2160,7 @@ func (o *Overlay) view(initial Point) {
 
 					toolbarDivider()
 
-					// Undo.
-					o.iconAction(lucide.Undo2(), i18n.ToolUndo, false, undo).Disabled(func() bool { stackRev.Get(); return !stack.CanUndo() })
-
-					toolbarDivider()
-
-					// Keep the output group against the right edge of the crop.
-					ui.Box().Style(s.Grow(1))
+					// Smart intelligence & output cluster right next to tools (no empty void).
 					o.iconAction(lucide.ScanText(), i18n.ActionOCR, false, func() {
 						confirm("ocr", selRect.Peek())
 					})
@@ -2008,33 +2186,34 @@ func (o *Overlay) view(initial Point) {
 					})
 				})
 
-				// Contextual style sub-bar: only shown when drawing, an annotation is selected, or Backdrop panel is open.
+				// Single-row PixPin contextual secondary property bar (with group switcher).
 				ui.Show(showStyleBar, func() {
-					subBar := ui.Column().Style(
-						s.Padding(4, 12),
-						s.Gap(4),
+					subBar := ui.Row().Style(
+						s.Height(overlayToolbarSubH),
+						s.Padding(0, 10),
 						s.Radius(10),
-						s.Background(barBg),
+						s.Align(s.Center),
+						s.Background(pt.Surface),
 						s.BorderWidth(1),
-						s.BorderColor(barRim),
-						barShadow,
+						s.BorderColor(pt.Rim),
+						pt.SubShadow,
 					)
 					subBar.Children(func() {
 						ui.Show(backdropPanel, func() {
-							ui.Row().Style(s.Align(s.Center), s.Gap(4), s.Wrap(true)).Children(func() {
-								ui.Text("模板").Style(s.FontSize(10.5), s.TextColor(tk.TextSecondary), s.NoShrink(true))
+							ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+								ui.Text("模板").Style(s.FontSize(10.5), s.TextColor(pt.TextSecondary), s.NoShrink(true))
 								ui.Dynamic(func() {
 									curID := backdropID.Get()
 									for _, bp := range append([]BackdropTemplate{{ID: "none", Name: BackdropPresets[0].Name}}, templates...) {
 										bp := bp
 										selected := bp.ID == curID
-										border := tk.Border
+										border := pt.Rim
 										bw := float32(1)
 										if selected {
-											border = s.Hex("#007AFF")
+											border = pt.SelectionBlue
 											bw = 2
 										}
-										bg := tk.BgContainer
+										bg := pt.SubSurface
 										if bp.ID != "none" {
 											bg = s.Hex(bp.Start)
 										}
@@ -2043,7 +2222,7 @@ func (o *Overlay) view(initial Point) {
 											s.Background(bg),
 											s.BorderWidth(bw), s.BorderColor(border),
 											s.Align(s.Center), s.Justify(s.Center),
-											s.Cursor(s.CursorPointer), s.Pressed(s.Scale(0.9)),
+											s.Cursor(s.CursorPointer),
 										).OnClick(func() {
 											backdropID.Set(bp.ID)
 											colorStatus.Set(bp.Name)
@@ -2052,155 +2231,41 @@ func (o *Overlay) view(initial Point) {
 										overlay.Tooltip(swatch, bp.Name, overlay.TooltipProps{})
 										if bp.ID == "none" {
 											swatch.Children(func() {
-												ui.Icon(lucide.Ban()).Style(s.FontSize(10), s.TextColor(tk.TextTertiary))
+												ui.Icon(lucide.Ban()).Style(s.FontSize(10), s.TextColor(pt.TextSecondary))
 											})
 										}
 									}
 								})
 								toolbarDivider()
-								ui.Text("缩放").Style(s.FontSize(10.5), s.TextColor(tk.TextSecondary), s.NoShrink(true))
+								ui.Text("缩放").Style(s.FontSize(10.5), s.TextColor(pt.TextSecondary), s.NoShrink(true))
 								ui.Dynamic(func() {
 									curScale := exportScale.Get()
 									for _, pct := range []int{100, 75, 50, 25} {
 										pct := pct
-										ui.ButtonBase().Style(
-											s.Height(21), s.Padding(0, 8), s.Radius(5),
-											s.Align(s.Center), s.Justify(s.Center),
-											toolbarButtonStyle(tk.Dark, i18n.ToolBackdrop, pct == curScale),
-										).OnClick(func() {
+										pixpinChip(fmt.Sprintf("%d%%", pct), pct == curScale, func() {
 											exportScale.Set(pct)
 											root.Repaint()
-										}).Children(func() {
-											ui.Text(fmt.Sprintf("%d%%", pct)).Style(s.FontSize(10.5), s.FontWeight(500), s.SingleLine(true))
 										})
 									}
 								})
 							})
 						}, func() {
-							ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
-								ui.Dynamic(func() {
-									selected := colorIndex.Get()
-									for i, preset := range overlayColorPresets {
-										i, preset := i, preset
-										border := tk.Border
-										bw := float32(1)
-										if i == selected {
-											border = s.Hex("#007AFF")
-											bw = 2
-										}
-										c := preset.color
-										isTransparent := c.A == 0
-										bg := s.RGBA(c.R, c.G, c.B, float32(c.A)/255)
-										if isTransparent {
-											bg = tk.BgContainer
-										}
-										btn := ui.ButtonBase().Style(
-											s.Width(17), s.Height(17), s.Radius(8.5),
-											s.Background(bg),
-											s.BorderWidth(bw), s.BorderColor(border),
-											s.Align(s.Center), s.Justify(s.Center),
-											s.Cursor(s.CursorPointer),
-											s.Pressed(s.Scale(0.9)),
-										).OnClick(func() {
-											colorIndex.Set(i)
-											c := preset.color
-											mutateSelected(func(a *annotate.Annotation) {
-												a.Style.Color = styleColorFor(a.Kind, c)
-											})
-										})
-										if isTransparent {
-											btn.Children(func() {
-												ui.Icon(lucide.Ban()).Style(s.FontSize(11), s.TextColor(s.Hex("#FF3B30")))
-											})
-										}
-									}
-								})
-								// Opacity cycle pill (100% / 60% / 30%) for translucent annotations.
-								ui.ButtonBase().Style(
-									s.Height(22), s.Padding(0, 8), s.Radius(6),
-									s.Background(tk.FillQuaternary),
-									s.Align(s.Center), s.Justify(s.Center),
-									s.Cursor(s.CursorPointer),
-									s.Hover(s.Background(tk.FillTertiary)),
-									s.Pressed(s.Scale(0.94)),
-								).OnClick(func() {
-									cur := opacitySig.Peek()
-									next := 60
-									switch cur {
-									case 60:
-										next = 30
-									case 30:
-										next = 100
-									}
-									opacitySig.Set(next)
-									preset := overlayColorPresets[clampInt(colorIndex.Peek(), 0, len(overlayColorPresets)-1)]
-									mutateSelected(func(a *annotate.Annotation) {
-										a.Style.Color = styleColorFor(a.Kind, preset.color)
-									})
-								}).Children(func() {
-									ui.Textf("%d%%", opacitySig).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(tk.TextSecondary), s.SingleLine(true))
-								})
-								toolbarDivider()
-								ui.Dynamic(func() {
-									cur := activeTool.Get()
-									selAnnKind := annotate.Kind("")
-									if id := selectedID.Get(); id != "" {
-										if ann, ok := stack.Get(id); ok {
-											selAnnKind = ann.Kind
-										}
-									}
-									if cur == string(annotate.KindText) || cur == string(annotate.KindStep) || selAnnKind == annotate.KindText || selAnnKind == annotate.KindStep {
-										ui.Text(func() string { return o.text(i18n.ToolLabelFont) }).Style(s.FontSize(11), s.TextColor(tk.TextSecondary))
-										action.ActionIcon(lucide.Minus(), action.ActionIconProps{Size: theme.Small}).OnClick(func() {
-											next := math.Max(10, fontSig.Peek()-2)
-											fontSig.Set(next)
-											mutateSelected(func(a *annotate.Annotation) {
-												a.Style.FontSize = next * averageScale
-											})
-										})
-										ui.Textf("%.0f", fontSig).Style(s.FontSize(11), s.TextColor(tk.Text))
-										action.ActionIcon(lucide.Plus(), action.ActionIconProps{Size: theme.Small}).OnClick(func() {
-											next := math.Min(64, fontSig.Peek()+2)
-											fontSig.Set(next)
-											mutateSelected(func(a *annotate.Annotation) {
-												a.Style.FontSize = next * averageScale
-											})
-										})
-									} else {
-										ui.Text(func() string { return o.text(i18n.ToolLabelWidth) }).Style(s.FontSize(11), s.TextColor(tk.TextSecondary))
-										action.ActionIcon(lucide.Minus(), action.ActionIconProps{Size: theme.Small}).OnClick(func() {
-											next := math.Max(1, widthSig.Peek()-1)
-											widthSig.Set(next)
-											mutateSelected(func(a *annotate.Annotation) {
-												a.Style.LineWidth = lineWidthFor(a.Kind, next)
-											})
-										})
-										ui.Textf("%.0f", widthSig).Style(s.FontSize(11), s.TextColor(tk.Text))
-										action.ActionIcon(lucide.Plus(), action.ActionIconProps{Size: theme.Small}).OnClick(func() {
-											next := math.Min(20, widthSig.Peek()+1)
-											widthSig.Set(next)
-											mutateSelected(func(a *annotate.Annotation) {
-												a.Style.LineWidth = lineWidthFor(a.Kind, next)
-											})
-										})
-									}
-								})
-								ui.DynamicOn(selectedID.Get, func(id string) {
-									ann, ok := stack.Get(id)
-									if !ok || !ann.Rotatable() {
-										return
-									}
-									toolbarDivider()
-									o.smallIconAction(lucide.RotateCcw(), i18n.ToolRotateLeft, func() {
+							ui.DynamicOn(subBarKind.Get, func(cur annotate.Kind) {
+								sub.render(cur, subBarCallbacks{
+									averageScale:   averageScale,
+									mutateSelected: mutateSelected,
+									selectedAnn: func() (annotate.Annotation, bool) {
+										return stack.Get(selectedID.Peek())
+									},
+									selectedID:   selectedID,
+									onSwitchTool: switchTool,
+									onApplyWM:    applyWatermarkLayer,
+									onAutoMosaic: runAutoMosaicScan,
+									onRotate: func(delta float64) {
 										mutateSelected(func(a *annotate.Annotation) {
-											a.Rotation = math.Mod(a.Rotation-15, 360)
+											a.Rotation = math.Mod(a.Rotation+delta, 360)
 										})
-									})
-									o.smallIconAction(lucide.RotateCw(), i18n.ToolRotateRight, func() {
-										mutateSelected(func(a *annotate.Annotation) {
-											a.Rotation = math.Mod(a.Rotation+15, 360)
-										})
-									})
+									},
 								})
 							})
 						})
@@ -2222,24 +2287,21 @@ func (o *Overlay) view(initial Point) {
 				s.Position(s.Absolute),
 				s.Left(lx-4), s.Top(ly-3), s.MinWidth(32), s.Width(availW),
 				s.Background(s.RGBA(18, 18, 22, 0.22)),
-				s.BorderWidth(1), s.BorderColor(s.RGBA(10, 132, 255, 0.5)),
-				s.Radius(4),
+				s.BorderWidth(1), s.BorderColor(s.RGBA(43, 124, 255, 0.55)),
+				s.Radius(5),
 				s.Padding(4),
 				s.Cursor(s.CursorText),
 			).Children(func() {
 				ui.Dynamic(func() {
-					fs := float32(math.Round(fontSig.Get()))
+					fs := float32(math.Round(sub.textFontSize.Get()))
 					if fs < 12 {
 						fs = 12
 					}
 					if fs > 64 {
 						fs = 64
 					}
-					preset := overlayColorPresets[clampInt(colorIndex.Get(), 0, len(overlayColorPresets)-1)]
-					txtColor := s.RGBA(preset.color.R, preset.color.G, preset.color.B, float32(opacitySig.Get())/100)
-					if preset.color.A == 0 {
-						txtColor = s.RGBA(255, 59, 48, 1)
-					}
+					c := pixpinColorPresets[clampInt(sub.colorIndex.Get(), 0, len(pixpinColorPresets)-1)]
+					txtColor := s.RGBA(c.R, c.G, c.B, float32(sub.opacity.Get())/100)
 					if ann, ok := stack.Get(editingID); ok {
 						fs = float32(ann.FontSize() / averageScale)
 						col := ann.Style.Color
@@ -2302,7 +2364,10 @@ func captureTools(open *ui.Signal[bool], groups []moreMenuGroup, maxHeight float
 	const rowH, headerH, divH = float32(28), float32(22), float32(9)
 	var naturalH float32
 	for _, g := range groups {
-		h := headerH
+		var h float32
+		if g.title != "" {
+			h = headerH
+		}
 		for _, it := range g.items {
 			if it.Divider {
 				h += divH
@@ -2321,11 +2386,13 @@ func captureTools(open *ui.Signal[bool], groups []moreMenuGroup, maxHeight float
 					ui.Box().Style(s.Width(1), s.Background(tk.Split), s.Margin(4))
 				}
 				ui.Column().Style(s.Width(g.width)).Children(func() {
-					ui.Text(g.title).Style(
-						s.Height(headerH), s.Padding(4, 8),
-						s.FontSize(11), s.FontWeight(600), s.TextColor(tk.TextTertiary),
-						s.SingleLine(true),
-					)
+					if g.title != "" {
+						ui.Text(g.title).Style(
+							s.Height(headerH), s.Padding(4, 8),
+							s.FontSize(11), s.FontWeight(600), s.TextColor(tk.TextTertiary),
+							s.SingleLine(true),
+						)
+					}
 					for _, it := range g.items {
 						if it.Divider {
 							ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tk.Split), s.Margin(4, 8))
@@ -2409,161 +2476,37 @@ func rotateLogicalPoint(x, y, cx, cy, degrees float64) (float32, float32) {
 }
 
 func drawSpotlights(p *ui.Painter, sel ui.Rect, scaleX, scaleY float64, items []annotate.Annotation) {
+	dim := float32(145.0 / 255.0)
+	for _, a := range items {
+		if a.Kind == annotate.KindSpotlight {
+			dim = float32(a.EffectiveSpotlightDim()) / 255.0
+		}
+	}
 	for _, r := range annotate.SpotlightShade(image.Rect(0, 0, int(math.Round(float64(sel.W)*scaleX)), int(math.Round(float64(sel.H)*scaleY))), items) {
-		p.Fill(ui.Rect{X: sel.X + float32(float64(r.Min.X)/scaleX), Y: sel.Y + float32(float64(r.Min.Y)/scaleY), W: float32(float64(r.Dx()) / scaleX), H: float32(float64(r.Dy()) / scaleY)}, s.RGBA(0, 0, 0, 145.0/255), 0)
+		p.Fill(ui.Rect{X: sel.X + float32(float64(r.Min.X)/scaleX), Y: sel.Y + float32(float64(r.Min.Y)/scaleY), W: float32(float64(r.Dx()) / scaleX), H: float32(float64(r.Dy()) / scaleY)}, s.RGBA(0, 0, 0, dim), 0)
 	}
 }
 
 func drawAnnotationPreview(p *ui.Painter, ann annotate.Annotation, sel ui.Rect, scaleX, scaleY float64) {
-	if scaleX <= 0 {
-		scaleX = 1
-	}
-	if scaleY <= 0 {
-		scaleY = 1
-	}
-	toLogical := func(pt annotate.Point) (float32, float32) {
-		return sel.X + float32(pt.X/scaleX), sel.Y + float32(pt.Y/scaleY)
-	}
-	c := ann.Style.Color
-	if c.A == 0 {
-		c.A = 255
-	}
-	col := s.RGBA(c.R, c.G, c.B, float32(c.A)/255)
-	lineWidth := ann.Style.LineWidth
-	if lineWidth <= 0 {
-		lineWidth = 2
-	}
-	width := float32(lineWidth / ((scaleX + scaleY) / 2))
-	if width < 1 {
-		width = 1
-	}
-	switch ann.Kind {
-	case annotate.KindRect:
-		x1, y1 := toLogical(ann.Start)
-		x2, y2 := toLogical(ann.End)
-		left, right := minFloat(x1, x2), maxF(x1, x2)
-		top, bottom := minFloat(y1, y2), maxF(y1, y2)
-		cx, cy := (float64(left)+float64(right))/2, (float64(top)+float64(bottom))/2
-		corners := [][2]float32{{left, top}, {right, top}, {right, bottom}, {left, bottom}}
-		if ann.Rotation != 0 {
-			for i := range corners {
-				corners[i][0], corners[i][1] = rotateLogicalPoint(float64(corners[i][0]), float64(corners[i][1]), cx, cy, ann.Rotation)
-			}
-		}
-		for i := 0; i < len(corners); i++ {
-			p.StrokePolyline([][2]float32{corners[i], corners[(i+1)%len(corners)]}, width, col)
-		}
-	case annotate.KindEllipse:
-		x1, y1 := toLogical(ann.Start)
-		x2, y2 := toLogical(ann.End)
-		cx := (float64(x1) + float64(x2)) / 2
-		cy := (float64(y1) + float64(y2)) / 2
-		rx := math.Abs(float64(x2-x1)) / 2
-		ry := math.Abs(float64(y2-y1)) / 2
-		if rx <= 0 || ry <= 0 {
-			return
-		}
-		pts := make([][2]float32, 0, 97)
-		for i := 0; i <= 96; i++ {
-			a := 2 * math.Pi * float64(i) / 96
-			px := cx + rx*math.Cos(a)
-			py := cy + ry*math.Sin(a)
-			if ann.Rotation != 0 {
-				px, py = func() (float64, float64) {
-					x, y := rotateLogicalPoint(px, py, cx, cy, ann.Rotation)
-					return float64(x), float64(y)
-				}()
-			}
-			pts = append(pts, [2]float32{float32(px), float32(py)})
-		}
-		p.StrokePolyline(pts, width, col)
-	case annotate.KindLine:
-		x1, y1 := toLogical(ann.Start)
-		x2, y2 := toLogical(ann.End)
-		p.StrokePolyline([][2]float32{{x1, y1}, {x2, y2}}, width, col)
-	case annotate.KindArrow:
-		x1, y1 := toLogical(ann.Start)
-		x2, y2 := toLogical(ann.End)
-		p.StrokePolyline([][2]float32{{x1, y1}, {x2, y2}}, width, col)
-		dx, dy := float64(x2-x1), float64(y2-y1)
-		length := math.Hypot(dx, dy)
-		if length < 0.5 {
-			return
-		}
-		head := math.Max(12, float64(width)*4)
-		angle := math.Atan2(dy, dx)
-		const spread = math.Pi / 6
-		for _, dir := range []float64{angle + math.Pi - spread, angle + math.Pi + spread} {
-			tx := x2 + float32(math.Cos(dir)*head)
-			ty := y2 + float32(math.Sin(dir)*head)
-			p.StrokePolyline([][2]float32{{x2, y2}, {tx, ty}}, width, col)
-		}
-	case annotate.KindBrush, annotate.KindHighlighter:
-		pts := make([][2]float32, 0, len(ann.Points))
-		for _, pt := range ann.Points {
-			x, y := toLogical(pt)
-			pts = append(pts, [2]float32{x, y})
-		}
-		if len(pts) == 1 {
-			r := width / 2
-			p.Fill(ui.Rect{X: pts[0][0] - r, Y: pts[0][1] - r, W: width, H: width}, col, r)
-		} else if len(pts) > 1 {
-			p.StrokePolyline(pts, width, col)
-		}
-	case annotate.KindText:
-		x, y := toLogical(ann.Start)
-		size := float32(ann.FontSize() / scaleY)
-		if size < 1 {
-			size = 1
-		}
-		layout := p.ShapeText(ann.Text, s.FontSize(size), 0)
-		p.Text(layout, x, y, col)
-	case annotate.KindStep:
-		x, y := toLogical(ann.Start)
-		radius := float32(ann.StepRadius() / ((scaleX + scaleY) / 2))
-		if radius < 4 {
-			radius = 4
-		}
-		p.Fill(ui.Rect{X: x - radius, Y: y - radius, W: radius * 2, H: radius * 2}, col, radius)
-		p.Border(ui.Rect{X: x - radius, Y: y - radius, W: radius * 2, H: radius * 2}, s.RGBA(255, 255, 255, 0.9), 1.5, radius)
-		number := ann.StepNumber
-		if number <= 0 {
-			number = 1
-		}
-		size := radius * 1.1
-		layout := p.ShapeText(strconv.Itoa(number), s.FontSize(size), 0)
-		textColor := s.RGBA(255, 255, 255, 1)
-		if c.R > 200 && c.G > 200 && c.B > 200 {
-			textColor = s.RGBA(0, 0, 0, 1)
-		}
-		p.Text(layout, x-layout.Width/2, y-layout.Height/2, textColor)
-	case annotate.KindMosaic, annotate.KindBlur:
-		// Committed filters are drawn from the cached local preview bitmap.
-		// Draft filters show an outline while dragging.
-		x1, y1 := toLogical(ann.Start)
-		x2, y2 := toLogical(ann.End)
-		r := ui.Rect{X: minFloat(x1, x2), Y: minFloat(y1, y2), W: float32(math.Abs(float64(x2 - x1))), H: float32(math.Abs(float64(y2 - y1)))}
-		if r.W > 0 && r.H > 0 {
-			p.Border(r, col, width, 0)
-		}
-	case annotate.KindErase:
-		// Show a clear translucent blue preview region while dragging Smart Erase.
-		x1, y1 := toLogical(ann.Start)
-		x2, y2 := toLogical(ann.End)
-		r := ui.Rect{X: minFloat(x1, x2), Y: minFloat(y1, y2), W: float32(math.Abs(float64(x2 - x1))), H: float32(math.Abs(float64(y2 - y1)))}
-		if r.W > 0 && r.H > 0 {
-			p.Fill(r, s.RGBA(10, 132, 255, 0.18), 2)
-			p.Border(r, s.RGBA(10, 132, 255, 0.95), 1.5, 2)
-		}
-	}
+	drawPixPinAnnotationPreview(p, ann, sel, scaleX, scaleY)
 }
 
 func annotationHasArea(a annotate.Annotation) bool {
 	switch a.Kind {
-	case annotate.KindBrush:
+	case annotate.KindBrush, annotate.KindHighlighter:
 		return len(a.Points) > 0
-	case annotate.KindText:
+	case annotate.KindPolyline:
+		return len(a.Points) >= 2
+	case annotate.KindMosaic:
+		if len(a.Points) > 0 {
+			return true
+		}
+		b := a.Bounds()
+		return b.W >= 1 && b.H >= 1
+	case annotate.KindText, annotate.KindWatermark:
 		return a.Text != ""
+	case annotate.KindStep:
+		return true
 	default:
 		b := a.Bounds()
 		return b.W >= 1 && b.H >= 1

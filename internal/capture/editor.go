@@ -221,25 +221,25 @@ func imageEditor(ctx context.Context, src *image.NRGBA, bundle *i18n.Manager, cl
 			ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyS, func() { output(i18n.ActionSave) })
 		}
 
-		chromeBg := s.RGB(255, 255, 255)
-		subBg := s.Hex("#F8FAFC")
+		pt := pixpinPalette(tk.Dark)
+		chromeBg := pt.Surface
+		subBg := pt.SubSurface
 		stageBg := s.Hex("#EEF1F6")
 		if tk.Dark {
-			chromeBg = s.Hex("#181E29")
-			subBg = s.Hex("#141923")
 			stageBg = s.Hex("#0F131B")
 		}
 		vDivider := func() {
-			ui.Box().Style(s.Width(1), s.Height(18), s.Background(tk.Split), s.Margin(0, 4), s.NoShrink(true))
+			ui.Box().Style(s.Width(1), s.Height(18), s.Background(pt.Divider), s.Margin(0, 4), s.NoShrink(true))
 		}
 		iconBtn := func(svg *ui.SVG, key i18n.Key, tip string, active bool, disabled func() bool, onClick func()) {
 			label := tr(key)
 			if tip == "" {
 				tip = label
 			}
+			isAnnot := key != i18n.Crop && key != i18n.ToolUndo && key != i18n.ToolRedo && key != i18n.ToolClear && key != i18n.ActionOCR && key != i18n.AddShelf && key != i18n.ActionPin
 			btn := ui.ButtonBase().Label(label).Style(
 				s.Width(30), s.Height(30), s.Radius(7), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-				toolbarButtonStyle(tk.Dark, key, active),
+				pixpinToolbarButtonStyle(tk.Dark, key, active, isAnnot),
 			).OnClick(onClick)
 			if disabled != nil {
 				btn.Disabled(disabled)
@@ -271,18 +271,19 @@ func imageEditor(ctx context.Context, src *image.NRGBA, bundle *i18n.Manager, cl
 					}{
 						{i18n.ToolRect, lucide.Square},
 						{i18n.ToolEllipse, lucide.Circle},
-						{i18n.ToolArrow, lucide.MoveUpRight},
-						{i18n.ToolLine, lucide.Minus},
+						{i18n.Spotlight, lucide.Lightbulb},
 						{i18n.ToolBrush, lucide.Pencil},
 						{i18n.ToolHighlighter, lucide.Highlighter},
+						{i18n.ToolArrow, lucide.MoveUpRight},
+						{i18n.ToolPolyline, lucide.Activity},
+						{i18n.ToolMagnifier, lucide.Search},
 						{i18n.ToolStep, lucide.Hash},
+						{i18n.ToolMosaic, lucide.Grid2x2},
 					}
 					for _, dt := range drawTools {
 						dt := dt
 						iconBtn(dt.svg(), dt.key, "", cur == dt.key, nil, func() { tool.Set(dt.key) })
 					}
-					vDivider()
-					iconBtn(lucide.Sparkles(), i18n.Spotlight, "", cur == i18n.Spotlight, nil, func() { tool.Set(i18n.Spotlight) })
 				})
 
 				ui.Box().Style(s.Grow(1))
@@ -460,10 +461,16 @@ func imageEditor(ctx context.Context, src *image.NRGBA, bundle *i18n.Manager, cl
 										kind = annotate.KindEllipse
 									case i18n.ToolLine:
 										kind = annotate.KindLine
+									case i18n.ToolPolyline:
+										kind = annotate.KindPolyline
 									case i18n.ToolBrush:
 										kind = annotate.KindBrush
 									case i18n.ToolHighlighter:
 										kind = annotate.KindHighlighter
+									case i18n.ToolMagnifier:
+										kind = annotate.KindMagnifier
+									case i18n.ToolMosaic:
+										kind = annotate.KindMosaic
 									case i18n.ToolStep:
 										kind = annotate.KindStep
 									case i18n.Spotlight:
@@ -472,9 +479,9 @@ func imageEditor(ctx context.Context, src *image.NRGBA, bundle *i18n.Manager, cl
 									chosenColor := editorColors[clampInt(colorIdx.Peek(), 0, len(editorColors)-1)]
 									lw := strokeWidths[clampInt(strokeIdx.Peek(), 0, len(strokeWidths)-1)] * baseScale
 									dragging = true
-									draft = annotate.Annotation{Kind: kind, Start: pt, End: pt, Style: annotate.Style{Color: chosenColor, LineWidth: lw}}
+									draft = annotate.Annotation{Kind: kind, Start: pt, End: pt, Style: annotate.Style{Color: chosenColor, LineWidth: lw}, SmoothBrush: true}
 									switch kind {
-									case annotate.KindBrush, annotate.KindHighlighter:
+									case annotate.KindBrush, annotate.KindHighlighter, annotate.KindPolyline:
 										draft.Points = []annotate.Point{pt}
 										if kind == annotate.KindHighlighter {
 											hl := chosenColor
@@ -486,6 +493,12 @@ func imageEditor(ctx context.Context, src *image.NRGBA, bundle *i18n.Manager, cl
 											draft.Style.Color = hl
 											draft.Style.LineWidth = lw * 5.2
 										}
+									case annotate.KindMagnifier:
+										draft.MagnifierZoom = 2.0
+										draft.ShowConnector = true
+										draft.ShowShadow = true
+									case annotate.KindMosaic:
+										draft.BlockSize = max(8, int(math.Round(12*baseScale)))
 									case annotate.KindStep:
 										draft.StepNumber = 1
 										draft.Style.FontSize = 24 * baseScale

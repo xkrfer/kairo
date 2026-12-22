@@ -3,6 +3,8 @@ package annotate
 import (
 	"fmt"
 	"image"
+	"image/color"
+	"math"
 	"sync"
 )
 
@@ -83,7 +85,7 @@ func pixelBounds(r Rect, dstRect image.Rectangle) image.Rectangle {
 }
 
 func (a Annotation) filterKey(r image.Rectangle) string {
-	return fmt.Sprintf("%s|%s|%d,%d,%d,%d|%d|%d", a.ID, a.Kind, r.Min.X, r.Min.Y, r.Dx(), r.Dy(), a.BlockSize, a.BlurRadius)
+	return fmt.Sprintf("%s|%s|%d|%d,%d,%d,%d|%d|%d|%d", a.ID, a.Kind, a.MosaicStyle, r.Min.X, r.Min.Y, r.Dx(), r.Dy(), a.BlockSize, a.BlurRadius, len(a.Points))
 }
 
 func renderFilter(dst *image.NRGBA, a Annotation, cache *RegionCache, cacheKey string) {
@@ -93,11 +95,17 @@ func renderFilter(dst *image.NRGBA, a Annotation, cache *RegionCache, cacheKey s
 	}
 	compute := func() *image.NRGBA {
 		region := cloneRegion(dst, r)
-		switch a.Kind {
-		case KindMosaic:
+		switch {
+		case a.Kind == KindBlur || (a.Kind == KindMosaic && a.MosaicStyle == MosaicBlur):
+			radius := a.BlurRadius
+			if radius <= 0 && a.BlockSize > 0 {
+				radius = max(3, a.BlockSize/2)
+			}
+			gaussianBlur(region, radius)
+		case a.Kind == KindMosaic && a.MosaicStyle == MosaicLowPoly:
+			lowPolyMosaic(region, a.BlockSize)
+		default:
 			pixelate(region, a.BlockSize)
-		case KindBlur:
-			gaussianBlur(region, a.BlurRadius)
 		}
 		return region
 	}
@@ -107,7 +115,35 @@ func renderFilter(dst *image.NRGBA, a Annotation, cache *RegionCache, cacheKey s
 	} else {
 		region = compute()
 	}
+	if a.Kind == KindMosaic && len(a.Points) > 0 {
+		copyBrushRegionTo(dst, r, region, a)
+		return
+	}
 	copyRegionTo(dst, r, region)
+}
+
+func copyBrushRegionTo(dst *image.NRGBA, r image.Rectangle, region *image.NRGBA, a Annotation) {
+	pts := a.Points
+	if len(pts) == 0 {
+		return
+	}
+	radius := math.Max(a.lineWidth()/2, float64(max(a.BlockSize, 12))*0.75)
+	w, h := min(r.Dx(), region.Rect.Dx()), min(r.Dy(), region.Rect.Dy())
+	for y := 0; y < h; y++ {
+		py := float64(r.Min.Y+y) + 0.5
+		for x := 0; x < w; x++ {
+			pt := Point{X: float64(r.Min.X+x) + 0.5, Y: py}
+			d := distance(pt, pts[0])
+			for i := 1; i < len(pts); i++ {
+				if seg := distanceToSegment(pt, pts[i-1], pts[i]); seg < d {
+					d = seg
+				}
+			}
+			if d <= radius {
+				dst.SetNRGBA(r.Min.X+x, r.Min.Y+y, region.NRGBAAt(x, y))
+			}
+		}
+	}
 }
 
 func cloneRegion(dst *image.NRGBA, r image.Rectangle) *image.NRGBA {
@@ -161,6 +197,77 @@ func pixelate(region *image.NRGBA, blockSize int) {
 			for y := by; y < endY; y++ {
 				for x := bx; x < endX; x++ {
 					region.SetNRGBA(x, y, avg)
+				}
+			}
+		}
+	}
+}
+
+// lowPolyMosaic splits each block diagonally into two triangular facets with
+// independent average colors, matching PixPin's crystalline/low-poly mosaic.
+func lowPolyMosaic(region *image.NRGBA, blockSize int) {
+	if blockSize <= 0 {
+		blockSize = 14
+	}
+	w, h := region.Rect.Dx(), region.Rect.Dy()
+	for by := 0; by < h; by += blockSize {
+		for bx := 0; bx < w; bx += blockSize {
+			endX := min(bx+blockSize, w)
+			endY := min(by+blockSize, h)
+			bw := max(1, endX-bx)
+			bh := max(1, endY-by)
+			flip := ((bx/blockSize)+(by/blockSize))%2 == 1
+			var r0, g0, b0, a0, c0 int
+			var r1, g1, b1, a1, c1 int
+			for y := by; y < endY; y++ {
+				fy := float64(y-by) / float64(bh)
+				for x := bx; x < endX; x++ {
+					fx := float64(x-bx) / float64(bw)
+					c := region.NRGBAAt(x, y)
+					upper := fx+fy < 1
+					if flip {
+						upper = fx < fy
+					}
+					if upper {
+						r0 += int(c.R)
+						g0 += int(c.G)
+						b0 += int(c.B)
+						a0 += int(c.A)
+						c0++
+					} else {
+						r1 += int(c.R)
+						g1 += int(c.G)
+						b1 += int(c.B)
+						a1 += int(c.A)
+						c1++
+					}
+				}
+			}
+			var col0, col1 color.NRGBA
+			if c0 > 0 {
+				col0 = colorNRGBA(uint8(r0/c0), uint8(g0/c0), uint8(b0/c0), uint8(a0/c0))
+			}
+			if c1 > 0 {
+				col1 = colorNRGBA(uint8(r1/c1), uint8(g1/c1), uint8(b1/c1), uint8(a1/c1))
+			} else {
+				col1 = col0
+			}
+			if c0 == 0 {
+				col0 = col1
+			}
+			for y := by; y < endY; y++ {
+				fy := float64(y-by) / float64(bh)
+				for x := bx; x < endX; x++ {
+					fx := float64(x-bx) / float64(bw)
+					upper := fx+fy < 1
+					if flip {
+						upper = fx < fy
+					}
+					if upper {
+						region.SetNRGBA(x, y, col0)
+					} else {
+						region.SetNRGBA(x, y, col1)
+					}
 				}
 			}
 		}
