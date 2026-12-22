@@ -89,7 +89,7 @@ final class ClipWriter: NSObject, SCStreamOutput, @unchecked Sendable {
     func connect(_ stream: SCStream) throws {
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         if audio[.system] != nil { try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue) }
-        if #available(macOS 15, *), audio[.microphone] != nil {
+        if audio[.microphone] != nil {
             try stream.addStreamOutput(self, type: .microphone, sampleHandlerQueue: queue)
         }
         queue.sync {
@@ -125,7 +125,7 @@ final class ClipWriter: NSObject, SCStreamOutput, @unchecked Sendable {
             appendAudio(sample, from: .system)
             return
         }
-        if #available(macOS 15, *), type == .microphone {
+        if type == .microphone {
             appendAudio(sample, from: .microphone)
             return
         }
@@ -372,14 +372,7 @@ enum ClipExport {
             job.videoComposition = framing
             job.audioMix = mix
             job.audioTimePitchAlgorithm = .timeDomain
-            if #available(macOS 15, *) {
-                try await job.export(to: staging, as: .mp4)
-            } else {
-                job.outputURL = staging
-                job.outputFileType = .mp4
-                await job.export()
-                guard job.status == .completed else { throw ClipFailure.encoding }
-            }
+            try await job.export(to: staging, as: .mp4)
             // A completed export may still be truncated on variable-rate input.
             // Keep the previous destination and the editable original in that case.
             let exported = AVURLAsset(url: staging)

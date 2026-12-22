@@ -10,7 +10,7 @@
   <p><strong>简体中文</strong> · <a href="README.md">English</a></p>
 
   <p>
-    <a href="packaging/Info.plist"><img src="https://img.shields.io/badge/macOS-14%2B-2563eb?style=flat-square" alt="macOS 14+"></a>
+    <a href="packaging/Info.plist"><img src="https://img.shields.io/badge/macOS-26%2B-2563eb?style=flat-square" alt="macOS 26+"></a>
     <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/xkrfer/kairo?style=flat-square&amp;color=0ea5e9" alt="Go 版本"></a>
     <a href="https://github.com/xkrfer/kairo/actions/workflows/build-macos.yml"><img src="https://img.shields.io/github/actions/workflow/status/xkrfer/kairo/build-macos.yml?style=flat-square&amp;label=macOS%20build" alt="macOS 构建状态"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-10b981?style=flat-square" alt="GPL-3.0"></a>
@@ -56,7 +56,7 @@
 
 ## 下载安装
 
-Kairo 需要 **macOS 14 Sonoma 或更高版本**。登录 GitHub，打开一次成功的 [macOS 构建](https://github.com/xkrfer/kairo/actions/workflows/build-macos.yml)，在 **Artifacts** 下下载 **Kairo-macos-adhoc**。解压下载的文件，再解压其中的 `Kairo.app.zip`，将 `Kairo.app` 移入「应用程序」。
+Kairo 需要 **macOS 26 Tahoe 或更高版本**。登录 GitHub，打开一次成功的 [macOS 构建](https://github.com/xkrfer/kairo/actions/workflows/build-macos.yml)，在 **Artifacts** 下下载 **Kairo-macos-adhoc**。解压下载的文件，再解压其中的 `Kairo.app.zip`，将 `Kairo.app` 移入「应用程序」。
 
 构建产物使用本地临时签名。如下载已过期或需要针对本机架构编译，可以[从源码构建](#从源码构建)。
 
@@ -74,7 +74,7 @@ Kairo 需要 **macOS 14 Sonoma 或更高版本**。登录 GitHub，打开一次�
 
 **检查接缝：** 拼入新画面后点「检查接缝」，暂停采集和自动滚动。橙色短线标出最近一次拼接的位置，箭头沿接缝移动预览。每次可增减 1 或 8 像素，在重叠区内最多调整 ±32 像素。正值保留更多内容，`0 px` 恢复自动结果。可直接完成或继续采集。若点「撤销上次拼接」，请先把页面滚回有重叠的位置再继续。自动滚动需重新开启。
 
-**选区录屏：** 添加标注前选「更多工具 → 录制选区」，确认红框，可选显示指针和 3 秒倒计时。默认无声，可录系统声音（不含 Kairo 自身）；macOS 15 起还可开启点击高亮、单录麦克风或同时录两路声音。只有选了麦克风并点「开始录制」才会申请麦克风权限。暂停时停止采集，可继续录制或直接预览。实际录制合计最长 5 分钟。
+**选区录屏：** 添加标注前选「更多工具 → 录制选区」，确认红框，可选显示指针和 3 秒倒计时。默认无声，可录系统声音（不含 Kairo 自身），也可开启点击高亮、单录麦克风或同时录两路声音。只有选了麦克风并点「开始录制」才会申请麦克风权限。暂停时停止采集，可继续录制或直接预览。实际录制合计最长 5 分钟。
 
 **实时标注：** 开录前勾选。录制中用画笔、荧光笔、箭头、矩形、椭圆或聚光灯讲解。「步骤」点按放置序号，拖动可带箭头；「文字」在工具栏输入后点选画面放置。「3 秒渐隐」仅作用于之后画完的标记。选「操作桌面」可操作下方应用。撤销、重做和清空只改变后续画面。
 
@@ -130,7 +130,7 @@ Kairo 需要 **macOS 14 Sonoma 或更高版本**。登录 GitHub，打开一次�
 
 从菜单栏选择「输入翻译」，或在翻译结果中编辑原文。按回车换行，⌘ Enter 提交。
 
-1. 在 **偏好设置 → 翻译** 中选择服务和目标语言。首次使用默认启用 Apple 离线翻译（macOS 15+），请先在「系统设置 → 通用 → 语言与地区 → 翻译语言」下载源语言和目标语言。可添加系统词典查询单个英语单词。选择「自动」时，中文译为英语，其他输入译为中文。
+1. 在 **偏好设置 → 翻译** 中选择服务和目标语言。首次使用默认启用 Apple 离线翻译，请先在「系统设置 → 通用 → 语言与地区 → 翻译语言」下载源语言和目标语言。可添加系统词典查询单个英语单词。选择「自动」时，中文译为英语，其他输入译为中文。
 2. 兼容 OpenAI 的模型先在「AI 模型」配置，再添加到「翻译」。每次只使用一个模型，默认选择列表中第一个已启用且适用于原文的模型。有多个可用选项时，点击译文上方的「服务商 / 模型名」标题栏即可切换翻译服务并重新翻译。切换目标语言时保留当前模型，同一会话切回已翻译过的语言时会复用完整结果。可通过辅助功能验证的可编辑选区支持「回填选区」，校验失败时可手动复制译文。
 3. 在 **语音朗读** 中选择 macOS、Edge TTS、OpenAI、Gemini、火山引擎或通过 JavaScript 自定义的服务。在线合成失败时，Kairo 会切换到 macOS 系统语音。
 

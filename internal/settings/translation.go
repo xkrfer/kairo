@@ -61,7 +61,7 @@ func (w *Window) translationList() {
 			added[row.ref] = true
 		}
 		options := []translationOption{
-			{app.AppleTranslation, "Apple", w.tr(i18n.SettingsTranslateSystem), "macOS 15+"},
+			{app.AppleTranslation, "Apple", w.tr(i18n.SettingsTranslateSystem), w.tr(i18n.SettingsTranslateSystem)},
 			{app.SystemDictionary, "Apple", w.tr(i18n.SystemDictionary), w.tr(i18n.SystemDictionary)},
 		}
 		for _, p := range w.providerDrafts {

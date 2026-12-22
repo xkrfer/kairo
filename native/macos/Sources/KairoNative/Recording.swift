@@ -362,15 +362,12 @@ enum ClipShortcut: Int, CaseIterable {
     }
 
     private func audioOptions() -> [(Int, String)] {
-        var opts: [(Int, String)] = [
+        [
             (0, text("无声", "Silent")),
             (1, text("系统声音", "System audio")),
+            (2, text("麦克风", "Microphone")),
+            (3, text("系统 + 麦克风", "System + Mic")),
         ]
-        if #available(macOS 15, *) {
-            opts.append((2, text("麦克风", "Microphone")))
-            opts.append((3, text("系统 + 麦克风", "System + Mic")))
-        }
-        return opts
     }
 
     private func audioIcon() -> LucideIcon {
@@ -474,22 +471,18 @@ enum ClipShortcut: Int, CaseIterable {
             target: self, action: #selector(toggleCursor))
         cursorBtn.activeTint = showCursor ? pixpinBlue : nil
 
-        var toggleViews: [NSView] = [cursorBtn]
-        if #available(macOS 15, *) {
-            let clickBtn = StudioButton(
-                variant: .ghostIcon, title: text("点击高亮", "Show Clicks"), icon: .click, iconSize: 15,
-                tip: text("鼠标点击时显示高亮涟漪", "Highlight mouse clicks"),
-                target: self, action: #selector(toggleClicks))
-            clickBtn.activeTint = showClicks ? pixpinBlue : nil
-            toggleViews.append(clickBtn)
-        }
+        let clickBtn = StudioButton(
+            variant: .ghostIcon, title: text("点击高亮", "Show Clicks"), icon: .click, iconSize: 15,
+            tip: text("鼠标点击时显示高亮涟漪", "Highlight mouse clicks"),
+            target: self, action: #selector(toggleClicks))
+        clickBtn.activeTint = showClicks ? pixpinBlue : nil
 
         let inkBtn = StudioButton(
             variant: .ghostIcon, title: text("边录边标", "Live Annotate"), icon: .pencil, iconSize: 15,
             tip: text("录制时展开实时画笔/箭头/序号/聚光灯标注", "Open live annotation tools while recording"),
             target: self, action: #selector(toggleReadyAnnotate))
         inkBtn.activeTint = liveAnnotate ? pixpinBlue : nil
-        toggleViews.append(inkBtn)
+        let toggleViews: [NSView] = [cursorBtn, clickBtn, inkBtn]
 
         let startBtn = StudioButton(
             variant: .dangerPill,
@@ -649,10 +642,8 @@ enum ClipShortcut: Int, CaseIterable {
                 config.excludesCurrentProcessAudio = true
                 config.sampleRate = 48_000
                 config.channelCount = 2
-                if #available(macOS 15, *) {
-                    config.captureMicrophone = sources.contains(.microphone)
-                    config.showMouseClicks = showClicks
-                }
+                config.captureMicrophone = sources.contains(.microphone)
+                config.showMouseClicks = showClicks
                 config.showsCursor = showCursor
                 config.pixelFormat = kCVPixelFormatType_32BGRA
                 config.minimumFrameInterval = CMTime(value: 1, timescale: Int32(fps))
@@ -817,7 +808,7 @@ enum ClipShortcut: Int, CaseIterable {
     }
 
     private func microphoneAllowed() async -> Bool {
-        guard #available(macOS 15, *), Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") != nil else {
+        guard Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") != nil else {
             return false
         }
         switch AVCaptureDevice.authorizationStatus(for: .audio) {

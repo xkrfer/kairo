@@ -49,7 +49,7 @@ func TestTranslationPreferenceList(t *testing.T) {
 		t.Fatal("removal must only affect translation list")
 	}
 	click("添加翻译服务")
-	click("Apple / 离线翻译 (macOS 15+)")
+	click("Apple / 离线翻译")
 	if got := w.selectedTranslationModels(); len(got) != 3 || got[2].ModelRef != app.AppleTranslation {
 		t.Fatal(got)
 	}

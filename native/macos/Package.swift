@@ -14,7 +14,7 @@ if FileManager.default.fileExists(atPath: cltTestingMacros) {
 let package = Package(
     name: "KairoNative",
     platforms: [
-        .macOS(.v14),
+        .macOS("26.0"),
     ],
     products: [
         .library(
@@ -36,7 +36,7 @@ let package = Package(
                 .linkedFramework("AVFoundation"),
                 .linkedFramework("Security"),
                 .linkedFramework("ServiceManagement"),
-                .unsafeFlags(["-Xlinker", "-weak_framework", "-Xlinker", "Translation"]),
+                .linkedFramework("Translation"),
             ]
         ),
         .testTarget(

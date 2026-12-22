@@ -1200,7 +1200,7 @@ func OpenURL(ctx context.Context, raw string) error {
 
 var (
 	ErrLanguagePack  = errors.New("translate: missing language pack")
-	ErrTranslationOS = errors.New("translate: system translation requires macOS 15+")
+	ErrTranslationOS = errors.New("translate: system translation requires macOS 26+")
 	ErrLanguagePair  = errors.New("translate: unsupported language pair")
 )
 

@@ -10,7 +10,7 @@
   <p><strong>English</strong> · <a href="README_zh_CN.md">简体中文</a></p>
 
   <p>
-    <a href="packaging/Info.plist"><img src="https://img.shields.io/badge/macOS-14%2B-2563eb?style=flat-square" alt="macOS 14+"></a>
+    <a href="packaging/Info.plist"><img src="https://img.shields.io/badge/macOS-26%2B-2563eb?style=flat-square" alt="macOS 26+"></a>
     <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/xkrfer/kairo?style=flat-square&amp;color=0ea5e9" alt="Go version"></a>
     <a href="https://github.com/xkrfer/kairo/actions/workflows/build-macos.yml"><img src="https://img.shields.io/github/actions/workflow/status/xkrfer/kairo/build-macos.yml?style=flat-square&amp;label=macOS%20build" alt="macOS build"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-10b981?style=flat-square" alt="GPL-3.0"></a>
@@ -56,7 +56,7 @@
 
 ## Download
 
-Kairo requires **macOS 14 Sonoma or later**. Open a successful [macOS build](https://github.com/xkrfer/kairo/actions/workflows/build-macos.yml) and download **Kairo-macos-adhoc** under **Artifacts**. Sign in to GitHub to download artifacts. Extract the archive, unzip `Kairo.app.zip`, and move `Kairo.app` to Applications.
+Kairo requires **macOS 26 Tahoe or later**. Open a successful [macOS build](https://github.com/xkrfer/kairo/actions/workflows/build-macos.yml) and download **Kairo-macos-adhoc** under **Artifacts**. Sign in to GitHub to download artifacts. Extract the archive, unzip `Kairo.app.zip`, and move `Kairo.app` to Applications.
 
 These builds are ad-hoc signed. If an artifact has expired or you need a build for your Mac’s architecture, [build from source](#build-from-source).
 
@@ -74,7 +74,7 @@ Press **⌥ 1** and drag over a region. Choose **OCR** to extract text, locally 
 
 **Review a join:** Click **Seam** to pause capture and auto-scroll. Orange ticks mark the latest join. Use the arrows to pan along it. Adjust by 1 or 8 pixels at a time, up to ±32 pixels within the overlap. Positive values keep more content. **0 px** restores the automatic result. Finish directly or resume capture. After **Undo Last Join**, scroll back to overlapping content before resuming. Restart auto-scroll separately.
 
-**Screen recording:** Before adding marks, choose **More Tools → Record Area**. Check the red outline and optionally enable the cursor and a three-second delay. Audio defaults to **Silent**. System audio excludes Kairo itself. On macOS 15 or later you can also highlight clicks and record the microphone alone or alongside system audio. Kairo requests microphone access only after you select it and click **Record**. Pause stops capture. Resume or go straight to review. The five-minute limit counts recorded time only.
+**Screen recording:** Before adding marks, choose **More Tools → Record Area**. Check the red outline and optionally enable the cursor and a three-second delay. Audio defaults to **Silent**. System audio excludes Kairo itself. You can also highlight clicks and record the microphone alone or alongside system audio. Kairo requests microphone access only after you select it and click **Record**. Pause stops capture. Resume or go straight to review. The five-minute limit counts recorded time only.
 
 **Live annotations:** Enable this before recording. Use the pen, highlighter, arrow, rectangle, ellipse or spotlight. Click with **Step** for a number or drag for a numbered arrow. With **Text**, type in the toolbar and click to place the label. **Fade 3s** applies to newly completed marks. Choose **Interact** to control the app underneath. Undo, redo and clear affect future frames only.
 
@@ -130,7 +130,7 @@ In **Preferences → Shortcuts**, optionally bind recapture, scrolling capture, 
 
 Choose **Type to Translate** from the menu bar or edit the original text from a translation result. Return starts a new line; ⌘ Return submits.
 
-1. In **Preferences → Translate**, choose services and a target language. New installations use Apple offline translation (macOS 15+). Download both languages in **System Settings → General → Language & Region → Translation Languages**. Add the system dictionary for single English words. **Auto** translates Chinese to English and other input to Chinese.
+1. In **Preferences → Translate**, choose services and a target language. New installations use Apple offline translation. Download both languages in **System Settings → General → Language & Region → Translation Languages**. Add the system dictionary for single English words. **Auto** translates Chinese to English and other input to Chinese.
 2. Configure OpenAI-compatible models in **AI Models** and add them in **Translate**. Kairo uses one model at a time, starting with the first enabled model that supports the input. When several are available, click anywhere in the **Provider / Model** header above the translation to switch services and translate again. Changing the target language keeps the selected model. Switching back to a previous language reuses completed results in the same session. **Replace selection** is available for editable selections that support macOS Accessibility. If verification fails, copy the translation instead.
 3. In **Text to Speech**, choose macOS, Edge TTS, OpenAI, Gemini, Volcengine, or a custom JavaScript provider. Kairo falls back to macOS speech if online synthesis fails.
 
