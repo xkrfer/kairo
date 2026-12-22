@@ -205,6 +205,8 @@ enum LivePinLifecycle: Equatable {
            let x = request.x, let y = request.y,
            let w = request.width, let h = request.height, w >= 1, h >= 1 {
             selectionLogicalRect = CGRect(x: x, y: y, width: w, height: h)
+        } else if case .space(_, let x, let y, let w, let h) = sourceKey, w >= 1, h >= 1 {
+            selectionLogicalRect = CGRect(x: x, y: y, width: w, height: h)
         } else {
             selectionLogicalRect = nil
         }
@@ -509,6 +511,10 @@ enum LivePinLifecycle: Equatable {
             clearLostPlaceholder()
             syncToolbarState()
         }
+        if case .space = sourceKey, normalizedRect != .full {
+            normalizedRect = .full
+            canvas.normalizedRect = .full
+        }
         if image.width > 0, image.height > 0 {
             lockAspect(to: CGFloat(image.width) / CGFloat(image.height))
         }
@@ -526,8 +532,16 @@ enum LivePinLifecycle: Equatable {
             syncToolbarState()
         }
         // Reconcile crop against the true captured window backing store when
-        // SCStream captures more than SCWindow.frame (e.g. macOS fullscreen Chrome).
-        if kind == "window_region",
+        // SCStream captures a window region or backs a fixed-Space region.
+        let usesWindowRegionCrop: Bool
+        if kind == "window_region" {
+            usesWindowRegionCrop = true
+        } else if case .space = sourceKey {
+            usesWindowRegionCrop = true
+        } else {
+            usesWindowRegionCrop = false
+        }
+        if usesWindowRegionCrop,
            let sel = selectionLogicalRect,
            let winFrame = actualWindowFrame,
            winFrame.width >= 1, winFrame.height >= 1 {
@@ -965,6 +979,12 @@ public typealias LivePinFreezePin = @convention(c) (
         group.onStreamError = { [weak self] in
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
+                if case .space = key {
+                    // Single-window backing closed or lost: fall back cleanly
+                    // to fixed-Space composite capture instead of losing the pin.
+                    self.pool.fallbackSpaceToComposite(for: key)
+                    return
+                }
                 for panel in self.panels(for: key) {
                     panel.handleStreamError()
                 }

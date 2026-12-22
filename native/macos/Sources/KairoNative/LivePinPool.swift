@@ -187,6 +187,13 @@ final class LivePinStreamGroup: NSObject, SCStreamDelegate, SCStreamOutput, @unc
     /// L2 fixed-Space timer (runs on `LivePinPool.frameQueue`).
     var spaceTimer: DispatchSourceTimer?
     var spaceTimerFPS: Int = 0
+    /// When a `.space` group's rect is fully covered by one topmost window on
+    /// its Space (e.g. Chrome video), it is backed by a live single-window
+    /// `SCStream` so macOS keeps compositing hardware video planes off-Space.
+    var spaceBackedWindowID: CGWindowID?
+    /// Lightweight monitor checking whether another window has overlapped the
+    /// fixed-Space rect while the user is on the source Space.
+    var spaceMonitorTimer: DispatchSourceTimer?
     /// Whether L2 per-window occlusion suppression is active for this group.
     var suppressOcclusion = false
     /// Window IDs currently held in `LivePinOcclusionGuard` by this group.
@@ -497,7 +504,15 @@ func livePinRGBA(from cgImage: CGImage) -> (buffer: UnsafeMutableRawPointer?, wi
     /// reveals a backing store larger than `SCWindow.frame` (e.g. fullscreen
     /// Chrome), removing pillarbox padding on the next configuration update.
     func updateSourceLogicalSize(_ logicalSize: CGSize, for key: LivePinSourceKey) {
-        guard case .window = key, let group = groups[key] else { return }
+        guard let group = groups[key] else { return }
+        switch key {
+        case .window:
+            break
+        case .space:
+            guard group.spaceBackedWindowID != nil else { return }
+        case .display:
+            return
+        }
         let scale = group.reportedWindowScale > 0 ? group.reportedWindowScale : 2.0
         let trueW = max(64, Int((logicalSize.width * scale).rounded()))
         let trueH = max(64, Int((logicalSize.height * scale).rounded()))
@@ -605,14 +620,37 @@ func livePinRGBA(from cgImage: CGImage) -> (buffer: UnsafeMutableRawPointer?, wi
         group.spaceTimer?.cancel()
         group.spaceTimer = nil
         group.spaceTimerFPS = 0
+        group.spaceMonitorTimer?.cancel()
+        group.spaceMonitorTimer = nil
+        group.spaceBackedWindowID = nil
         group.stream?.stopCapture(completionHandler: nil)
         group.stream = nil
+        group.lastFrame = nil
+        group.lastCGImage = nil
         group.isRunning = false
         group.isStarting = false
         releaseSuppressedWindows(for: group)
     }
 
-    private func reconcileSpaceGroup(_ group: LivePinStreamGroup, spaceID: UInt64, rect: CGRect, fps: LivePinFPS) {
+    /// Fallback called when a single-window `SCStream` backing a `.space`
+    /// group stops (e.g. the covering window closed); switches smoothly to
+    /// `SLSHWCaptureWindowListInRect` compositing on the same Space.
+    func fallbackSpaceToComposite(for key: LivePinSourceKey) {
+        guard case .space(let spaceID, let x, let y, let w, let h) = key,
+              let group = groups[key],
+              group.core.shouldRunStream else { return }
+        group.spaceMonitorTimer?.cancel()
+        group.spaceMonitorTimer = nil
+        group.spaceBackedWindowID = nil
+        group.stream?.stopCapture(completionHandler: nil)
+        group.stream = nil
+        group.lastFrame = nil
+        let rect = CGRect(x: x, y: y, width: w, height: h)
+        let fps = group.core.effectiveFPS ?? .fps15
+        startSpaceSLSHWTimer(group, spaceID: spaceID, rect: rect, fps: fps)
+    }
+
+    private func startSpaceSLSHWTimer(_ group: LivePinStreamGroup, spaceID: UInt64, rect: CGRect, fps: LivePinFPS) {
         let targetFPS = fps.rawValue
         if group.spaceTimer != nil && group.spaceTimerFPS == targetFPS {
             return
@@ -629,18 +667,21 @@ func livePinRGBA(from cgImage: CGImage) -> (buffer: UnsafeMutableRawPointer?, wi
             }
             group.lastCGImage = captured.image
             group.onCGImage?(captured.image)
-            // Only discover/update suppressed windows while the user is on the
-            // captured Space (and only for visibly on-screen windows). Once the
-            // user switches to another Space, keep the already-locked windows
-            // suppressed so Chrome/Electron keep rendering in the background.
+            // Only discover new suppressed windows while the user is on the
+            // captured Space (visibly on-screen windows). Retain already-locked
+            // windows that still exist on `spaceID` so transient Space-switch
+            // animations never release Chrome mid-swipe.
             if group.suppressOcclusion,
                LivePinSkyLight.shared.currentSpaceID(forRect: rect) == spaceID {
-                let targetWids = Set(LivePinSkyLight.shared.normalWindowsIntersecting(
+                let alive = Set(captured.windowIDs)
+                let visibleNow = Set(LivePinSkyLight.shared.normalWindowsIntersecting(
                     rect: rect, candidates: captured.windowIDs, onScreenOnly: true))
                 DispatchQueue.main.async { [weak self, weak group] in
                     guard let self, let group, group.isRunning else { return }
+                    let retained = group.suppressedWindows.intersection(alive)
+                    let desired = retained.union(visibleNow)
                     self.scheduleSuppressedWindows(
-                        for: group, desired: targetWids, settle: self.spaceOcclusionSettleDelay)
+                        for: group, desired: desired, settle: self.spaceOcclusionSettleDelay)
                 }
             }
         }
@@ -650,6 +691,106 @@ func livePinRGBA(from cgImage: CGImage) -> (buffer: UnsafeMutableRawPointer?, wi
         timer.resume()
     }
 
+    private func startSpaceBackedMonitor(_ group: LivePinStreamGroup, spaceID: UInt64, rect: CGRect, backedWID: CGWindowID) {
+        group.spaceMonitorTimer?.cancel()
+        let monitor = DispatchSource.makeTimerSource(queue: LivePinPool.frameQueue)
+        monitor.schedule(deadline: .now() + .milliseconds(350), repeating: .milliseconds(300), leeway: .milliseconds(50))
+        monitor.setEventHandler { [weak self, weak group] in
+            guard let group, group.spaceBackedWindowID == backedWID else { return }
+            // Only re-evaluate overlap while the user is on the source Space.
+            guard LivePinSkyLight.shared.currentSpaceID(forRect: rect) == spaceID else { return }
+            if LivePinSkyLight.shared.hasOwnOverlayOnScreen() { return }
+            let current = LivePinSkyLight.shared.singleCoveringWindow(forRect: rect, inSpace: spaceID)
+            if current != backedWID {
+                DispatchQueue.main.async { [weak self, weak group] in
+                    guard let self, let group, group.isRunning, group.spaceBackedWindowID == backedWID else { return }
+                    self.fallbackSpaceToComposite(for: group.key)
+                }
+            }
+        }
+        group.spaceMonitorTimer = monitor
+        monitor.resume()
+    }
+
+    private func reconcileSpaceGroup(_ group: LivePinStreamGroup, spaceID: UInt64, rect: CGRect, fps: LivePinFPS, forceSize: Bool) async {
+        // Already running single-window SCStream backing for this Space rect:
+        // update FPS / adaptive size just like a normal `.window` stream.
+        if let stream = group.stream, let config = group.configuration, group.spaceBackedWindowID != nil {
+            let interval = CMTime(value: 1, timescale: Int32(fps.rawValue))
+            var changed = false
+            if config.minimumFrameInterval != interval {
+                config.minimumFrameInterval = interval
+                changed = true
+            }
+            let adaptive = group.core.adaptiveSize()
+            if let adaptive, (forceSize || config.width != adaptive.width || config.height != adaptive.height) {
+                config.width = adaptive.width
+                config.height = adaptive.height
+                changed = true
+            }
+            if changed {
+                do { try await stream.updateConfiguration(config) } catch { fallbackSpaceToComposite(for: group.key) }
+            }
+            return
+        }
+        // Already running SLSHW composite timer: update FPS if needed.
+        if group.spaceTimer != nil {
+            startSpaceSLSHWTimer(group, spaceID: spaceID, rect: rect, fps: fps)
+            return
+        }
+        // Initial start: if one topmost on-screen window on `spaceID` covers
+        // `rect`, back it with a live single-window `SCStream` so hardware
+        // video layers (Chrome / Safari / Electron) stay alive off-Space.
+        if LivePinSkyLight.shared.currentSpaceID(forRect: rect) == spaceID,
+           let coveringWID = LivePinSkyLight.shared.singleCoveringWindow(forRect: rect, inSpace: spaceID) {
+            group.isStarting = true
+            defer { group.isStarting = false }
+            do {
+                let (filter, config, sourceW, sourceH, reportedFrame, winScale) = try await Self.makeFilterAndConfig(
+                    key: .window(coveringWID), fps: fps, adaptive: nil)
+                group.reportedWindowFrame = reportedFrame
+                group.reportedWindowScale = winScale
+                if let reportedFrame, reportedFrame.width >= 1, reportedFrame.height >= 1 {
+                    let crop = LivePinNormalizedRect(
+                        x: Double((rect.minX - reportedFrame.minX) / reportedFrame.width),
+                        y: Double((rect.minY - reportedFrame.minY) / reportedFrame.height),
+                        w: Double(rect.width / reportedFrame.width),
+                        h: Double(rect.height / reportedFrame.height)
+                    ).clamped()
+                    for consumer in group.core.consumers.values {
+                        consumer.normalizedRect = crop
+                    }
+                }
+                if let sourceW, let sourceH, sourceW > 0, sourceH > 0 {
+                    group.core.sourceWidth = sourceW
+                    group.core.sourceHeight = sourceH
+                    if let scaled = group.core.adaptiveSize() {
+                        config.width = scaled.width
+                        config.height = scaled.height
+                    }
+                }
+                group.configuration = config
+                let stream = SCStream(filter: filter, configuration: config, delegate: group)
+                try stream.addStreamOutput(group, type: .screen, sampleHandlerQueue: LivePinPool.frameQueue)
+                group.stream = stream
+                group.spaceBackedWindowID = coveringWID
+                try await stream.startCapture()
+                group.isRunning = true
+                if group.suppressOcclusion {
+                    scheduleSuppressedWindows(for: group, desired: [coveringWID])
+                }
+                startSpaceBackedMonitor(group, spaceID: spaceID, rect: rect, backedWID: coveringWID)
+                return
+            } catch {
+                group.stream = nil
+                group.spaceBackedWindowID = nil
+                group.isRunning = false
+                // Fall through cleanly to SLSHW composite capture.
+            }
+        }
+        startSpaceSLSHWTimer(group, spaceID: spaceID, rect: rect, fps: fps)
+    }
+
     private func reconcile(_ group: LivePinStreamGroup, forceSize: Bool = false) async {
         guard !group.isStarting else { return }
         guard group.core.shouldRunStream else {
@@ -657,11 +798,11 @@ func livePinRGBA(from cgImage: CGImage) -> (buffer: UnsafeMutableRawPointer?, wi
             return
         }
         let fps = group.core.effectiveFPS ?? .fps15
-        // L2 fixed-Space hardware capture path: stays locked to `spaceID` even
-        // when the user switches to a different Mission Control Space.
+        // L2 fixed-Space capture path: stays locked to `spaceID` even when
+        // the user switches to a different Mission Control Space.
         if case .space(let spaceID, let x, let y, let w, let h) = group.key {
             let rect = CGRect(x: x, y: y, width: w, height: h)
-            reconcileSpaceGroup(group, spaceID: spaceID, rect: rect, fps: fps)
+            await reconcileSpaceGroup(group, spaceID: spaceID, rect: rect, fps: fps, forceSize: forceSize)
             return
         }
         let adaptive = group.core.adaptiveSize()

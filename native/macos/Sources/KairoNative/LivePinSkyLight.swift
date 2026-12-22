@@ -173,6 +173,67 @@ final class LivePinSkyLight: @unchecked Sendable {
         return result
     }
 
+    /// Returns the single frontmost on-screen normal window (`layer == 0`) on
+    /// `spaceID` that fully covers `rect` with no window from another process
+    /// intersecting `rect` above it. Used to back fixed-Space regions over a
+    /// single app (such as Chrome video) with a live `SCStream`, which keeps
+    /// hardware video overlay planes compositing across Spaces on macOS.
+    func singleCoveringWindow(forRect rect: CGRect, inSpace spaceID: UInt64, excludingPID: pid_t = getpid()) -> CGWindowID? {
+        guard spaceID != 0, rect.width >= 1, rect.height >= 1 else { return nil }
+        let candidates = Set(windowIDs(inSpace: spaceID, excludingPID: excludingPID))
+        guard !candidates.isEmpty,
+              let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return nil
+        }
+        let ownPID = Int(excludingPID)
+        var displayBounds = CGDisplayBounds(CGMainDisplayID())
+        var displayID: CGDirectDisplayID = 0
+        var displayCount: UInt32 = 0
+        if CGGetDisplaysWithPoint(CGPoint(x: rect.midX, y: rect.midY), 1, &displayID, &displayCount) == .success, displayCount > 0 {
+            let b = CGDisplayBounds(displayID)
+            if b.width > 0, b.height > 0 { displayBounds = b }
+        }
+        let tol: CGFloat = 1.0
+        var frontPID: Int?
+        for entry in info {
+            guard let widInt = entry[kCGWindowNumber as String] as? Int else { continue }
+            let wid = UInt32(widInt)
+            guard candidates.contains(wid) else { continue }
+            if let layer = entry[kCGWindowLayer as String] as? Int, layer != 0 { continue }
+            guard let pid = entry[kCGWindowOwnerPID as String] as? Int, pid != ownPID else { continue }
+            if let alpha = entry[kCGWindowAlpha as String] as? Double, alpha <= 0.01 { continue }
+            guard let bDict = entry[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: bDict),
+                  bounds.width > 0, bounds.height > 0 else { continue }
+            // Fullscreen main windows (e.g. Chrome fullscreen) exclude the top
+            // toolbar strip from CGWindowBounds even though SCStream captures
+            // the full display-height backing store from displayBounds.minY.
+            var effective = bounds
+            if bounds.width >= displayBounds.width - 2,
+               bounds.maxY >= displayBounds.maxY - 2,
+               bounds.minY > displayBounds.minY,
+               bounds.minY <= displayBounds.minY + 140 {
+                effective = CGRect(x: bounds.minX, y: displayBounds.minY,
+                                   width: bounds.width, height: displayBounds.maxY - displayBounds.minY)
+            }
+            guard effective.intersects(rect) else { continue }
+            if frontPID == nil {
+                frontPID = pid
+            } else if frontPID != pid {
+                // Another application overlaps `rect` before any single window
+                // of `frontPID` covered it -> must composite multiple windows.
+                return nil
+            }
+            if rect.minX >= effective.minX - tol,
+               rect.minY >= effective.minY - tol,
+               rect.maxX <= effective.maxX + tol,
+               rect.maxY <= effective.maxY + tol {
+                return CGWindowID(wid)
+            }
+        }
+        return nil
+    }
+
     /// Returns true if this process still has a screen-saver-level capture
     /// overlay (`layer >= 1000`, e.g. `Kairo Capture`) on screen. Occlusion
     /// suppression must wait until the capture overlay is gone and WindowServer
