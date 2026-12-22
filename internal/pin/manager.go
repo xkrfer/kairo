@@ -1331,3 +1331,12 @@ func scrollZoomFactor(dy float32) float64 {
 	f := math.Exp(-float64(dy) * 0.0025)
 	return clampZoom(f)
 }
+
+// SeedForTest registers a windowless pin so app-level tests can exercise
+// hidden-state transitions without an AppKit window. Test-only seam.
+func (m *Manager) SeedForTest() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.nextID++
+	m.pins[m.nextID] = &Pin{id: m.nextID, manager: m}
+}

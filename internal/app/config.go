@@ -86,6 +86,9 @@ type ShortcutConfig struct {
 	RecordArea          string `json:"recordArea,omitempty"`
 	Shelf               string `json:"shelf,omitempty"`
 	ManualTranslation   string `json:"manualTranslation,omitempty"`
+	LivePin             string `json:"livePin,omitempty"`
+	LivePinWindow       string `json:"livePinWindow,omitempty"`
+	LivePinDisplay      string `json:"livePinDisplay,omitempty"`
 }
 
 // ClipboardHistoryConfig holds history retention and privacy preferences.
@@ -112,6 +115,7 @@ func DefaultShortcuts() ShortcutConfig {
 		TogglePins:          "Alt+H",
 		ClipboardHistory:    "Alt+V",
 		Shelf:               "Alt+E",
+		LivePin:             "Alt+L",
 	}
 }
 
@@ -368,6 +372,67 @@ func FormatSaveFilename(template string, now time.Time) string {
 // UploadConfig is local to this installation and excluded from backups.
 type UploadConfig = upload.Config
 
+// LivePinConfig holds Live Pin defaults persisted under the `livePin`
+// key. Out-of-range values normalize on load and save.
+type LivePinConfig struct {
+	DefaultFPS     int     `json:"defaultFPS"`     // 1/5/15/30/60, default 15
+	DefaultOpacity float64 `json:"defaultOpacity"` // 0.15..1.0, default 1.0
+	CornerRadius   float64 `json:"cornerRadius"`   // 0..24pt, default 10
+	AlwaysOnTop    bool    `json:"alwaysOnTop"`    // default true
+	FollowSpaces   bool    `json:"followSpaces"`   // default true
+	AutoHide       bool    `json:"autoHide"`       // default true
+	AdaptiveScale  bool    `json:"adaptiveScale"`  // default true
+	MaxConcurrent  int     `json:"maxConcurrent"`  // 1..12, default 6
+	L2Space        bool    `json:"l2Space"`        // fixed-Space SkyLight capture, default true
+	L2Occlusion    bool    `json:"l2Occlusion"`    // keep background/occluded windows rendering, default true
+}
+
+// DefaultLivePinConfig returns Live Pin defaults.
+func DefaultLivePinConfig() LivePinConfig {
+	return LivePinConfig{
+		DefaultFPS: 15, DefaultOpacity: 1.0, CornerRadius: 10,
+		AlwaysOnTop: true, FollowSpaces: true, AutoHide: true,
+		AdaptiveScale: true, MaxConcurrent: 6,
+		L2Space: true, L2Occlusion: true,
+	}
+}
+
+// ValidLivePinFPS reports whether fps is in the supported ladder.
+func ValidLivePinFPS(fps int) bool {
+	switch fps {
+	case 1, 5, 15, 30, 60:
+		return true
+	}
+	return false
+}
+
+func sanitizeLivePinConfig(c LivePinConfig) LivePinConfig {
+	def := DefaultLivePinConfig()
+	if !ValidLivePinFPS(c.DefaultFPS) {
+		c.DefaultFPS = def.DefaultFPS
+	}
+	if c.DefaultOpacity < 0.15 || c.DefaultOpacity > 1.0 {
+		c.DefaultOpacity = def.DefaultOpacity
+	}
+	if c.CornerRadius < 0 || c.CornerRadius > 24 {
+		c.CornerRadius = def.CornerRadius
+	}
+	if c.MaxConcurrent < 1 || c.MaxConcurrent > 12 {
+		// Zero means a legacy config without the section.
+		if c.MaxConcurrent == 0 {
+			c.MaxConcurrent = def.MaxConcurrent
+		} else {
+			// Clamp explicit out-of-range values into the band.
+			if c.MaxConcurrent < 1 {
+				c.MaxConcurrent = 1
+			} else {
+				c.MaxConcurrent = 12
+			}
+		}
+	}
+	return c
+}
+
 // Config holds runtime preferences. Secret fields are excluded from JSON.
 type Config struct {
 	TTS                TTSConfig           `json:"tts"`
@@ -392,6 +457,7 @@ type Config struct {
 	Capture            CaptureConfig       `json:"capture"`
 	Pin                PinConfig           `json:"pin"`
 	Output             OutputConfig        `json:"output"`
+	LivePin            LivePinConfig       `json:"livePin"`
 	Upload             UploadConfig        `json:"upload"`
 	TranslationEngines []TranslationEngine `json:"translationEngines"`
 }
@@ -413,6 +479,7 @@ func DefaultConfig() Config {
 		Capture:         DefaultCaptureConfig(),
 		Pin:             DefaultPinConfig(),
 		Output:          DefaultOutputConfig(),
+		LivePin:         DefaultLivePinConfig(),
 	}
 }
 
@@ -547,6 +614,7 @@ func sanitizeConfig(cfg Config) Config {
 	cfg.TTS = normalizeTTS(cfg.TTS)
 	cfg.Pin = sanitizePinConfig(cfg.Pin)
 	cfg.Output = sanitizeOutputConfig(cfg.Output)
+	cfg.LivePin = sanitizeLivePinConfig(cfg.LivePin)
 	return cfg
 }
 

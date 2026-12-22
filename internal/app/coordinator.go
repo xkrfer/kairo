@@ -101,6 +101,14 @@ type Coordinator struct {
 
 	overlayMu sync.Mutex
 	overlays  map[*capture.Overlay]struct{}
+
+	livePinMu                     sync.Mutex
+	livePins                      *livePinState
+	livePinCbMu                   sync.Mutex
+	livePinCallbacksInstalled     bool
+	livePinSubMu                  sync.Mutex
+	livePinSubMode                capture.LivePinSubMode
+	pendingLivePinSubMode         bool
 }
 
 // NewCoordinator constructs the coordinator. Call it on the main thread after MyGo is ready.
@@ -210,6 +218,8 @@ func (c *Coordinator) Close() {
 		c.pins.SetOnChange(nil)
 		c.pins.CloseAll()
 	}
+	_ = bridge.LivePinCloseAll()
+	_ = bridge.SetLivePinCallbacks(nil, nil)
 	c.closeOverlays()
 }
 
@@ -518,6 +528,27 @@ func (c *Coordinator) openOverlays(jobs []captureJob, windows []bridge.WindowInf
 			c.editSelection(sel)
 		},
 		OnShelf: func(sel capture.Selection) { c.closeOverlays(); c.handleSelection(sel, actionShelf) },
+		OnLivePin: func(sel capture.Selection, forceDisplay bool) {
+			c.closeOverlays()
+			if err := c.LivePinFromSelection(sel, forceDisplay); err != nil {
+				log.Printf("kairo: live pin failed")
+				_ = err
+			}
+		},
+		OnLivePinWindow: func(win bridge.WindowInfo) {
+			c.closeOverlays()
+			if err := c.LivePinCreateWindow(win); err != nil {
+				log.Printf("kairo: live pin window failed")
+				_ = err
+			}
+		},
+		OnLivePinDisplay: func(displayID uint32, bounds capture.LogicalRect) {
+			c.closeOverlays()
+			if err := c.LivePinCreateDisplay(displayID, bounds); err != nil {
+				log.Printf("kairo: live pin display failed")
+				_ = err
+			}
+		},
 		OnCancel: func() {
 			c.closeOverlays()
 		},
@@ -531,7 +562,7 @@ func (c *Coordinator) openOverlays(jobs []captureJob, windows []bridge.WindowInf
 	}
 	for _, job := range jobs {
 		job := job
-		overlay, err := capture.ShowOverlay(job.frame, job.bounds, callbacks, capture.OverlayOptions{
+		opts := capture.OverlayOptions{
 			Watermark:      annotate.Watermark(cfg.Output.Watermark, time.Now()),
 			Templates:      cfg.Capture.Templates,
 			Mode:           mode,
@@ -544,7 +575,13 @@ func (c *Coordinator) openOverlays(jobs []captureJob, windows []bridge.WindowInf
 			CrosshairLines: cfg.Capture.CrosshairLines,
 			ShowHints:      cfg.Capture.ShowHints,
 			HasDisplayOpts: true,
-		})
+		}
+		if mode == capture.ModeLivePin {
+			c.livePinSubMu.Lock()
+			opts.LivePinMode = c.livePinSubMode
+			c.livePinSubMu.Unlock()
+		}
+		overlay, err := capture.ShowOverlay(job.frame, job.bounds, callbacks, opts)
 		if err != nil {
 			log.Printf("kairo: overlay failed: %v", err)
 			continue
@@ -1749,7 +1786,10 @@ func (c *Coordinator) showText(title, status, text string) {
 
 // ResetPinClickThrough recovers pins that were set to pass mouse events through.
 func (c *Coordinator) ResetPinClickThrough() {
-	c.pins.ResetClickThrough()
+	if c.pins != nil {
+		c.pins.ResetClickThrough()
+	}
+	_ = c.LivePinResetClickThrough()
 }
 
 // ClosePins closes all pin windows.
@@ -1759,6 +1799,9 @@ func (c *Coordinator) ClosePins() {
 
 // PinMenuState returns the currently available pin management actions.
 func (c *Coordinator) PinMenuState() pin.MenuState {
+	if c.pins == nil {
+		return pin.MenuState{}
+	}
 	return c.pins.MenuState()
 }
 
@@ -1766,12 +1809,36 @@ func (c *Coordinator) SetPinMenuChanged(fn func()) {
 	c.pins.SetOnChange(fn)
 }
 
-// TogglePins toggles visibility of all pin windows and returns hidden state.
+// TogglePins toggles visibility of all pin windows (static + live) as one
+// unit and returns the hidden state. A single nextHidden is computed from
+// the combined state so the two pin families can never drift out of phase.
 func (c *Coordinator) TogglePins() bool {
-	if c.pins == nil {
-		return false
+	lp := c.ensureLivePinState()
+	lp.mu.Lock()
+	liveHidden := lp.hidden
+	liveCount := len(lp.ids)
+	lp.mu.Unlock()
+	staticHidden := false
+	staticCount := 0
+	if c.pins != nil {
+		staticHidden = c.pins.Hidden()
+		staticCount = c.pins.Count()
 	}
-	return c.pins.ToggleHidden()
+	anyVisible := (staticCount > 0 && !staticHidden) || (liveCount > 0 && !liveHidden)
+	nextHidden := anyVisible
+	if c.pins != nil {
+		if nextHidden {
+			c.pins.HideAll()
+		} else {
+			c.pins.ShowAll()
+		}
+	}
+	_ = bridge.LivePinSetAllHidden(nextHidden)
+	lp.mu.Lock()
+	lp.hidden = nextHidden
+	lp.mu.Unlock()
+	lp.notify()
+	return nextHidden
 }
 
 // HideAllPins hides all pin windows.
@@ -1779,6 +1846,7 @@ func (c *Coordinator) HideAllPins() {
 	if c.pins != nil {
 		c.pins.HideAll()
 	}
+	_ = c.LivePinSetAllHidden(true)
 }
 
 // ShowAllPins shows all hidden pin windows.
@@ -1786,4 +1854,5 @@ func (c *Coordinator) ShowAllPins() {
 	if c.pins != nil {
 		c.pins.ShowAll()
 	}
+	_ = c.LivePinSetAllHidden(false)
 }

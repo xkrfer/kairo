@@ -30,6 +30,9 @@ const (
 	ShortcutRecordArea          ShortcutField = "recordArea"
 	ShortcutShelf               ShortcutField = "shelf"
 	ShortcutManualTranslation   ShortcutField = "manualTranslation"
+	ShortcutLivePin             ShortcutField = "livePin"
+	ShortcutLivePinWindow       ShortcutField = "livePinWindow"
+	ShortcutLivePinDisplay      ShortcutField = "livePinDisplay"
 )
 
 // ShortcutFieldOrder lists all shortcut fields in UI order.
@@ -47,6 +50,9 @@ var ShortcutFieldOrder = []ShortcutField{
 	ShortcutTogglePins,
 	ShortcutLongShot,
 	ShortcutManualTranslation,
+	ShortcutLivePin,
+	ShortcutLivePinWindow,
+	ShortcutLivePinDisplay,
 }
 
 func (field ShortcutField) Optional() bool { return DefaultShortcuts().Value(field) == "" }
@@ -80,6 +86,12 @@ func (s ShortcutConfig) Value(field ShortcutField) string {
 		return s.Shelf
 	case ShortcutManualTranslation:
 		return s.ManualTranslation
+	case ShortcutLivePin:
+		return s.LivePin
+	case ShortcutLivePinWindow:
+		return s.LivePinWindow
+	case ShortcutLivePinDisplay:
+		return s.LivePinDisplay
 	default:
 		return ""
 	}
@@ -114,6 +126,12 @@ func (s *ShortcutConfig) Set(field ShortcutField, value string) {
 		s.Shelf = value
 	case ShortcutManualTranslation:
 		s.ManualTranslation = value
+	case ShortcutLivePin:
+		s.LivePin = value
+	case ShortcutLivePinWindow:
+		s.LivePinWindow = value
+	case ShortcutLivePinDisplay:
+		s.LivePinDisplay = value
 	}
 }
 

@@ -25,7 +25,8 @@ func shortSocketPath(t *testing.T) (string, string) {
 
 func TestAllowedActionsWhitelist(t *testing.T) {
 	want := []string{
-		"batch-ocr", "capture", "clipboard", "grab-translate", "input-translate", "long-shot",
+		"batch-ocr", "capture", "clipboard", "grab-translate", "input-translate",
+		"live-pin", "live-pin-display", "live-pin-window", "long-shot",
 		"ocr", "pin-clipboard", "preferences", "screenshot-ai", "shelf",
 		"silent-ocr", "translate",
 	}
@@ -41,6 +42,9 @@ func TestAllowedActionsWhitelist(t *testing.T) {
 	rejected := []string{
 		"", "capture ", "Capture", "capture;rm", "../capture", "capture\n", "eval",
 		"capture-delay-3", "capture-delay-5", "capture-delay-10", "capture-delay-0", "capture-delay-4", "batch-ocr?file=x", "input-translate?text=x", strings.Repeat("a", 100), "capture/../../x", "open -a Calculator",
+		"live-pin?window=1", "live-pin-window/1", "live-pin-display;x", "../live-pin", "live-pin ", "LIVE-PIN",
+		// Break checks for the Live Pin actions keep rejecting params.
+		"live-pin/display", "live-pin%2fwindow", "live-pin\\window",
 	}
 	for _, action := range rejected {
 		if IsAllowedAction(action) {
@@ -169,10 +173,13 @@ func TestOpenURLRequiresUserInputForContent(t *testing.T) {
 
 func TestParseActionURLAndCLIArgumentsBreakCheck(t *testing.T) {
 	valid := map[string]string{
-		"kairo://capture":       "capture",
-		"KAIRO://screenshot-ai": "screenshot-ai",
-		"kairo://ocr":           "ocr",
-		"kairo://preferences":   "preferences",
+		"kairo://capture":            "capture",
+		"KAIRO://screenshot-ai":      "screenshot-ai",
+		"kairo://ocr":                "ocr",
+		"kairo://preferences":        "preferences",
+		"kairo://live-pin":           "live-pin",
+		"kairo://live-pin-window":    "live-pin-window",
+		"kairo://live-pin-display":   "live-pin-display",
 	}
 	for raw, want := range valid {
 		got, err := ParseActionURL(raw)
@@ -200,6 +207,12 @@ func TestParseActionURLAndCLIArgumentsBreakCheck(t *testing.T) {
 		"kairo://capture\nfile:///etc/passwd",
 		" kairo://capture",
 		"kairo://" + strings.Repeat("a", 300),
+		// Live Pin break checks: any query/path/traversal payload is rejected.
+		"kairo://live-pin?window=1",
+		"kairo://live-pin-window/123",
+		"kairo://live-pin-display?x=/etc/passwd",
+		"kairo://live-pin;rm",
+		"kairo://../live-pin",
 	}
 	for _, raw := range malicious {
 		if action, err := ParseActionURL(raw); err == nil {
@@ -228,6 +241,11 @@ func TestParseActionURLAndCLIArgumentsBreakCheck(t *testing.T) {
 		{[]string{"--url", "file:///etc/passwd"}, true, "", true},
 		{[]string{"--action=capture", "--extra"}, true, "", true},
 		{[]string{"--action=batch-ocr", "/private/image.png"}, true, "", true},
+		{[]string{"--action", "live-pin"}, true, "live-pin", false},
+		{[]string{"--action=live-pin-window"}, true, "live-pin-window", false},
+		{[]string{"--url", "kairo://live-pin-display"}, true, "live-pin-display", false},
+		{[]string{"--action", "live-pin?window=1"}, true, "", true},
+		{[]string{"--url", "kairo://live-pin?window=1"}, true, "", true},
 	}
 	for _, tc := range cases {
 		action, handled, err := ParseCLIArgs(tc.args)

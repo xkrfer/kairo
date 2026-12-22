@@ -48,7 +48,8 @@ const (
 	sectionBackup      = 12
 	sectionUpload      = 13
 	sectionClipboard   = 14
-	sectionCount       = sectionClipboard + 1
+	sectionLivePin     = 15
+	sectionCount       = sectionLivePin + 1
 )
 
 // Callbacks wires the preferences window to the application shell.
@@ -132,6 +133,7 @@ var sidebarGroups = []navGroup{
 			{idx: sectionCapture, labelKey: i18n.SettingsCapture, icon: lucide.Crop, badgeBg: macSky, keywords: "capture background template border mask anchors crosshair hints 截屏 边框 遮罩 锚点 十字线 美化 背景 模板"},
 			{idx: sectionPin, labelKey: i18n.SettingsPin, icon: lucide.Pin, badgeBg: macPink, keywords: "pin shadow opacity thumbnail text image 贴图 阴影 透明度 缩略图 文字转图片"},
 			{idx: sectionOutput, labelKey: i18n.SettingsOutput, icon: lucide.FolderOutput, badgeBg: macGreen, keywords: "output save filename quality format folder config 输出 保存 文件名 路径 配置"},
+			{idx: sectionLivePin, labelKey: i18n.SettingsLivePin, icon: lucide.PictureInPicture2, badgeBg: macBlue, keywords: "live pin picture in picture fps opacity corner adaptive concurrent 实时悬浮 画中画 帧率 不透明度 圆角 并发"},
 			{idx: sectionClipboard, labelKey: i18n.SettingsClipboard, icon: lucide.Clipboard, badgeBg: macPink, keywords: "clipboard history retention ignore apps clear 剪贴板 历史 保留 忽略 清空"},
 			{idx: sectionUpload, labelKey: i18n.SettingsUpload, icon: lucide.CloudUpload, badgeBg: macBlue, keywords: "image upload custom javascript moejs aws s3 r2 cloudflare b2 minio bucket access key secret 图片上传 图床 复制并上传 自定义 脚本 存储桶"},
 		},
@@ -409,6 +411,17 @@ type Window struct {
 	capHistory        *ui.Signal[bool]
 	capHistoryMiB     *ui.Signal[int]
 
+	// Live Pin settings signals.
+	lpFPS            *ui.Signal[string]
+	lpOpacity        *ui.Signal[float64]
+	lpCornerRadius   *ui.Signal[float64]
+	lpAlwaysOnTopSig *ui.Signal[bool]
+	lpAutoHide       *ui.Signal[bool]
+	lpAdaptiveScale  *ui.Signal[bool]
+	lpMaxConcurrent  *ui.Signal[int]
+	lpL2Space        *ui.Signal[bool]
+	lpL2Occlusion    *ui.Signal[bool]
+
 	// Pin settings signals.
 	pinShadow        *ui.Signal[bool]
 	pinMaxSize       *ui.Signal[int]
@@ -577,6 +590,7 @@ func newWindowState(cfg app.Config, callbacks Callbacks) *Window {
 	w.clipRev = ui.NewSignal(0)
 	w.resetCaptureDraft(cfg.Capture)
 	w.resetPinDraft(cfg.Pin)
+	w.resetLivePinDraft(cfg.LivePin)
 	w.resetOutputDraft(cfg.Output)
 	for _, item := range backupItems {
 		w.backupSelection[item.idx] = ui.NewSignal(true)
@@ -961,6 +975,17 @@ func (w *Window) trackDraftSignals() {
 	w.pinTextPadding.Get()
 	w.pinTextMaxWidth.Get()
 	w.pinTextFontSize.Get()
+	if w.lpFPS != nil {
+		w.lpFPS.Get()
+		w.lpOpacity.Get()
+		w.lpCornerRadius.Get()
+		w.lpAlwaysOnTopSig.Get()
+		w.lpAutoHide.Get()
+		w.lpAdaptiveScale.Get()
+		w.lpMaxConcurrent.Get()
+		w.lpL2Space.Get()
+		w.lpL2Occlusion.Get()
+	}
 	w.outImageQuality.Get()
 	w.outFilenameTemplate.Get()
 	w.outWatermark.Get()
@@ -1204,6 +1229,8 @@ func (w *Window) contentPane() {
 						w.pinSection()
 					case sectionOutput:
 						w.outputSection()
+					case sectionLivePin:
+						w.livePinSection()
 					case sectionUpload:
 						w.uploadSection()
 					case sectionModel:
@@ -2076,6 +2103,8 @@ func shortcutVisual(fieldID app.ShortcutField) (*ui.SVG, s.Color) {
 		return lucide.Clipboard(), macPink
 	case app.ShortcutTogglePins:
 		return lucide.Pin(), macSlate
+	case app.ShortcutLivePin, app.ShortcutLivePinWindow, app.ShortcutLivePinDisplay:
+		return lucide.PictureInPicture2(), macBlue
 	case app.ShortcutClipboardHistory:
 		return lucide.Clipboard(), macPink
 	default:
@@ -2164,6 +2193,12 @@ func shortcutLabelKey(fieldID app.ShortcutField) i18n.Key {
 		return i18n.SettingsShortcutPinFromClipboard
 	case app.ShortcutTogglePins:
 		return i18n.SettingsShortcutTogglePins
+	case app.ShortcutLivePin:
+		return i18n.SettingsShortcutLivePin
+	case app.ShortcutLivePinWindow:
+		return i18n.SettingsShortcutLivePinWindow
+	case app.ShortcutLivePinDisplay:
+		return i18n.SettingsShortcutLivePinDisplay
 	case app.ShortcutClipboardHistory:
 		return i18n.SettingsShortcutClipboardHistory
 	default:
@@ -3073,6 +3108,7 @@ func (w *Window) save(silent bool) {
 			TextMaxWidth:  w.pinTextMaxWidth.Peek(),
 			TextFontSize:  w.pinTextFontSize.Peek(),
 		},
+		LivePin: w.livePinConfig(),
 		Upload: w.upload.config(),
 		Output: app.OutputConfig{
 			ImageQuality:       w.outImageQuality.Peek(),

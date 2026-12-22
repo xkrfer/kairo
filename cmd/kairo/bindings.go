@@ -22,6 +22,8 @@ func desiredBindings(c *app.Coordinator, sc app.ShortcutConfig, custom []ai.Acti
 		sc.TogglePins: func() { c.TogglePins() }, sc.ClipboardHistory: c.ShowClipboardHistory,
 		sc.LongShot: c.StartLongShot, sc.RecordArea: c.StartRecording, sc.Shelf: c.ShowShelf,
 		sc.ManualTranslation: c.ManualTranslation,
+		sc.LivePin: c.StartLivePin, sc.LivePinWindow: c.StartLivePinWindow,
+		sc.LivePinDisplay: c.StartLivePinDisplay,
 	}
 	delete(b, "")
 	for _, act := range custom {

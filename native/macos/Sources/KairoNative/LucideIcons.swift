@@ -10,6 +10,8 @@ import AppKit
     case volumeOn, volumeOff
     case download, save, close, check
     case record, stop, pointer, click, pencil, timer, zap, film, mic, progress, chevronDown
+    case droplet, globe, external
+    case eye, eyeOff, lock, unlock, layoutGrid
 
     private struct CacheKey: Hashable {
         let icon: LucideIcon
@@ -21,15 +23,23 @@ import AppKit
     /// Draws this Lucide vector icon directly into the active Retina CGContext
     /// (zero intermediate NSImage rasterization or sub-pixel resampling blur).
     func drawVector(in rect: CGRect, color: NSColor, filled: Bool = false) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        guard let nsCtx = NSGraphicsContext.current else { return }
+        let ctx = nsCtx.cgContext
         ctx.saveGState()
-        // Flip into Lucide's 24x24 top-left coordinate space inside non-flipped NSView.draw(_:).
+        // Lucide coordinates are top-left (0...24). NSButton/NSControl contexts
+        // are already flipped (top-left); only flip when drawing in an unflipped
+        // bottom-left NSView context.
         let side = min(rect.width, rect.height)
         let ox = floor((rect.minX + (rect.width - side) / 2) * 2) / 2
         let oy = floor((rect.minY + (rect.height - side) / 2) * 2) / 2
         let scale = side / 24.0
-        ctx.translateBy(x: ox, y: oy + side)
-        ctx.scaleBy(x: scale, y: -scale)
+        if nsCtx.isFlipped {
+            ctx.translateBy(x: ox, y: oy)
+            ctx.scaleBy(x: scale, y: scale)
+        } else {
+            ctx.translateBy(x: ox, y: oy + side)
+            ctx.scaleBy(x: scale, y: -scale)
+        }
         ctx.setShouldAntialias(true)
         color.setStroke()
         color.setFill()
@@ -224,6 +234,75 @@ import AppKit
             fillBar.fill()
         case .chevronDown:
             polyline([(6, 9), (12, 15), (18, 9)])
+        case .droplet:
+            let p = NSBezierPath()
+            p.move(to: CGPoint(x: 12, y: 3))
+            p.line(to: CGPoint(x: 17.3, y: 9.8))
+            p.curve(to: CGPoint(x: 12, y: 20.5),
+                    controlPoint1: CGPoint(x: 20.2, y: 13.5),
+                    controlPoint2: CGPoint(x: 17.5, y: 20.5))
+            p.curve(to: CGPoint(x: 6.7, y: 9.8),
+                    controlPoint1: CGPoint(x: 6.5, y: 20.5),
+                    controlPoint2: CGPoint(x: 3.8, y: 13.5))
+            p.close()
+            stroke(p)
+        case .globe:
+            stroke(NSBezierPath(ovalIn: CGRect(x: 3, y: 3, width: 18, height: 18)))
+            do {
+                let p2 = NSBezierPath()
+                p2.move(to: CGPoint(x: 3, y: 12))
+                p2.line(to: CGPoint(x: 21, y: 12))
+                stroke(p2)
+            }
+            for rx in [9.0, 15.0] {
+                let p3 = NSBezierPath()
+                p3.move(to: CGPoint(x: CGFloat(rx), y: 3.5))
+                p3.curve(to: CGPoint(x: CGFloat(rx), y: 20.5), controlPoint1: CGPoint(x: CGFloat(rx - 5), y: 7), controlPoint2: CGPoint(x: CGFloat(rx - 5), y: 17))
+                p3.curve(to: CGPoint(x: CGFloat(rx), y: 3.5), controlPoint1: CGPoint(x: CGFloat(rx + 5), y: 17), controlPoint2: CGPoint(x: CGFloat(rx + 5), y: 7))
+                stroke(p3)
+            }
+        case .external:
+            polyline([(13, 5), (19, 5), (19, 11)])
+            line(19, 5, 11, 13)
+            polyline([(19, 13), (19, 19), (5, 19), (5, 5), (11, 5)])
+        case .eye:
+            let top = NSBezierPath()
+            top.move(to: CGPoint(x: 2.5, y: 12))
+            top.curve(to: CGPoint(x: 21.5, y: 12), controlPoint1: CGPoint(x: 6.5, y: 5.5), controlPoint2: CGPoint(x: 17.5, y: 5.5))
+            top.curve(to: CGPoint(x: 2.5, y: 12), controlPoint1: CGPoint(x: 17.5, y: 18.5), controlPoint2: CGPoint(x: 6.5, y: 18.5))
+            stroke(top)
+            stroke(NSBezierPath(ovalIn: CGRect(x: 9, y: 9, width: 6, height: 6)))
+        case .eyeOff:
+            let top = NSBezierPath()
+            top.move(to: CGPoint(x: 2.5, y: 12))
+            top.curve(to: CGPoint(x: 21.5, y: 12), controlPoint1: CGPoint(x: 6.5, y: 5.5), controlPoint2: CGPoint(x: 17.5, y: 5.5))
+            top.curve(to: CGPoint(x: 2.5, y: 12), controlPoint1: CGPoint(x: 17.5, y: 18.5), controlPoint2: CGPoint(x: 6.5, y: 18.5))
+            stroke(top)
+            line(4, 4, 20, 20)
+        case .lock:
+            stroke(NSBezierPath(roundedRect: CGRect(x: 5, y: 11, width: 14, height: 10), xRadius: 2, yRadius: 2))
+            let shackle = NSBezierPath()
+            shackle.move(to: CGPoint(x: 8, y: 11))
+            shackle.line(to: CGPoint(x: 8, y: 7.5))
+            shackle.curve(to: CGPoint(x: 16, y: 7.5),
+                          controlPoint1: CGPoint(x: 8, y: 2.5),
+                          controlPoint2: CGPoint(x: 16, y: 2.5))
+            shackle.line(to: CGPoint(x: 16, y: 11))
+            stroke(shackle)
+        case .unlock:
+            stroke(NSBezierPath(roundedRect: CGRect(x: 5, y: 11, width: 14, height: 10), xRadius: 2, yRadius: 2))
+            let shackle = NSBezierPath()
+            shackle.move(to: CGPoint(x: 8, y: 11))
+            shackle.line(to: CGPoint(x: 8, y: 7.5))
+            shackle.curve(to: CGPoint(x: 15.5, y: 5.8),
+                          controlPoint1: CGPoint(x: 8, y: 2.5),
+                          controlPoint2: CGPoint(x: 13.8, y: 2.5))
+            stroke(shackle)
+        case .layoutGrid:
+            stroke(NSBezierPath(roundedRect: CGRect(x: 3.5, y: 3.5, width: 7, height: 7), xRadius: 1.5, yRadius: 1.5))
+            stroke(NSBezierPath(roundedRect: CGRect(x: 13.5, y: 3.5, width: 7, height: 7), xRadius: 1.5, yRadius: 1.5))
+            stroke(NSBezierPath(roundedRect: CGRect(x: 3.5, y: 13.5, width: 7, height: 7), xRadius: 1.5, yRadius: 1.5))
+            stroke(NSBezierPath(roundedRect: CGRect(x: 13.5, y: 13.5, width: 7, height: 7), xRadius: 1.5, yRadius: 1.5))
         }
     }
 }
@@ -296,6 +375,7 @@ import AppKit
     var showsTitle: Bool = false { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
     var activeTint: NSColor? { didSet { needsDisplay = true } }
     var fixedSize: NSSize? { didSet { invalidateIntrinsicContentSize() } }
+    var onHoverChanged: ((NSView, Bool) -> Void)?
 
     private var hovered = false { didSet { if hovered != oldValue { needsDisplay = true } } }
     private var tracker: NSTrackingArea?
@@ -344,8 +424,8 @@ import AppKit
         tracker = area
     }
 
-    override func mouseEntered(with event: NSEvent) { hovered = true }
-    override func mouseExited(with event: NSEvent) { hovered = false }
+    override func mouseEntered(with event: NSEvent) { hovered = true; onHoverChanged?(self, true) }
+    override func mouseExited(with event: NSEvent) { hovered = false; onHoverChanged?(self, false) }
 
     override var intrinsicContentSize: NSSize {
         if let fixedSize { return fixedSize }
@@ -563,6 +643,7 @@ enum StudioSpacing {
     var iconSize: CGFloat = 15 { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
     var activeTint: NSColor? { didSet { needsDisplay = true } }
     var menuBuilder: (() -> NSMenu)?
+    var onHoverChanged: ((NSView, Bool) -> Void)?
 
     private var hovered = false { didSet { if hovered != oldValue { needsDisplay = true } } }
     private var tracker: NSTrackingArea?
@@ -588,6 +669,7 @@ enum StudioSpacing {
     required init?(coder: NSCoder) { fatalError() }
 
     @objc private func openDropdown() {
+        onHoverChanged?(self, false)
         guard let menu = menuBuilder?() else { return }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: self)
     }
@@ -601,8 +683,8 @@ enum StudioSpacing {
         tracker = area
     }
 
-    override func mouseEntered(with event: NSEvent) { hovered = true }
-    override func mouseExited(with event: NSEvent) { hovered = false }
+    override func mouseEntered(with event: NSEvent) { hovered = true; onHoverChanged?(self, true) }
+    override func mouseExited(with event: NSEvent) { hovered = false; onHoverChanged?(self, false) }
 
     override var intrinsicContentSize: NSSize {
         let padX: CGFloat = 8

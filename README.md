@@ -123,6 +123,9 @@ Use **More Tools** to hide the watermark for this capture or spotlight multiple 
 | `⌥ Q` | Analyze a screenshot with a vision model |
 | `⌥ 3` | Pin clipboard content |
 | `⌥ H` | Hide or show all pins |
+| `⌥ L` | Live Pin source picker |
+
+**Live Pin** keeps a window, region or display refreshing above other windows with GPU zero-copy rendering. Pins sharing one source reuse a single capture stream; pause every pin to stop capture. Opacity affects the live image only — the status pill and hover toolbar stay crisp. **Freeze to Pin** sends the current frame to the static pin pipeline for OCR, translation and annotation. Configure defaults under **Preferences → Capture & Output → Live Pin**. Protected (DRM) content may appear black; that is a macOS system limit.
 
 In **Preferences → Shortcuts**, optionally bind recapture, scrolling capture, area recording, full-screen copy, a five-second timer, the shelf and typed translation. **Record Area** in the menu bar or its shortcut brings an existing recorder or clip editor to the front. Otherwise, select an area to review recording options. Reassign unavailable keys or retry registration. During capture, tap `Shift` to cycle HEX, RGB, HSL and HSV. Press `C` to copy the value or `P` to pin a color card.
 
@@ -149,7 +152,7 @@ With Kairo running, send an action to its local Unix socket through the app exec
 /Applications/Kairo.app/Contents/MacOS/Kairo --url kairo://silent-ocr
 ```
 
-System links such as `kairo://long-shot`, `kairo://shelf`, `kairo://input-translate` and `kairo://batch-ocr` open their respective interfaces. Links accept no extra parameters, file paths or text. `grab-translate` and `pin-clipboard` require an in-app action or local CLI/IPC. See the [supported actions](internal/ipc/ipc.go) for additional commands.
+System links such as `kairo://long-shot`, `kairo://shelf`, `kairo://input-translate` and `kairo://batch-ocr` open their respective interfaces. Links accept no extra parameters, file paths or text. `grab-translate` and `pin-clipboard` require an in-app action or local CLI/IPC. Live Pin pickers are available as `kairo://live-pin`, `kairo://live-pin-window` and `kairo://live-pin-display` (no parameters accepted). See the [supported actions](internal/ipc/ipc.go) for additional commands.
 
 ## Build from source
 

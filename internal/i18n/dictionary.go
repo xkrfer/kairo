@@ -367,6 +367,61 @@ const (
 	SettingsShortcutPinFromClipboard    Key = "settings.shortcut.pinFromClipboard"
 	SettingsShortcutTogglePins          Key = "settings.shortcut.togglePins"
 	SettingsShortcutClipboardHistory    Key = "settings.shortcut.clipboardHistory"
+	LivePin                         Key = "livepin.title"
+	LivePinWindow                   Key = "livepin.window"
+	LivePinRegion                   Key = "livepin.region"
+	LivePinDisplay                  Key = "livepin.display"
+	LivePinWindowRegionHint         Key = "livepin.windowRegionHint"
+	LivePinDisplayRegionHint        Key = "livepin.displayRegionHint"
+	LivePinWholeWindow              Key = "livepin.wholeWindow"
+	LivePinWholeDisplay             Key = "livepin.wholeDisplay"
+	LivePinGuideRegion              Key = "livepin.guideRegion"
+	LivePinGuideWindow              Key = "livepin.guideWindow"
+	LivePinGuideDisplay             Key = "livepin.guideDisplay"
+	LivePinSelectionTooSmall        Key = "livepin.selectionTooSmall"
+	LivePinNoWindowHere             Key = "livepin.noWindowHere"
+	LivePinPause                    Key = "livepin.pause"
+	LivePinResume                   Key = "livepin.resume"
+	LivePinFreeze                   Key = "livepin.freeze"
+	LivePinOpacity                  Key = "livepin.opacity"
+	LivePinClickThrough             Key = "livepin.clickThrough"
+	LivePinFollowSpaces             Key = "livepin.followSpaces"
+	LivePinJumpToSource             Key = "livepin.jumpToSource"
+	LivePinClose                    Key = "livepin.close"
+	LivePinFPS                      Key = "livepin.fps"
+	LivePinPaused                   Key = "livepin.paused"
+	LivePinLive                     Key = "livepin.live"
+	LivePinReconnecting             Key = "livepin.reconnecting"
+	LivePinSourceLost               Key = "livepin.sourceLost"
+	LivePinSourceLostHint           Key = "livepin.sourceLostHint"
+	LivePinLimitReached             Key = "livepin.limit"
+	LivePinPermissionDenied         Key = "livepin.permission"
+	LivePinProtectedHint            Key = "livepin.protectedHint"
+	LivePinActiveCount              Key = "livepin.activeCount"
+	LivePinSharedStreams            Key = "livepin.sharedStreams"
+	LivePinPauseAll                 Key = "livepin.pauseAll"
+	LivePinArrange                  Key = "livepin.arrange"
+	LivePinCloseAll                 Key = "livepin.closeAll"
+	LivePinLocate                   Key = "livepin.locate"
+	LivePinFPSItem                  Key = "livepin.fpsItem"
+	LivePinThroughBadge             Key = "livepin.throughBadge"
+	SettingsLivePin                 Key = "settings.livepin"
+	SettingsLivePinFPS              Key = "settings.livepin.fps"
+	SettingsLivePinOpacity          Key = "settings.livepin.opacity"
+	SettingsLivePinCornerRadius     Key = "settings.livepin.cornerRadius"
+	SettingsLivePinAlwaysOnTop      Key = "settings.livepin.alwaysOnTop"
+	SettingsLivePinAutoHide         Key = "settings.livepin.autoHide"
+	SettingsLivePinAdaptiveScale    Key = "settings.livepin.adaptiveScale"
+	SettingsLivePinAdaptiveHint     Key = "settings.livepin.adaptiveHint"
+	SettingsLivePinMaxConcurrent    Key = "settings.livepin.maxConcurrent"
+	SettingsLivePinL2Title          Key = "settings.livepin.l2Title"
+	SettingsLivePinL2Space          Key = "settings.livepin.l2Space"
+	SettingsLivePinL2SpaceHint      Key = "settings.livepin.l2SpaceHint"
+	SettingsLivePinL2Occlusion      Key = "settings.livepin.l2Occlusion"
+	SettingsLivePinL2OcclusionHint  Key = "settings.livepin.l2OcclusionHint"
+	SettingsShortcutLivePin         Key = "settings.shortcut.livePin"
+	SettingsShortcutLivePinWindow   Key = "settings.shortcut.livePinWindow"
+	SettingsShortcutLivePinDisplay  Key = "settings.shortcut.livePinDisplay"
 	ClipboardHistory                    Key = "clipboard.history"
 	TrayClipboardHistory                Key = "clipboard.tray"
 	ClipboardSearch                     Key = "clipboard.search"
@@ -653,6 +708,18 @@ var allKeys = []Key{
 	SettingsShortcutCapture, SettingsShortcutOCR, SettingsShortcutScreenshotTranslate, SettingsShortcutSilentOCR,
 	SettingsShortcutGrabTranslate, SettingsShortcutScreenshotAI,
 	SettingsShortcutPinFromClipboard, SettingsShortcutTogglePins, SettingsShortcutClipboardHistory,
+	LivePin, LivePinWindow, LivePinRegion, LivePinDisplay, LivePinWindowRegionHint, LivePinDisplayRegionHint,
+	LivePinWholeWindow, LivePinWholeDisplay, LivePinGuideRegion, LivePinGuideWindow, LivePinGuideDisplay, LivePinSelectionTooSmall, LivePinNoWindowHere,
+	LivePinPause, LivePinResume, LivePinFreeze, LivePinOpacity, LivePinClickThrough, LivePinFollowSpaces,
+	LivePinJumpToSource, LivePinClose, LivePinFPS, LivePinPaused, LivePinLive, LivePinReconnecting,
+	LivePinSourceLost, LivePinSourceLostHint, LivePinLimitReached, LivePinPermissionDenied,
+	LivePinProtectedHint, LivePinActiveCount, LivePinSharedStreams, LivePinPauseAll, LivePinArrange, LivePinCloseAll,
+	LivePinLocate, LivePinFPSItem, LivePinThroughBadge,
+	SettingsLivePin, SettingsLivePinFPS, SettingsLivePinOpacity, SettingsLivePinCornerRadius,
+	SettingsLivePinAlwaysOnTop, SettingsLivePinAutoHide, SettingsLivePinAdaptiveScale,
+	SettingsLivePinAdaptiveHint, SettingsLivePinMaxConcurrent, SettingsLivePinL2Title,
+	SettingsLivePinL2Space, SettingsLivePinL2SpaceHint, SettingsLivePinL2Occlusion, SettingsLivePinL2OcclusionHint,
+	SettingsShortcutLivePin, SettingsShortcutLivePinWindow, SettingsShortcutLivePinDisplay,
 	ClipboardHistory, TrayClipboardHistory, ClipboardSearch, ClipboardAll, ClipboardText, ClipboardImage, ClipboardFile, ClipboardPinned, ClipboardEmpty, ClipboardNoResults, ClipboardCopied, ClipboardPasteHint, ClipboardDeleted, ClipboardHint,
 	ClipboardActionPaste, ClipboardActionCopy, ClipboardActionPin, ClipboardActionUnpin, ClipboardActionDelete,
 	SettingsClipboard, SettingsClipboardEnabled, SettingsClipboardEnabledDesc, SettingsClipboardMaxEntries, SettingsClipboardMaxEntriesDesc, SettingsClipboardIgnoreApps, SettingsClipboardIgnoreAppsDesc, SettingsClipboardIgnoreAdd, SettingsClipboardIgnorePlaceholder, SettingsClipboardClear, SettingsClipboardClearDesc, SettingsClipboardKeepPinned, SettingsClipboardCleared,
@@ -1056,7 +1123,62 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsShortcutPinFromClipboard:    "剪贴板贴图",
 		SettingsShortcutTogglePins:          "显示/隐藏全部贴图",
 		SettingsShortcutClipboardHistory:    "历史剪贴板",
-		ClipboardHistory:                    "历史剪贴板",
+		LivePin:                         "实时悬浮",
+		LivePinWindow:                   "窗口",
+		LivePinRegion:                   "区域",
+		LivePinDisplay:                  "显示器",
+		LivePinWindowRegionHint:         "窗口区域（跟随窗口）",
+		LivePinDisplayRegionHint:        "桌面区域（固定位置）",
+		LivePinWholeWindow:              "整个窗口",
+		LivePinWholeDisplay:             "整个显示器",
+		LivePinGuideRegion:              "拖动框选区域或点击窗口，松开后选择适配的悬浮方式 · Esc 取消",
+		LivePinGuideWindow:              "点击任意应用窗口直接悬浮 · Esc 取消",
+		LivePinGuideDisplay:             "点击屏幕或按回车镜像当前显示器 · Esc 取消",
+		LivePinSelectionTooSmall:        "选区过小，请拖动框选更大区域",
+		LivePinNoWindowHere:             "此处没有可悬浮的应用窗口",
+		LivePinPause:                    "暂停",
+		LivePinResume:                   "恢复",
+		LivePinFreeze:                   "定格贴图",
+		LivePinOpacity:                  "画面不透明度",
+		LivePinClickThrough:             "鼠标穿透",
+		LivePinFollowSpaces:             "跨桌面",
+		LivePinJumpToSource:             "跳转源窗口",
+		LivePinClose:                    "关闭",
+		LivePinFPS:                      "帧率",
+		LivePinFPSItem:                  "%dfps",
+		LivePinPaused:                   "已暂停",
+		LivePinLive:                     "LIVE",
+		LivePinReconnecting:             "重连中（%d/3）",
+		LivePinSourceLost:               "来源已关闭",
+		LivePinSourceLostHint:           "原窗口可能已关闭或显示器已断开",
+		LivePinLimitReached:             "已达到实时悬浮数量上限",
+		LivePinPermissionDenied:         "需要屏幕录制权限",
+		LivePinProtectedHint:            "受保护内容可能显示黑屏，这是系统限制",
+		LivePinActiveCount:              "%d 个活跃浮窗",
+		LivePinSharedStreams:            "共享 %d 路采集流",
+		LivePinPauseAll:                 "全部暂停以节能",
+		LivePinArrange:                  "自动排版浮窗",
+		LivePinCloseAll:                 "关闭全部实时浮窗",
+		LivePinLocate:                   "定位",
+		LivePinThroughBadge:             "已穿透",
+		SettingsLivePin:                 "实时悬浮",
+		SettingsLivePinFPS:              "默认帧率",
+		SettingsLivePinOpacity:          "默认画面不透明度",
+		SettingsLivePinCornerRadius:     "浮窗圆角半径",
+		SettingsLivePinAlwaysOnTop:      "默认置顶并跨所有桌面",
+		SettingsLivePinAutoHide:         "自动收起悬停工具栏",
+		SettingsLivePinAdaptiveScale:    "按浮窗尺寸自适应降采样",
+		SettingsLivePinAdaptiveHint:     "多浮窗共享底层采集流，降低 GPU 与电量占用",
+		SettingsLivePinMaxConcurrent:    "最大并发浮窗数",
+		SettingsLivePinL2Title:          "跨桌面与后台渲染（L2）",
+		SettingsLivePinL2Space:          "启用固定桌面（Space）浮窗",
+		SettingsLivePinL2SpaceHint:      "桌面区域与整屏浮窗锁定在截取时的桌面，切换桌面不随之变化",
+		SettingsLivePinL2Occlusion:      "保持源窗口后台渲染",
+		SettingsLivePinL2OcclusionHint:  "切走桌面或被遮挡时让 Chrome / Electron 等窗口继续实时更新（含崩溃恢复守护）",
+		SettingsShortcutLivePin:         "实时悬浮选源",
+		SettingsShortcutLivePinWindow:   "实时悬浮窗口选源",
+		SettingsShortcutLivePinDisplay:  "实时悬浮显示器选源",
+		ClipboardHistory:                "历史剪贴板",
 		TrayClipboardHistory:                "历史剪贴板",
 		ClipboardSearch:                     "搜索剪贴板历史…",
 		ClipboardAll:                        "全部",
@@ -1629,7 +1751,62 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsShortcutPinFromClipboard:    "Pin Clipboard",
 		SettingsShortcutTogglePins:          "Toggle All Pins",
 		SettingsShortcutClipboardHistory:    "Clipboard History",
-		ClipboardHistory:                    "Clipboard History",
+		LivePin:                         "Live Pin",
+		LivePinWindow:                   "Window",
+		LivePinRegion:                   "Region",
+		LivePinDisplay:                  "Display",
+		LivePinWindowRegionHint:         "Window Region",
+		LivePinDisplayRegionHint:        "Fixed Region",
+		LivePinWholeWindow:              "Whole Window",
+		LivePinWholeDisplay:             "Whole Display",
+		LivePinGuideRegion:              "Drag a region or click a window to pick float mode · Esc to cancel",
+		LivePinGuideWindow:              "Click any window to float · Esc to cancel",
+		LivePinGuideDisplay:             "Click or press Return to mirror this display · Esc to cancel",
+		LivePinSelectionTooSmall:        "Selection too small — drag a larger area",
+		LivePinNoWindowHere:             "No floatable window here",
+		LivePinPause:                    "Pause",
+		LivePinResume:                   "Resume",
+		LivePinFreeze:                   "Freeze to Pin",
+		LivePinOpacity:                  "Content Opacity",
+		LivePinClickThrough:             "Click-through",
+		LivePinFollowSpaces:             "All Spaces",
+		LivePinJumpToSource:             "Jump to Source",
+		LivePinClose:                    "Close",
+		LivePinFPS:                      "Frame Rate",
+		LivePinFPSItem:                  "%dfps",
+		LivePinPaused:                   "Paused",
+		LivePinLive:                     "LIVE",
+		LivePinReconnecting:             "Reconnecting (%d/3)",
+		LivePinSourceLost:               "Source Closed",
+		LivePinSourceLostHint:           "The window may have closed or the display disconnected.",
+		LivePinLimitReached:             "Live Pin limit reached",
+		LivePinPermissionDenied:         "Screen recording permission required",
+		LivePinProtectedHint:            "Protected content may appear black — a system limit",
+		LivePinActiveCount:              "%d active pins",
+		LivePinSharedStreams:            "%d shared stream(s)",
+		LivePinPauseAll:                 "Pause All to Save Energy",
+		LivePinArrange:                  "Auto-Arrange Live Pins",
+		LivePinCloseAll:                 "Close All Live Pins",
+		LivePinLocate:                   "Locate",
+		LivePinThroughBadge:             "Click-through",
+		SettingsLivePin:                 "Live Pin",
+		SettingsLivePinFPS:              "Default Frame Rate",
+		SettingsLivePinOpacity:          "Default Content Opacity",
+		SettingsLivePinCornerRadius:     "Pin Corner Radius",
+		SettingsLivePinAlwaysOnTop:      "Always on Top across All Spaces",
+		SettingsLivePinAutoHide:         "Auto-hide Hover Toolbar",
+		SettingsLivePinAdaptiveScale:    "Adaptive Scale by Pin Size",
+		SettingsLivePinAdaptiveHint:     "Pins share one capture stream to lower GPU and battery use",
+		SettingsLivePinMaxConcurrent:    "Max Concurrent Pins",
+		SettingsLivePinL2Title:          "Cross-Space & Background Rendering (L2)",
+		SettingsLivePinL2Space:          "Enable Fixed-Space Pins",
+		SettingsLivePinL2SpaceHint:      "Lock desktop and display pins to the captured Space when switching desktops",
+		SettingsLivePinL2Occlusion:      "Keep Source Window Rendering in Background",
+		SettingsLivePinL2OcclusionHint:  "Keep Chrome / Electron windows painting when occluded or off-Space (with crash-safe guardian)",
+		SettingsShortcutLivePin:         "Live Pin Source Picker",
+		SettingsShortcutLivePinWindow:   "Live Pin Window Picker",
+		SettingsShortcutLivePinDisplay:  "Live Pin Display Picker",
+		ClipboardHistory:                "Clipboard History",
 		TrayClipboardHistory:                "Clipboard History",
 		ClipboardSearch:                     "Search clipboard history…",
 		ClipboardAll:                        "All",

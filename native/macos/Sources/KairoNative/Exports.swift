@@ -488,3 +488,179 @@ public func kairo_login_item_migrate(_ enabled: Int32) -> Int32 {
 public func kairo_login_item_open_settings() {
     onMain { SMAppService.openSystemSettingsLoginItems() }
 }
+
+// MARK: - Live Pin (L1)
+
+private func livePinStrdup(_ string: String) -> UnsafeMutablePointer<CChar>? {
+    strdup(string)
+}
+
+
+// Live Pin main-thread helpers. Fire-and-forget calls dispatch async;
+// result-returning calls wait with a bounded timeout so a headless test
+// process without an AppKit runloop cannot deadlock forever. In the app
+// the main runloop answers within milliseconds.
+private func livePinAsync(_ body: @escaping () -> Void) {
+    if Thread.isMainThread {
+        body()
+        return
+    }
+    DispatchQueue.main.async(execute: body)
+}
+
+private func livePinSync<T>(_ fallback: T, _ body: @escaping () -> T) -> T {
+    if Thread.isMainThread {
+        return body()
+    }
+    let semaphore = DispatchSemaphore(value: 0)
+    var result: T?
+    DispatchQueue.main.async {
+        result = body()
+        semaphore.signal()
+    }
+    if semaphore.wait(timeout: .now() + 3) == .timedOut {
+        return fallback
+    }
+    return result ?? fallback
+}
+
+@_cdecl("kairo_live_pin_set_callbacks")
+public func kairo_live_pin_set_callbacks(
+    _ onStateChange: LivePinStateChanged?,
+    _ onFreezePin: LivePinFreezePin?
+) {
+    livePinAsync {
+        MainActor.assumeIsolated {
+            LivePinManager.shared.onStateChange = onStateChange
+            LivePinManager.shared.onFreezePin = onFreezePin
+        }
+    }
+}
+
+@_cdecl("kairo_live_pin_create")
+public func kairo_live_pin_create(
+    _ requestJSON: UnsafePointer<CChar>?,
+    _ outError: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
+) -> Int64 {
+    outError?.pointee = nil
+    guard let requestJSON else {
+        writeError(outError, "live-pin: invalid request")
+        return 0
+    }
+    let raw = String(cString: requestJSON)
+    guard raw.utf8.count <= 8192,
+          let data = raw.data(using: .utf8),
+          let request = try? JSONDecoder().decode(LivePinCreateRequest.self, from: data) else {
+        writeError(outError, "live-pin: invalid request")
+        return 0
+    }
+    return livePinSync(Int64(0)) {
+        MainActor.assumeIsolated {
+            let result = LivePinManager.shared.create(request: request)
+            if let error = result.error {
+                writeError(outError, error)
+                return Int64(0)
+            }
+            return result.id
+        }
+    }
+}
+
+@_cdecl("kairo_live_pin_update")
+public func kairo_live_pin_update(
+    _ id: Int64,
+    _ patchJSON: UnsafePointer<CChar>?
+) -> Int32 {
+    guard let patchJSON, id != 0 else { return -1 }
+    let raw = String(cString: patchJSON)
+    guard raw.utf8.count <= 4096,
+          let data = raw.data(using: .utf8),
+          let patch = try? JSONDecoder().decode(LivePinUpdatePatch.self, from: data) else {
+        return -1
+    }
+    return livePinSync(Int32(-1)) {
+        MainActor.assumeIsolated {
+            LivePinManager.shared.update(id: id, patch: patch) ? 0 : -1
+        }
+    }
+}
+
+@_cdecl("kairo_live_pin_close")
+public func kairo_live_pin_close(_ id: Int64) -> Int32 {
+    guard id != 0 else { return -1 }
+    return livePinSync(Int32(-1)) {
+        MainActor.assumeIsolated {
+            guard LivePinManager.shared.count > 0 else { return Int32(-1) }
+            LivePinManager.shared.closePin(id)
+            return Int32(0)
+        }
+    }
+}
+
+@_cdecl("kairo_live_pin_set_all_hidden")
+public func kairo_live_pin_set_all_hidden(_ hidden: Int32) {
+    livePinAsync {
+        MainActor.assumeIsolated {
+            LivePinManager.shared.setAllHidden(hidden != 0)
+        }
+    }
+}
+
+@_cdecl("kairo_live_pin_set_all_paused")
+public func kairo_live_pin_set_all_paused(_ paused: Int32) {
+    livePinAsync {
+        MainActor.assumeIsolated {
+            LivePinManager.shared.setAllPaused(paused != 0)
+        }
+    }
+}
+
+@_cdecl("kairo_live_pin_reset_click_through")
+public func kairo_live_pin_reset_click_through() {
+    livePinAsync {
+        MainActor.assumeIsolated {
+            LivePinManager.shared.resetClickThrough()
+        }
+    }
+}
+
+@_cdecl("kairo_live_pin_close_all")
+public func kairo_live_pin_close_all() {
+    livePinAsync {
+        MainActor.assumeIsolated {
+            LivePinManager.shared.closeAll()
+        }
+    }
+}
+
+@_cdecl("kairo_live_pin_arrange")
+public func kairo_live_pin_arrange() {
+    livePinAsync {
+        MainActor.assumeIsolated {
+            LivePinManager.shared.arrangeAll()
+        }
+    }
+}
+
+@_cdecl("kairo_live_pin_list_json")
+public func kairo_live_pin_list_json() -> UnsafeMutablePointer<CChar>? {
+    let json = livePinSync("{\"pins\":[],\"sharedStreams\":0,\"count\":0}") {
+        MainActor.assumeIsolated {
+            LivePinManager.shared.listJSON()
+        }
+    }
+    return livePinStrdup(json) ?? strdup("{\"pins\":[],\"sharedStreams\":0,\"count\":0}")
+}
+
+@_cdecl("kairo_live_pin_capabilities_json")
+public func kairo_live_pin_capabilities_json() -> UnsafeMutablePointer<CChar>? {
+    let space = LivePinSkyLight.shared.supportsSpaceCapture ? "true" : "false"
+    let occlusion = LivePinSkyLight.shared.supportsOcclusionSuppression ? "true" : "false"
+    let json = "{\"l1\":true,\"l2Space\":\(space),\"l2Occlusion\":\(occlusion)}"
+    return livePinStrdup(json) ?? strdup("{\"l1\":true,\"l2Space\":false,\"l2Occlusion\":false}")
+}
+
+@_cdecl("kairo_live_pin_run_occlusion_guardian")
+public func kairo_live_pin_run_occlusion_guardian() {
+    livePinRunOcclusionGuardian()
+}

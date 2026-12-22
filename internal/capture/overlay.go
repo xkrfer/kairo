@@ -35,6 +35,7 @@ const (
 	ModeOCR
 	ModeScroll
 	ModeRecord
+	ModeLivePin
 )
 
 // OverlayOptions tunes the capture overlay behavior and appearance.
@@ -51,6 +52,7 @@ type OverlayOptions struct {
 	CrosshairLines bool    // draw full-screen crosshair guide lines before selection
 	ShowHints      bool    // show shortcut hints inside magnifier loupe
 	HasDisplayOpts bool    // true when display booleans are explicitly configured
+	LivePinMode    LivePinSubMode // initial tab for ModeLivePin
 }
 
 // Selection is a cropped physical-pixel selection plus annotation IR.
@@ -66,6 +68,9 @@ type Selection struct {
 	ExportScale   int
 	BackdropID    string
 	Backdrop      BackdropOptions
+	// Windows is the visible-window snapshot at capture time (Live Pin
+	// region attribution). It is not rendered into the selection image.
+	Windows []bridge.WindowInfo
 }
 
 func (s Selection) NeedsReview() bool {
@@ -129,6 +134,9 @@ type OverlayCallbacks struct {
 	OnEdit        func(Selection)
 	OnShelf       func(Selection)
 	OnScrollStart func(*Overlay)
+	OnLivePin       func(Selection, bool)
+	OnLivePinWindow func(bridge.WindowInfo)
+	OnLivePinDisplay func(uint32, LogicalRect)
 	OnCancel      func()
 }
 
@@ -520,7 +528,13 @@ func (o *Overlay) view(initial Point) {
 	// Keep the existing breakpoint for moving Upload into More Tools.
 	uploadInline := o.callbacks.OnUpload != nil && logicalW >= 646
 	toolbarBounds := ui.NewMemo(func() ui.Rect {
-		if scrolling.Get() || o.mode != ModeAnnotate || draggingSelSig.Get() || !hasSel.Get() {
+		if scrolling.Get() || draggingSelSig.Get() || !hasSel.Get() {
+			return ui.Rect{}
+		}
+		if o.mode == ModeLivePin {
+			return ui.Rect{}
+		}
+		if o.mode != ModeAnnotate {
 			return ui.Rect{}
 		}
 		h := float32(overlayToolbarMainH)
@@ -534,12 +548,53 @@ func (o *Overlay) view(initial Point) {
 		w := minFloat(maxWidth, maxF(240, logicalW-8))
 		return toolbarBoundsFor(selRect.Get(), logicalW, logicalH, w, h)
 	})
+	livePinSub := ui.NewSignal(o.opts.LivePinMode)
+	livePinSelectionFor := func(sel ui.Rect) Selection {
+		frame, _ := o.currentFrame()
+		scale := frame.ScaleFactor
+		if scale <= 0 {
+			scale = 1
+		}
+		return Selection{
+			Rect: PixelRect{
+				X:      int(math.Round(float64(sel.X) * scale)),
+				Y:      int(math.Round(float64(sel.Y) * scale)),
+				Width:  int(math.Round(float64(sel.W) * scale)),
+				Height: int(math.Round(float64(sel.H) * scale)),
+			},
+			ScaleFactor:   scale,
+			DisplayID:     frame.DisplayID,
+			DisplayBounds: o.mapper.Bounds,
+			Windows:       o.opts.Windows,
+		}
+	}
+	livePinBarBounds := ui.NewMemo(func() ui.Rect {
+		if o.mode != ModeLivePin || scrolling.Get() || draggingSelSig.Get() || !hasSel.Get() {
+			return ui.Rect{}
+		}
+		if livePinSub.Get() != LivePinSubRegion {
+			return ui.Rect{}
+		}
+		sel := selRect.Get()
+		opts := LivePinAdaptiveOptions(livePinSelectionFor(sel))
+		estW := float32(280)
+		if len(opts) > 0 {
+			estW = float32(len(opts)*148 + 56)
+		}
+		w := minFloat(estW, maxF(240, logicalW-16))
+		return toolbarBoundsFor(sel, logicalW, logicalH, w, float32(overlayToolbarMainH+4))
+	})
 	overToolbar := func(x, y float32) bool {
-		b := toolbarBounds.Get()
-		return b.W > 0 && pointInRect(b, x, y)
+		if b := toolbarBounds.Get(); b.W > 0 && pointInRect(b, x, y) {
+			return true
+		}
+		if b := livePinBarBounds.Get(); b.W > 0 && pointInRect(b, x, y) {
+			return true
+		}
+		return false
 	}
 	selectionAt := func(x, y float32) selectionHit {
-		if o.mode != ModeAnnotate || activeTool.Peek() != "" || textEditing.Peek() || moreMenuOpen.Peek() || overToolbar(x, y) {
+		if (o.mode != ModeAnnotate && o.mode != ModeLivePin) || activeTool.Peek() != "" || textEditing.Peek() || moreMenuOpen.Peek() || overToolbar(x, y) {
 			return 0
 		}
 		return hitSelection(selRect.Peek(), x, y)
@@ -1025,11 +1080,10 @@ func (o *Overlay) view(initial Point) {
 		}
 		o.finishCancel()
 	})
-	ui.Shortcut(0, ui.KeyEnter, func() {
-		if polylineActive {
-			commitPolyline()
-		}
-	})
+	// confirm is declared later in view(); live-pin key handlers are bound
+	// after that declaration.
+	var confirmLivePin func(forceDisplay bool)
+	var dispatchLivePinOption func(opt LivePinOption, sel ui.Rect)
 	// PixPin Shift+key quick annotation switching.
 	bindToolKey := func(k ui.Key, kind annotate.Kind) {
 		ui.Shortcut(ui.Shift, k, func() {
@@ -1239,6 +1293,7 @@ func (o *Overlay) view(initial Point) {
 			ExportScale:   exportScale.Peek(),
 			BackdropID:    backdropID.Peek(),
 			Backdrop:      bdOpts,
+			Windows:       o.opts.Windows,
 		}
 		if o.callbacks.OnArea != nil {
 			o.callbacks.OnArea(selection)
@@ -1256,6 +1311,14 @@ func (o *Overlay) view(initial Point) {
 		}
 		o.Close()
 		switch kind {
+		case "livepin":
+			if o.callbacks.OnLivePin != nil {
+				o.callbacks.OnLivePin(selection, false)
+			}
+		case "livepin-display":
+			if o.callbacks.OnLivePin != nil {
+				o.callbacks.OnLivePin(selection, true)
+			}
 		case "shelf":
 			if o.callbacks.OnShelf != nil {
 				o.callbacks.OnShelf(selection)
@@ -1334,6 +1397,82 @@ func (o *Overlay) view(initial Point) {
 			copied = a
 		} else {
 			confirm("copy", selRect.Peek())
+		}
+	})
+	dispatchLivePinOption = func(opt LivePinOption, sel ui.Rect) {
+		switch opt.Kind {
+		case "window_region":
+			confirm("livepin", sel)
+		case "display_region":
+			confirm("livepin-display", sel)
+		case "window":
+			if o.callbacks.OnLivePinWindow != nil {
+				o.Close()
+				o.callbacks.OnLivePinWindow(opt.Window)
+			}
+		case "display":
+			if o.callbacks.OnLivePinDisplay != nil {
+				f, _ := o.currentFrame()
+				o.Close()
+				o.callbacks.OnLivePinDisplay(f.DisplayID, o.mapper.Bounds)
+			}
+		}
+	}
+	confirmLivePin = func(forceDisplay bool) {
+		if o.mode != ModeLivePin || textEditing.Peek() {
+			return
+		}
+		// Display sub-mode confirms the whole screen even with no box drawn:
+		// Return there means "this display", not "this selection".
+		if livePinSub.Peek() == LivePinSubDisplay {
+			if o.callbacks.OnLivePinDisplay != nil {
+				f, _ := o.currentFrame()
+				o.Close()
+				o.callbacks.OnLivePinDisplay(f.DisplayID, o.mapper.Bounds)
+			}
+			return
+		}
+		if !hasSel.Peek() {
+			return
+		}
+		sel := selRect.Peek()
+		if livePinSub.Peek() == LivePinSubWindow {
+			cx := o.mapper.Bounds.X + float64(sel.X+sel.W/2)
+			cy := o.mapper.Bounds.Y + float64(sel.Y+sel.H/2)
+			if win, ok := o.snapper.Hit(Point{X: cx, Y: cy}, 0); ok && o.callbacks.OnLivePinWindow != nil {
+				o.Close()
+				o.callbacks.OnLivePinWindow(win)
+			} else {
+				f, _ := o.currentFrame()
+				bridge.ShowToast(f.DisplayID, o.textNow(i18n.LivePinNoWindowHere), true)
+			}
+			return
+		}
+		if forceDisplay {
+			confirm("livepin-display", sel)
+			return
+		}
+		opts := LivePinAdaptiveOptions(livePinSelectionFor(sel))
+		if len(opts) == 0 {
+			f, _ := o.currentFrame()
+			bridge.ShowToast(f.DisplayID, o.textNow(i18n.LivePinSelectionTooSmall), true)
+			return
+		}
+		dispatchLivePinOption(opts[0], sel)
+	}
+	ui.Shortcut(0, ui.KeyEnter, func() {
+		if polylineActive {
+			commitPolyline()
+			return
+		}
+		if o.mode == ModeLivePin {
+			confirmLivePin(false)
+			return
+		}
+	})
+	ui.Shortcut(ui.Shift, ui.KeyEnter, func() {
+		if o.mode == ModeLivePin && livePinSub.Peek() == LivePinSubRegion {
+			confirmLivePin(true)
 		}
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyV, func() { duplicate(copied) })
@@ -1993,6 +2132,28 @@ func (o *Overlay) view(initial Point) {
 						startScrollCapture(sel, false)
 					case ModeRecord:
 						startRecording(sel)
+					case ModeLivePin:
+						if livePinSub.Peek() == LivePinSubWindow {
+							cx := o.mapper.Bounds.X + float64(sel.X+sel.W/2)
+							cy := o.mapper.Bounds.Y + float64(sel.Y+sel.H/2)
+							if win, ok := o.snapper.Hit(Point{X: cx, Y: cy}, 0); ok && o.callbacks.OnLivePinWindow != nil {
+								o.Close()
+								o.callbacks.OnLivePinWindow(win)
+							} else {
+								f, _ := o.currentFrame()
+								bridge.ShowToast(f.DisplayID, o.textNow(i18n.LivePinNoWindowHere), true)
+							}
+						} else if livePinSub.Peek() == LivePinSubDisplay {
+							if o.callbacks.OnLivePinDisplay != nil {
+								f, _ := o.currentFrame()
+								o.Close()
+								o.callbacks.OnLivePinDisplay(f.DisplayID, o.mapper.Bounds)
+							}
+						}
+						// Region mode reveals the floating adaptive mode bar right below sel.
+					}
+					if o.mode == ModeLivePin && livePinSub.Peek() == LivePinSubRegion {
+						root.Repaint()
 					}
 					return
 				}
@@ -2000,6 +2161,96 @@ func (o *Overlay) view(initial Point) {
 			}
 		}
 	}).Children(func() {
+		// Live Pin guidance pill shown before a selection is drawn.
+		ui.Show(func() bool { return o.mode == ModeLivePin && !hasSel.Get() }, func() {
+			pt := pixpinPalette(tk.Dark)
+			guideKey := i18n.LivePinGuideRegion
+			switch livePinSub.Get() {
+			case LivePinSubWindow:
+				guideKey = i18n.LivePinGuideWindow
+			case LivePinSubDisplay:
+				guideKey = i18n.LivePinGuideDisplay
+			}
+			ui.Row().Style(
+				s.Position(s.Absolute), s.Top(64), s.Left(0), s.Width(s.Fill),
+				s.Align(s.Center), s.Justify(s.Center),
+			).Children(func() {
+				ui.Row().Style(
+					s.Height(36), s.Padding(0, 14), s.Radius(18),
+					s.Align(s.Center), s.Gap(8),
+					s.Background(pt.BadgeBg), s.BorderWidth(1), s.BorderColor(pt.Rim), pt.Shadow,
+				).Children(func() {
+					ui.Icon(lucide.PictureInPicture2()).Style(s.FontSize(14), s.TextColor(s.Hex("#7CC0FF")))
+					ui.Text(o.textNow(guideKey)).Style(s.FontSize(12.5), s.FontWeight(500), s.TextColor(s.RGB(255, 255, 255)), s.SingleLine(true))
+				})
+			})
+		})
+		// Live Pin post-selection adaptive bar: shows ONLY compatible modes
+		// for the selected area right below the selection.
+		ui.Show(func() bool { return livePinBarBounds.Get().W > 0 }, func() {
+			pt := pixpinPalette(tk.Dark)
+			b := livePinBarBounds.Get()
+			sel := selRect.Get()
+			opts := LivePinAdaptiveOptions(livePinSelectionFor(sel))
+			ui.Row().Style(
+				s.Position(s.Absolute), s.Left(b.X), s.Top(b.Y),
+				s.Height(42), s.Padding(0, 8), s.Gap(6), s.Radius(11),
+				s.Align(s.Center),
+				s.Background(pt.Surface), s.BorderWidth(1), s.BorderColor(pt.Rim), pt.Shadow,
+				s.Cursor(s.CursorDefault),
+			).Children(func() {
+				if len(opts) == 0 {
+					ui.Text(o.textNow(i18n.LivePinSelectionTooSmall)).Style(
+						s.FontSize(12), s.FontWeight(500), s.TextColor(pt.DangerFg), s.SingleLine(true),
+					)
+				} else {
+					for _, opt := range opts {
+						opt := opt
+						var labelKey i18n.Key
+						var iconFn func() *ui.SVG
+						switch opt.Kind {
+						case "window_region":
+							labelKey, iconFn = i18n.LivePinWindowRegionHint, lucide.Scan
+						case "display_region":
+							labelKey, iconFn = i18n.LivePinDisplayRegionHint, lucide.Scan
+						case "window":
+							labelKey, iconFn = i18n.LivePinWholeWindow, lucide.AppWindow
+						case "display":
+							labelKey, iconFn = i18n.LivePinWholeDisplay, lucide.Monitor
+						}
+						labelText := o.textNow(labelKey)
+						bg := pt.PillBg
+						hoverBg := pt.HoverBg
+						fg := pt.Text
+						if opt.Primary {
+							bg = pt.SelectionBlue
+							hoverBg = s.Hex("#1D6CEB")
+							fg = s.RGB(255, 255, 255)
+						}
+						ui.ButtonBase().Label(labelText).Style(
+							s.Height(28), s.Padding(0, 10), s.Radius(7), s.Gap(5),
+							s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+							s.Background(bg), s.TextColor(fg), s.Cursor(s.CursorPointer),
+							s.Hover(s.Background(hoverBg)),
+						).OnClick(func() {
+							dispatchLivePinOption(opt, selRect.Peek())
+						}).Children(func() {
+							ui.Icon(iconFn()).Style(s.FontSize(14))
+							ui.Text(labelText).Style(s.FontSize(12), s.FontWeight(600), s.SingleLine(true))
+						})
+					}
+				}
+				ui.Box().Style(s.Width(1), s.Height(16), s.Background(pt.Divider), s.Margin(0, 2), s.NoShrink(true))
+				ui.ButtonBase().Label(o.textNow(i18n.ActionCancel)).Style(
+					s.Width(28), s.Height(28), s.Radius(7),
+					s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+					s.Background(s.Transparent), s.TextColor(pt.DangerFg), s.Cursor(s.CursorPointer),
+					s.Hover(s.Background(pt.HoverBg)),
+				).OnClick(func() { o.finishCancel() }).Children(func() {
+					ui.Icon(lucide.X()).Style(s.FontSize(15))
+				})
+			})
+		})
 		ui.Show(func() bool { return toolbarBounds.Get().W > 0 }, func() {
 			selectTool := func(kind annotate.Kind) {
 				if polylineActive {

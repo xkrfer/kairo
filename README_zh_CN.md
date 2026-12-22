@@ -123,6 +123,9 @@ Kairo 需要 **macOS 26 Tahoe 或更高版本**。登录 GitHub，打开一次�
 | `⌥ Q` | 使用视觉模型分析截图 |
 | `⌥ 3` | 将剪贴板内容贴到桌面 |
 | `⌥ H` | 隐藏或显示全部贴图 |
+| `⌥ L` | 实时悬浮选源 |
+
+**实时悬浮（Live Pin）** 以 GPU 零拷贝渲染将窗口、区域或显示器持续置顶刷新。同一来源的多个浮窗共享一条采集流；全部暂停即停流节能。不透明度仅作用于画面本身，状态胶囊与悬停工具栏保持清晰。「定格贴图」会把当前帧送入静态贴图流水线进行 OCR、翻译与标注。默认值可在**偏好设置 → 截图与输出 → 实时悬浮**配置。受保护（DRM）内容可能显示黑屏，这是 macOS 系统限制。
 
 在 **偏好设置 → 快捷键** 可另设重截、长截图、选区录屏、整屏复制、5 秒延时、暂存架和输入翻译的快捷键。菜单栏「录制选区」和对应快捷键可直接框选并进入录制选项；已有录制或剪辑窗口时会将它置前。遇到冲突，可改键或重试。截图时轻按 `Shift` 循环选择 HEX、RGB、HSL、HSV，按 `C` 复制色值，按 `P` 贴色卡。
 
@@ -149,7 +152,7 @@ Kairo 运行期间，可以通过应用内的可执行文件向本地 Unix 套�
 /Applications/Kairo.app/Contents/MacOS/Kairo --url kairo://silent-ocr
 ```
 
-也可通过系统链接 `kairo://long-shot`、`kairo://shelf`、`kairo://input-translate` 或 `kairo://batch-ocr` 打开对应界面。链接不接收路径、正文等附加参数。`grab-translate` 和 `pin-clipboard` 仅允许应用内或本机 CLI/IPC 调用。更多指令见[支持的动作列表](internal/ipc/ipc.go)。
+也可通过系统链接 `kairo://long-shot`、`kairo://shelf`、`kairo://input-translate` 或 `kairo://batch-ocr` 打开对应界面。链接不接收路径、正文等附加参数。`grab-translate` 和 `pin-clipboard` 仅允许应用内或本机 CLI/IPC 调用。实时悬浮选源可通过 `kairo://live-pin`、`kairo://live-pin-window` 与 `kairo://live-pin-display` 打开（不接收参数）。更多指令见[支持的动作列表](internal/ipc/ipc.go)。
 
 ## 从源码构建
 
