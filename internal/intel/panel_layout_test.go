@@ -45,3 +45,38 @@ func TestOCRTableActionsFitMinimumWindow(t *testing.T) {
 		})
 	}
 }
+
+func TestOCRProofreadAndCopyPill(t *testing.T) {
+	p := newPanelState(i18n.NewManager("zh-CN", nil))
+	p.ocrMode.Set(true)
+	p.title.Set(p.textNow(i18n.PanelTitleOCR))
+	input := &ocrInput{image: image.NewNRGBA(image.Rect(0, 0, 100, 50))}
+	p.ocrInput.Set(input)
+	p.vision = &visionPage{ocrInput: input, merged: "今天的风很温柔", layout: ocr.Layout{Lines: "今天的风很温柔"}}
+	p.displayVision(false)
+	var copied string
+	p.SetCallbacks(ResultPanelCallbacks{OnCopy: func(text string) { copied = text }})
+
+	v := ui.NewTester(p.view, 500, 380)
+	defer v.Close()
+
+	if err := v.Click(p.textNow(i18n.OCRProofread)); err != nil {
+		t.Fatalf("click proofread failed: %v", err)
+	}
+	if !p.proofreading.Peek() {
+		t.Fatal("expected proofreading mode active")
+	}
+	p.proofreadText.Set("今天的风很温柔，阳光正好。")
+	if err := v.Click(p.textNow(i18n.PanelCopy)); err != nil {
+		t.Fatalf("click copy pill failed: %v", err)
+	}
+	if copied != "今天的风很温柔，阳光正好。" {
+		t.Fatalf("copied = %q, want proofread text", copied)
+	}
+	if err := v.Click(p.textNow(i18n.OCRProofreadDone)); err != nil {
+		t.Fatalf("click proofread done failed: %v", err)
+	}
+	if p.proofreading.Peek() || p.body.Peek() != "今天的风很温柔，阳光正好。" {
+		t.Fatalf("expected proofread text committed, proofreading=%v body=%q", p.proofreading.Peek(), p.body.Peek())
+	}
+}

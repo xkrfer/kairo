@@ -44,10 +44,13 @@ final class ClipWriter: NSObject, SCStreamOutput, @unchecked Sendable {
     private var paused = false
     private var first: CMTime?
     private var onlyFrame: CVPixelBuffer?
+    private let frameInterval: CMTime
     private var last = CMTime.invalid
     private var closed = false
 
-    init(url: URL, region: ClipRegion, sources: Set<RecordingAudio> = []) throws {
+    init(url: URL, region: ClipRegion, sources: Set<RecordingAudio> = [], fps: Int = 30) throws {
+        let clampedFPS = max(5, min(60, fps))
+        frameInterval = CMTime(value: 1, timescale: Int32(clampedFPS))
         writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         input = AVAssetWriterInput(
             mediaType: .video,
@@ -56,7 +59,7 @@ final class ClipWriter: NSObject, SCStreamOutput, @unchecked Sendable {
                 AVVideoHeightKey: region.height,
                 AVVideoCompressionPropertiesKey: [
                     AVVideoAverageBitRateKey: min(16_000_000, max(600_000, region.width * region.height * 4)),
-                    AVVideoMaxKeyFrameIntervalKey: 30,
+                    AVVideoMaxKeyFrameIntervalKey: clampedFPS,
                 ],
             ])
         input.expectsMediaDataInRealTime = true
@@ -102,7 +105,7 @@ final class ClipWriter: NSObject, SCStreamOutput, @unchecked Sendable {
             if last.isValid, first != nil {
                 segmentStart = min(
                     Self.limit,
-                    max(audioEnd, last + CMTime(value: 1, timescale: 30), CMTime(seconds: elapsed, preferredTimescale: 600)))
+                    max(audioEnd, last + frameInterval, CMTime(seconds: elapsed, preferredTimescale: 600)))
             }
             first = nil
             return segmentStart.seconds
@@ -190,7 +193,7 @@ final class ClipWriter: NSObject, SCStreamOutput, @unchecked Sendable {
                     continuation.resume(throwing: ClipFailure.noFrames)
                     return
                 }
-                let frameTime = CMTime(value: 1, timescale: 30)
+                let frameTime = frameInterval
                 let end = min(
                     Self.limit, max(segmentStart, last + frameTime, CMTime(seconds: duration, preferredTimescale: 600)))
                 // With a single sample, H.264 can report just the default frame
@@ -286,20 +289,21 @@ extension ClipSource {
 }
 
 enum ClipExport {
-    static let speeds = [0.5, 1.0, 1.5, 2.0]
+    static let speeds = [0.25, 0.5, 1.0, 1.5, 2.0]
 
     static func canExportGIF(duration: Double, speed: Double) -> Bool {
         speeds.contains(speed) && duration > 0 && duration <= 30.001 && duration / speed <= 30.001
     }
 
-    static func save(source: ClipSource, edit: ClipTimeline, to target: URL, gif: Bool, profile: GIFProfile = .normal)
-        async throws
-    {
+    static func save(
+        source: ClipSource, edit: ClipTimeline, to target: URL, gif: Bool, profile: GIFProfile = .normal,
+        progressBar: Bool = false
+    ) async throws {
         let staging = target.deletingLastPathComponent().appendingPathComponent(
             ".kairo-\(UUID().uuidString).\(gif ? "gif" : "mp4")")
         let fm = FileManager.default
         defer { try? fm.removeItem(at: staging) }
-        try await encode(source: source, edit: edit, staging: staging, gif: gif, profile: profile)
+        try await encode(source: source, edit: edit, staging: staging, gif: gif, profile: profile, progressBar: progressBar)
         try Task.checkCancellation()
         if fm.fileExists(atPath: target.path) {
             _ = try fm.replaceItemAt(target, withItemAt: staging)
@@ -308,9 +312,28 @@ enum ClipExport {
         }
     }
 
-    private static func encode(source: ClipSource, edit: ClipTimeline, staging: URL, gif: Bool, profile: GIFProfile)
-        async throws
-    {
+    static func drawProgressBar(on frame: CGImage, fraction: Double) -> CGImage {
+        let w = frame.width
+        let h = frame.height
+        guard w >= 16, h >= 16,
+            let ctx = CGContext(
+                data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return frame }
+        ctx.draw(frame, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let barH = max(4.0, min(8.0, Double(h) * 0.012))
+        let clamped = max(0.0, min(1.0, fraction))
+        // Bottom edge track (CGContext origin is bottom-left).
+        ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 0.32))
+        ctx.fill(CGRect(x: 0, y: 0, width: Double(w), height: barH))
+        ctx.setFillColor(CGColor(red: 0.90, green: 0.28, blue: 0.30, alpha: 0.95))
+        ctx.fill(CGRect(x: 0, y: 0, width: Double(w) * clamped, height: barH))
+        return ctx.makeImage() ?? frame
+    }
+
+    private static func encode(
+        source: ClipSource, edit: ClipTimeline, staging: URL, gif: Bool, profile: GIFProfile, progressBar: Bool
+    ) async throws {
         try Task.checkCancellation()
         guard !gif || canExportGIF(duration: edit.seconds, speed: edit.speed) else { throw ClipFailure.invalidRange }
         if gif {
@@ -327,7 +350,10 @@ enum ClipExport {
                 try Task.checkCancellation()
                 let tick = min(edit.ticks - 1, Int64(Double(i) * edit.speed * Double(ClipTimeline.scale) / fps))
                 let time = ClipTimeline.time(tick)
-                let (frame, _) = try await generator.image(at: time)
+                let (rawFrame, _) = try await generator.image(at: time)
+                let frame = progressBar
+                    ? drawProgressBar(on: rawFrame, fraction: Double(i + 1) / Double(count))
+                    : rawFrame
                 // GIF stores centiseconds. Round cumulative time to avoid drift at 8/15 fps.
                 let delay = ((Double(i + 1) * 100 / fps).rounded() - (Double(i) * 100 / fps).rounded()) / 100
                 CGImageDestinationAddImage(

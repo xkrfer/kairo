@@ -1,17 +1,17 @@
 package pin
 
 import (
+	"context"
 	"errors"
 	"image"
 	"math"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	"golang.org/x/image/draw"
 
@@ -22,16 +22,19 @@ import (
 
 // Callbacks are invoked from the pin window's main-thread handlers.
 type Callbacks struct {
-	OnDrag      func(*image.NRGBA) transfer.Data
-	OnEdit      func(*image.NRGBA)
-	OnShelf     func(*image.NRGBA)
-	OnCopy      func(*image.NRGBA)
-	OnOCR       func(img *image.NRGBA)
-	OnTranslate func(img *image.NRGBA)
-	OnAI        func(img *image.NRGBA)
-	OnSave      func(img *image.NRGBA)
-	OnAction    func(actionID string, img *image.NRGBA)
-	OnClosed    func(id int64)
+	OnDrag          func(*image.NRGBA) transfer.Data
+	OnEdit          func(*image.NRGBA)
+	OnShelf         func(*image.NRGBA)
+	OnCopy          func(*image.NRGBA)
+	OnCopyText      func(text string)
+	OnTranslateText func(text string)
+	OnOCR           func(img *image.NRGBA)
+	OnTranslate     func(img *image.NRGBA)
+	OnAI            func(img *image.NRGBA)
+	OnSave          func(img *image.NRGBA)
+	OnAction        func(actionID string, img *image.NRGBA)
+	OnClosed        func(id int64)
+	Recognize       func(context.Context, *image.NRGBA) (bridge.OCRResult, error)
 }
 
 // Options configures a new floating pin window.
@@ -47,13 +50,26 @@ type Options struct {
 type Pin struct {
 	id      int64
 	win     *mygo.Window
+	barWin  *mygo.Window
 	image   *image.NRGBA
 	manager *Manager
 	cb      Callbacks
 
-	imgVersion *ui.Signal[int]
+	imgVersion        *ui.Signal[int]
+	overlayRev        *ui.Signal[int]
+	barRev            *ui.Signal[int]
+	ocrLines          *ui.Signal[[]ocrLine]
+	marks             *ui.Signal[[]TextMark]
+	selection         *ui.Signal[textSelection]
+	selectionMenuOpen *ui.Signal[bool]
+	textEnabled       *ui.Signal[bool]
 
 	mu                 sync.Mutex
+	ocrCancel          context.CancelFunc
+	hideTimer          *time.Timer
+	pinHovered         bool
+	barHovered         bool
+	toolbarPinned      bool
 	deviceScale        float64
 	zoom               float64
 	fitZoom            float64
@@ -197,16 +213,23 @@ func (m *Manager) Create(opts Options) (*Pin, error) {
 	m.mu.Unlock()
 
 	p := &Pin{
-		id:           id,
-		image:        opts.Image,
-		manager:      m,
-		cb:           opts.Callbacks,
-		deviceScale:  scale,
-		zoom:         1,
-		opacity:      opacity,
-		followSpaces: followSpaces,
-		hidden:       hidden,
-		imgVersion:   ui.NewSignal(0),
+		id:                id,
+		image:             opts.Image,
+		manager:           m,
+		cb:                opts.Callbacks,
+		deviceScale:       scale,
+		zoom:              1,
+		opacity:           opacity,
+		followSpaces:      followSpaces,
+		hidden:            hidden,
+		imgVersion:        ui.NewSignal(0),
+		overlayRev:        ui.NewSignal(0),
+		barRev:            ui.NewSignal(0),
+		ocrLines:          ui.NewSignalFunc[[]ocrLine](nil, nil),
+		marks:             ui.NewSignalFunc[[]TextMark](nil, nil),
+		selection:         ui.NewSignal(textSelection{}),
+		selectionMenuOpen: ui.NewSignal(false),
+		textEnabled:       ui.NewSignal(true),
 	}
 	win := mygo.NewWindow(mygo.WindowOptions{
 		Title:             "Kairo Pin",
@@ -226,6 +249,9 @@ func (m *Manager) Create(opts Options) (*Pin, error) {
 	p.win = win
 	bridge.ConfigurePinWindowWithSpaces(win.NativeHandle(), followSpaces)
 	bridge.SetWindowAlpha(win.NativeHandle(), opacity)
+	win.OnMove(p.repositionToolbarIfVisible)
+	win.OnResize(p.repositionToolbarIfVisible)
+	win.OnHide(p.hideToolbarNow)
 	win.OnClosed(func() {
 		p.mu.Lock()
 		if p.closed {
@@ -233,7 +259,13 @@ func (m *Manager) Create(opts Options) (*Pin, error) {
 			return
 		}
 		p.closed = true
+		cancel := p.ocrCancel
+		p.ocrCancel = nil
 		p.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+		p.closeToolbarWindow()
 		m.remove(id)
 		if p.cb.OnClosed != nil {
 			p.cb.OnClosed(id)
@@ -247,6 +279,7 @@ func (m *Manager) Create(opts Options) (*Pin, error) {
 	} else {
 		win.Show()
 	}
+	p.startAutoOCR()
 	m.notifyChange()
 	return p, nil
 }
@@ -374,9 +407,13 @@ func (p *Pin) setFollowSpaces(follow bool) {
 	p.mu.Lock()
 	p.followSpaces = follow
 	win := p.win
+	barWin := p.barWin
 	p.mu.Unlock()
 	if win != nil {
 		bridge.SetPinFollowSpaces(win.NativeHandle(), follow)
+	}
+	if barWin != nil {
+		bridge.SetPinFollowSpaces(barWin.NativeHandle(), follow)
 	}
 }
 
@@ -396,6 +433,7 @@ func (p *Pin) setHidden(v bool) {
 		return
 	}
 	if v {
+		p.hideToolbarNow()
 		win.Hide()
 	} else {
 		win.Show()
@@ -409,33 +447,196 @@ func (p *Pin) Hidden() bool {
 	return p.hidden
 }
 
+func (p *Pin) startAutoOCR() {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	if p.closed || p.image == nil || p.image.Rect.Empty() {
+		p.mu.Unlock()
+		return
+	}
+	if p.ocrCancel != nil {
+		p.ocrCancel()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	p.ocrCancel = cancel
+	img := p.image
+	recognize := p.cb.Recognize
+	if recognize == nil {
+		recognize = bridge.RecognizeImage
+	}
+	p.mu.Unlock()
+
+	go func() {
+		defer cancel()
+		res, err := recognize(ctx, img)
+		if err != nil || ctx.Err() != nil {
+			return
+		}
+		lines := buildOCRLines(res.Blocks)
+		p.mu.Lock()
+		closed := p.closed || p.image != img
+		win := p.win
+		p.mu.Unlock()
+		if closed || win == nil {
+			return
+		}
+		win.Update(func() {
+			p.ocrLines.Set(lines)
+			p.bumpOverlay()
+		})
+		mygo.RunOnMain(p.refreshToolbar)
+	}()
+}
+
+func (p *Pin) bumpOverlay() {
+	if p.overlayRev != nil {
+		p.overlayRev.Set(p.overlayRev.Peek() + 1)
+	}
+	if p.win != nil {
+		p.win.Invalidate()
+	}
+}
+
+func (p *Pin) clearTextSelection() {
+	if p.selection != nil {
+		p.selection.Set(textSelection{})
+	}
+	if p.selectionMenuOpen != nil {
+		p.selectionMenuOpen.Set(false)
+	}
+	p.bumpOverlay()
+	p.refreshToolbar()
+}
+
+func (p *Pin) selectAllText() {
+	lines := p.ocrLines.Peek()
+	if len(lines) == 0 {
+		return
+	}
+	p.selection.Set(textSelection{
+		Anchor: textPos{Line: 0, Char: 0},
+		Focus:  textPos{Line: len(lines) - 1, Char: len(lines[len(lines)-1].Runes)},
+		Active: true,
+	})
+	p.selectionMenuOpen.Set(true)
+	p.bumpOverlay()
+	p.refreshToolbar()
+}
+
+func (p *Pin) addTextMark(kind TextMarkKind) {
+	rects := selectionNormRects(p.ocrLines.Peek(), p.selection.Peek())
+	if len(rects) == 0 {
+		return
+	}
+	prev := p.marks.Peek()
+	next := make([]TextMark, len(prev)+1)
+	copy(next, prev)
+	next[len(prev)] = TextMark{
+		Kind:  kind,
+		Color: DefaultMarkColor(kind),
+		Rects: rects,
+	}
+	p.marks.Set(next)
+	p.clearTextSelection()
+}
+
+func (p *Pin) undoTextMark() {
+	prev := p.marks.Peek()
+	if len(prev) == 0 {
+		return
+	}
+	next := make([]TextMark, len(prev)-1)
+	copy(next, prev[:len(prev)-1])
+	p.marks.Set(next)
+	p.bumpOverlay()
+	p.refreshToolbar()
+}
+
+func (p *Pin) clearTextMarks() {
+	p.marks.Set(nil)
+	p.bumpOverlay()
+	p.refreshToolbar()
+}
+
+// RenderedImage returns the pin image with any persistent document-style text
+// marks (highlight, wavy underline, underline, strikethrough) composited onto a copy.
+func (p *Pin) RenderedImage() *image.NRGBA {
+	img := p.Image()
+	if img == nil || p.marks == nil {
+		return img
+	}
+	marks := p.marks.Peek()
+	if len(marks) == 0 {
+		return img
+	}
+	return BakeTextMarks(img, marks)
+}
+
+func (p *Pin) ensureSignals() {
+	if p.imgVersion == nil {
+		p.imgVersion = ui.NewSignal(0)
+	}
+	if p.overlayRev == nil {
+		p.overlayRev = ui.NewSignal(0)
+	}
+	if p.barRev == nil {
+		p.barRev = ui.NewSignal(0)
+	}
+	if p.ocrLines == nil {
+		p.ocrLines = ui.NewSignalFunc[[]ocrLine](nil, nil)
+	}
+	if p.marks == nil {
+		p.marks = ui.NewSignalFunc[[]TextMark](nil, nil)
+	}
+	if p.selection == nil {
+		p.selection = ui.NewSignal(textSelection{})
+	}
+	if p.selectionMenuOpen == nil {
+		p.selectionMenuOpen = ui.NewSignal(false)
+	}
+	if p.textEnabled == nil {
+		p.textEnabled = ui.NewSignal(true)
+	}
+}
+
 func (p *Pin) view() {
 	theme.Apply()
+	p.ensureSignals()
 	var resizing bool
 	var resizeStartZoom float64
 	var resizeStartDiag float64
+	var textDragging bool
+	var textOverlay ui.Element
 	hovered := ui.NewSignal(false)
-	toolbarPinned := ui.NewSignal(false)
-	showToolbar := ui.NewMemo(func() bool {
-		if p.Collapsed() {
-			return false
-		}
-		return hovered.Get() || toolbarPinned.Get()
+	view := ui.Current()
+	winSize := view.Size()
+	ui.Watch(p.overlayRev.Get, func(_, _ int) {
+		textOverlay.Repaint()
 	})
 	ui.Box().Style(
 		s.Width(s.Fill),
 		s.Height(s.Fill),
 		s.Background(s.Transparent),
-		s.BorderWidth(1),
+		s.BorderWidth(1.5),
 		s.Dynamic(func() s.Attr {
+			hasSel := !p.selection.Get().Empty()
+			if hasSel {
+				return s.BorderColor(s.RGBA(59, 130, 246, 0.72))
+			}
+			if hovered.Get() && len(p.ocrLines.Get()) > 0 && p.textEnabled.Get() {
+				return s.BorderColor(s.RGBA(59, 130, 246, 0.42))
+			}
 			if theme.TokensOf().Dark {
 				return s.BorderColor(s.RGBA(255, 255, 255, 0.22))
 			}
-			return s.BorderColor(s.RGBA(15, 23, 42, 0.16))
+			return s.BorderColor(s.RGBA(59, 130, 246, 0.24))
 		}),
 		s.Cursor(s.CursorMove),
 	).DragWindow().OnHover(func(inside bool) {
 		hovered.Set(inside)
+		p.setPinHovered(inside)
 	}).OnWindowDoubleClick(func() {
 		// Suppress macOS title-bar double-click zoom/maximize on pin windows.
 	}).OnScroll(func(ev ui.ScrollEvent) bool {
@@ -445,14 +646,41 @@ func (p *Pin) view() {
 		return true
 	}).ContextMenu(func(m *ui.Menu) {
 		tr := p.manager.tr
+		selText := selectedOCRText(p.ocrLines.Peek(), p.selection.Peek())
+		if selText != "" && p.cb.OnCopyText != nil {
+			m.Item(tr(i18n.PinCopyText)).OnClick(func() {
+				p.cb.OnCopyText(selText)
+				p.clearTextSelection()
+			})
+			if p.cb.OnTranslateText != nil {
+				m.Item(tr(i18n.PinTranslate)).OnClick(func() {
+					p.cb.OnTranslateText(selText)
+				})
+			}
+			m.Separator()
+		}
+		if len(p.ocrLines.Peek()) > 0 {
+			if p.cb.OnCopyText != nil {
+				m.Item(tr(i18n.PinCopyAllText)).OnClick(func() {
+					if all := allOCRText(p.ocrLines.Peek()); all != "" {
+						p.cb.OnCopyText(all)
+					}
+				})
+			}
+			m.Item(tr(i18n.PinSelectAllText)).OnClick(p.selectAllText)
+			if len(p.marks.Peek()) > 0 {
+				m.Item(tr(i18n.PinClearMarks)).OnClick(p.clearTextMarks)
+			}
+			m.Separator()
+		}
 		if p.cb.OnEdit != nil {
-			m.Item(tr(i18n.EditImage)).OnClick(func() { p.cb.OnEdit(p.Image()) })
+			m.Item(tr(i18n.EditImage)).OnClick(func() { p.cb.OnEdit(p.RenderedImage()) })
 		}
 		if p.cb.OnCopy != nil {
-			m.Item(tr(i18n.ActionCopy)).OnClick(func() { p.cb.OnCopy(p.Image()) })
+			m.Item(tr(i18n.ActionCopy)).OnClick(func() { p.cb.OnCopy(p.RenderedImage()) })
 		}
 		if p.cb.OnShelf != nil {
-			m.Item(tr(i18n.AddShelf)).OnClick(func() { p.cb.OnShelf(p.Image()) })
+			m.Item(tr(i18n.AddShelf)).OnClick(func() { p.cb.OnShelf(p.RenderedImage()) })
 		}
 		m.Separator()
 		m.Item(tr(i18n.PinOCR)).OnClick(func() {
@@ -472,7 +700,7 @@ func (p *Pin) view() {
 		})
 		m.Item(tr(i18n.ActionSave)).OnClick(func() {
 			if p.cb.OnSave != nil {
-				p.cb.OnSave(p.Image())
+				p.cb.OnSave(p.RenderedImage())
 			}
 		})
 		for _, act := range p.manager.actionList() {
@@ -510,30 +738,51 @@ func (p *Pin) view() {
 			m.Item(tr(i18n.TrayClosePins)).OnClick(p.manager.CloseAll)
 		}
 	}).Children(func() {
-		// Window shortcuts for rotation, flips, zoom, and close.
+		// Window shortcuts for text selection, marks, rotation, flips, zoom, and close.
 		if p.cb.OnEdit != nil {
-			ui.Shortcut(0, ui.KeyE, func() { p.cb.OnEdit(p.Image()) })
+			ui.Shortcut(0, ui.KeyE, func() { p.cb.OnEdit(p.RenderedImage()) })
 		}
 		if p.cb.OnOCR != nil {
 			ui.Shortcut(0, ui.KeyT, func() { p.cb.OnOCR(p.Image()) })
 		}
 		if p.cb.OnTranslate != nil {
-			ui.Shortcut(0, ui.KeyY, func() { p.cb.OnTranslate(p.Image()) })
+			ui.Shortcut(0, ui.KeyY, func() {
+				if sel := selectedOCRText(p.ocrLines.Peek(), p.selection.Peek()); sel != "" && p.cb.OnTranslateText != nil {
+					p.cb.OnTranslateText(sel)
+					return
+				}
+				p.cb.OnTranslate(p.Image())
+			})
 		}
+		ui.Shortcut(ui.Cmd, ui.KeyA, p.selectAllText)
+		ui.Shortcut(ui.Shift, ui.KeyC, func() {
+			if p.cb.OnCopyText == nil {
+				return
+			}
+			if all := allOCRText(p.ocrLines.Peek()); all != "" {
+				p.cb.OnCopyText(all)
+			}
+		})
+		ui.Shortcut(ui.Cmd, ui.KeyZ, p.undoTextMark)
 		ui.Shortcut(0, ui.KeyR, p.RotateCW)
 		ui.Shortcut(0, ui.KeyH, p.FlipH)
 		ui.Shortcut(0, ui.KeyP, p.ToggleClickThrough)
 		ui.Shortcut(0, ui.KeyF, p.fitToScreen)
 		ui.Shortcut(0, ui.KeyO, p.toggleCompare)
 		if p.cb.OnSave != nil {
-			ui.Shortcut(ui.Cmd, ui.KeyS, func() { p.cb.OnSave(p.Image()) })
-			ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyS, func() { p.cb.OnSave(p.Image()) })
+			ui.Shortcut(ui.Cmd, ui.KeyS, func() { p.cb.OnSave(p.RenderedImage()) })
+			ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyS, func() { p.cb.OnSave(p.RenderedImage()) })
 		}
-		if p.cb.OnCopy != nil {
-			ui.Shortcut(ui.Cmd, ui.KeyC, func() {
-				p.cb.OnCopy(p.Image())
-			})
-		}
+		ui.Shortcut(ui.Cmd, ui.KeyC, func() {
+			if sel := selectedOCRText(p.ocrLines.Peek(), p.selection.Peek()); sel != "" && p.cb.OnCopyText != nil {
+				p.cb.OnCopyText(sel)
+				p.clearTextSelection()
+				return
+			}
+			if p.cb.OnCopy != nil {
+				p.cb.OnCopy(p.RenderedImage())
+			}
+		})
 		ui.Shortcut(0, ui.Key1, func() { p.RotateCW() })
 		ui.Shortcut(0, ui.Key2, func() { p.RotateCCW() })
 		ui.Shortcut(0, ui.Key3, func() { p.FlipH() })
@@ -544,12 +793,18 @@ func (p *Pin) view() {
 		ui.Shortcut(ui.Super, ui.KeyEqual, func() { p.ZoomBy(1.15) })
 		ui.Shortcut(ui.Super, ui.KeyMinus, func() { p.ZoomBy(1 / 1.15) })
 		ui.Shortcut(ui.Super, ui.Key0, func() { p.SetZoom(1.0) })
-		ui.Shortcut(0, ui.KeySpace, func() {
-			toolbarPinned.Set(!toolbarPinned.Peek())
-		})
+		ui.Shortcut(0, ui.KeySpace, p.toggleToolbarPinned)
 		ui.Shortcut(0, ui.KeyEscape, func() {
-			if toolbarPinned.Peek() {
-				toolbarPinned.Set(false)
+			if !p.selection.Peek().Empty() || p.selectionMenuOpen.Peek() {
+				p.clearTextSelection()
+				return
+			}
+			p.mu.Lock()
+			wasPinned := p.toolbarPinned
+			p.toolbarPinned = false
+			p.mu.Unlock()
+			if wasPinned {
+				p.syncToolbar()
 				return
 			}
 			p.Close()
@@ -569,101 +824,122 @@ func (p *Pin) view() {
 			bmp := ui.NewBitmap(img)
 			ui.Image(bmp).Fit(ui.FillBox).Style(s.Width(s.Fill), s.Height(s.Fill))
 		})
+		// Non-interactive overlay rendering persistent text marks and
+		// live text selection highlights at any zoom scale.
+		ui.Box().Style(
+			s.Position(s.Absolute), s.Top(0), s.Left(0), s.Width(s.Fill), s.Height(s.Fill),
+			s.Background(s.Transparent),
+		).Ref(&textOverlay).Draw(func(pt *ui.Painter, bounds ui.Rect) {
+			marks := p.marks.Peek()
+			sel := p.selection.Peek()
+			lines := p.ocrLines.Peek()
+			if len(marks) == 0 && sel.Empty() {
+				return
+			}
+			selRects := selectionNormRects(lines, sel)
+			drawPinTextOverlay(pt, bounds, marks, selRects)
+		})
+
+		// Interactive per-line text hitboxes so dragging on text selects text
+		// directly while dragging outside text (or holding Alt) moves the pin window.
+		ui.Dynamic(func() {
+			if p.Collapsed() || !p.textEnabled.Get() || view.Modifiers()&ui.Alt != 0 {
+				return
+			}
+			lines := p.ocrLines.Get()
+			if len(lines) == 0 {
+				return
+			}
+			sz := winSize.Get()
+			if sz.Width < 16 || sz.Height < 12 {
+				return
+			}
+			fw, fh := float64(sz.Width), float64(sz.Height)
+			for i, line := range lines {
+				lineIdx, lineVal := i, line
+				lx := max(0.0, lineVal.Rect.X*fw-2)
+				ly := max(0.0, lineVal.Rect.Y*fh-2)
+				lw := min(fw-lx, lineVal.Rect.W*fw+4)
+				lh := min(fh-ly, lineVal.Rect.H*fh+4)
+				if lw < 4 || lh < 4 {
+					continue
+				}
+				ui.Box().Style(
+					s.Position(s.Absolute),
+					s.Left(float32(lx)), s.Top(float32(ly)),
+					s.Width(float32(lw)), s.Height(float32(lh)),
+					s.Background(s.Transparent),
+					s.Cursor(s.CursorText),
+				).OnPointer(func(ev ui.PointerEvent) {
+					curSz := winSize.Peek()
+					if curSz.Width <= 0 || curSz.Height <= 0 {
+						return
+					}
+					wx := lx + float64(ev.X)
+					wy := ly + float64(ev.Y)
+					nx := clamp01(wx / float64(curSz.Width))
+					ny := clamp01(wy / float64(curSz.Height))
+					curLines := p.ocrLines.Peek()
+					switch ev.Kind {
+					case ui.PointerPress:
+						if ev.Button != 0 {
+							return
+						}
+						if ev.Clicks >= 2 && lineIdx < len(curLines) {
+							textDragging = false
+							p.selection.Set(textSelection{
+								Anchor: textPos{Line: lineIdx, Char: 0},
+								Focus:  textPos{Line: lineIdx, Char: len(curLines[lineIdx].Runes)},
+								Active: true,
+							})
+							p.selectionMenuOpen.Set(true)
+							p.bumpOverlay()
+							p.refreshToolbar()
+							return
+						}
+						pos, ok := nearestTextPos(curLines, nx, ny)
+						if !ok {
+							return
+						}
+						textDragging = true
+						p.selectionMenuOpen.Set(false)
+						p.selection.Set(textSelection{Anchor: pos, Focus: pos, Active: true})
+						p.bumpOverlay()
+					case ui.PointerMove:
+						if !textDragging {
+							return
+						}
+						if pos, ok := nearestTextPos(curLines, nx, ny); ok {
+							cur := p.selection.Peek()
+							cur.Focus = pos
+							cur.Active = true
+							p.selection.Set(cur)
+							p.bumpOverlay()
+						}
+					case ui.PointerRelease, ui.PointerCancel:
+						if !textDragging {
+							return
+						}
+						textDragging = false
+						if p.selection.Peek().Empty() {
+							p.clearTextSelection()
+						} else {
+							p.selectionMenuOpen.Set(true)
+							p.bumpOverlay()
+							p.refreshToolbar()
+						}
+					}
+				})
+			}
+		})
+
 		if p.cb.OnDrag != nil {
 			// Keep normal drags for moving the pin. Option reveals a separate
 			// file drag target.
-			view := ui.Current()
 			ui.Show(func() bool { return view.Modifiers()&ui.Alt != 0 }, func() {
-				ui.Box().Style(s.Position(s.Absolute), s.Top(8), s.Right(8), s.Background(s.RGBA(0, 0, 0, .75)), s.Radius(6), s.Padding(4, 8)).DragDataFrom(func() transfer.Data { return p.cb.OnDrag(p.Image()) }).Children(func() { ui.Text("PNG ↗").Style(s.TextColor(s.RGB(255, 255, 255)), s.FontSize(12)) })
+				ui.Box().Style(s.Position(s.Absolute), s.Top(8), s.Right(8), s.Background(s.RGBA(0, 0, 0, .75)), s.Radius(6), s.Padding(4, 8)).DragDataFrom(func() transfer.Data { return p.cb.OnDrag(p.RenderedImage()) }).Children(func() { ui.Text("PNG ↗").Style(s.TextColor(s.RGB(255, 255, 255)), s.FontSize(12)) })
 			})
 		}
-		// PixPin-style floating quick toolbar (shown on hover or Space toggle).
-		ui.Show(showToolbar, func() {
-			w, h := p.WindowSize()
-			if w < 180 || h < 88 {
-				return
-			}
-			tr := p.manager.tr
-			tk := theme.TokensOf()
-			barBg := s.RGB(255, 255, 255)
-			barRim := s.RGBA(15, 23, 42, 0.10)
-			fg := s.Hex("#1E293B")
-			hoverBg := s.Hex("#F1F5F9")
-			divCol := s.Hex("#E2E8F0")
-			accentFg := s.Hex("#2B7CFF")
-			accentBg := s.Hex("#EEF5FF")
-			copyFg := s.Hex("#087D50")
-			copyBg := s.Hex("#E8F8EF")
-			dangerFg := s.Hex("#E5484D")
-			barShadow := s.Shadow(
-				s.BoxShadow{Y: 6, Blur: 20, Color: s.RGBA(15, 23, 42, 0.20)},
-				s.BoxShadow{Y: 1, Blur: 4, Color: s.RGBA(15, 23, 42, 0.08)},
-			)
-			if tk.Dark {
-				barBg = s.Hex("#1E222B")
-				barRim = s.RGBA(255, 255, 255, 0.12)
-				fg = s.Hex("#F1F5F9")
-				hoverBg = s.RGBA(255, 255, 255, 0.09)
-				divCol = s.RGBA(255, 255, 255, 0.14)
-				accentFg = s.Hex("#7CC0FF")
-				accentBg = s.RGBA(43, 124, 255, 0.22)
-				copyFg = s.Hex("#6EE7B7")
-				copyBg = s.RGBA(16, 185, 129, 0.18)
-				dangerFg = s.Hex("#FF777E")
-				barShadow = s.Shadow(
-					s.BoxShadow{Y: 8, Blur: 24, Color: s.RGBA(0, 0, 0, 0.45)},
-				)
-			}
-			pinToolBtn := func(svg *ui.SVG, label string, tintBg, tintFg s.Color, onClick func()) {
-				b := ui.ButtonBase().Label(label).Style(
-					s.Width(26), s.Height(26), s.Radius(6),
-					s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-					s.Background(tintBg), s.TextColor(tintFg), s.Cursor(s.CursorPointer),
-					s.Hover(s.Background(hoverBg)), s.Pressed(s.Scale(0.94)),
-				).OnClick(onClick).Children(func() {
-					ui.Icon(svg).Style(s.FontSize(14))
-				})
-				overlay.Tooltip(b, label, overlay.TooltipProps{})
-			}
-			vDiv := func() {
-				ui.Box().Style(s.Width(1), s.Height(14), s.Background(divCol), s.Margin(0, 2), s.NoShrink(true))
-			}
-
-			ui.Row().Style(
-				s.Position(s.Absolute), s.Left(8), s.Right(8), s.Bottom(8),
-				s.Justify(s.Center), s.Align(s.Center), s.Cursor(s.CursorDefault),
-			).Children(func() {
-				ui.Row().Style(
-					s.Height(34), s.Padding(0, 6), s.Gap(2), s.Radius(10),
-					s.Align(s.Center), s.Background(barBg),
-					s.BorderWidth(1), s.BorderColor(barRim), barShadow,
-				).Children(func() {
-					if p.cb.OnEdit != nil {
-						pinToolBtn(lucide.Pencil(), tr(i18n.EditImage), accentBg, accentFg, func() { p.cb.OnEdit(p.Image()) })
-					}
-					if p.cb.OnOCR != nil {
-						pinToolBtn(lucide.ScanText(), tr(i18n.PinOCR), s.Transparent, fg, func() { p.cb.OnOCR(p.Image()) })
-					}
-					if p.cb.OnTranslate != nil && w >= 260 {
-						pinToolBtn(lucide.Languages(), tr(i18n.PinTranslate), s.Transparent, fg, func() { p.cb.OnTranslate(p.Image()) })
-					}
-					if w >= 300 {
-						vDiv()
-						pinToolBtn(lucide.RotateCw(), tr(i18n.PinRotateCW), s.Transparent, fg, p.RotateCW)
-						pinToolBtn(lucide.FlipHorizontal2(), tr(i18n.PinFlipH), s.Transparent, fg, p.FlipH)
-						pinToolBtn(lucide.Eye(), tr(i18n.PinCompare), s.Transparent, fg, p.toggleCompare)
-					}
-					vDiv()
-					if p.cb.OnSave != nil && w >= 230 {
-						pinToolBtn(lucide.Download(), tr(i18n.ActionSave), s.Transparent, fg, func() { p.cb.OnSave(p.Image()) })
-					}
-					if p.cb.OnCopy != nil {
-						pinToolBtn(lucide.Copy(), tr(i18n.ActionCopy), copyBg, copyFg, func() { p.cb.OnCopy(p.Image()) })
-					}
-					pinToolBtn(lucide.X(), tr(i18n.PinClose), s.Transparent, dangerFg, p.Close)
-				})
-			})
-		})
 		// Bottom-right proportional resize grip (16x16 corner handle).
 		ui.Box().Style(
 			s.Position(s.Absolute), s.Right(0), s.Bottom(0),
@@ -877,6 +1153,7 @@ func (p *Pin) ToggleCollapsed() bool {
 	collapsed := p.collapsed
 	p.mu.Unlock()
 	p.resizeWindow()
+	p.syncToolbar()
 	return collapsed
 }
 
@@ -932,9 +1209,14 @@ func (p *Pin) transformImage(fn func(*image.NRGBA) *image.NRGBA) {
 			if ver != nil {
 				ver.Set(ver.Peek() + 1)
 			}
+			p.clearTextSelection()
+			p.clearTextMarks()
+			p.ocrLines.Set(nil)
 		})
 	}
 	p.resizeWindow()
+	p.repositionToolbarIfVisible()
+	p.startAutoOCR()
 }
 
 // RotateCW rotates the pin image 90 degrees clockwise.

@@ -283,16 +283,28 @@ import AppKit
                 ctx.fillPath()
                 if w > 16 && h > 8 { label.draw(in: rect.insetBy(dx: 8, dy: 4)) }
             case .step, .arrow:
-                if mark.tool == .arrow || hypot(b.x - a.x, b.y - a.y) > 22 {
+                let dist = hypot(b.x - a.x, b.y - a.y)
+                if mark.tool == .arrow || dist > 22 {
                     let angle = atan2(b.y - a.y, b.x - a.x)
-                    let size = min(16, hypot(b.x - a.x, b.y - a.y) * 0.45)
+                    let headLen = min(20, max(10, dist * 0.34))
+                    let headHalfW = headLen * 0.42
+                    let ux = cos(angle), uy = sin(angle)
+                    let px = -uy, py = ux
+                    let base = CGPoint(x: b.x - ux * headLen * 0.78, y: b.y - uy * headLen * 0.78)
+                    let leftWing = CGPoint(x: b.x - ux * headLen + px * headHalfW, y: b.y - uy * headLen + py * headHalfW)
+                    let rightWing = CGPoint(x: b.x - ux * headLen - px * headHalfW, y: b.y - uy * headLen - py * headHalfW)
+                    // Tapered shaft + crisp filled arrowhead matching PixPin style.
+                    ctx.setFillColor(mark.color.cgColor)
                     ctx.move(to: a)
-                    ctx.addLine(to: b)
-                    for offset in [-0.5, 0.5] {
-                        ctx.move(to: b)
-                        ctx.addLine(to: CGPoint(x: b.x - size * cos(angle + offset), y: b.y - size * sin(angle + offset)))
-                    }
+                    ctx.addLine(to: base)
                     ctx.strokePath()
+                    ctx.beginPath()
+                    ctx.move(to: b)
+                    ctx.addLine(to: leftWing)
+                    ctx.addLine(to: base)
+                    ctx.addLine(to: rightWing)
+                    ctx.closePath()
+                    ctx.drawPath(using: .fillStroke)
                 }
                 guard mark.tool == .step else { continue }
                 ctx.setFillColor(mark.color.cgColor)

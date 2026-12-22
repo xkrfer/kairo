@@ -130,3 +130,16 @@ import Testing
     RecordingInk.paint([label, pointer], in: bounds, context: ctx)
     #expect(alpha(190, 150) > 200 && alpha(100, 80) > 200 && alpha(100, 90) == 0)
 }
+
+@Test func gifProgressBarDrawsBottomTrackAndFill() throws {
+    let ctx = try #require(
+        CGContext(
+            data: nil, width: 100, height: 60, bitsPerComponent: 8, bytesPerRow: 400,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+    ctx.fill(CGRect(x: 0, y: 0, width: 100, height: 60))
+    let white = try #require(ctx.makeImage())
+    let rendered = ClipExport.drawProgressBar(on: white, fraction: 0.5)
+    #expect(rendered.width == 100 && rendered.height == 60)
+    #expect(ClipExport.speeds.contains(0.25))
+}

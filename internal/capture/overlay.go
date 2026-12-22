@@ -1361,6 +1361,12 @@ func (o *Overlay) view(initial Point) {
 		f, _ := o.currentFrame()
 		o.callbacks.OnRecord(f.DisplayID, image.Rect(r.X, r.Y, r.X+r.Width, r.Y+r.Height), f.ScaleFactor)
 	}
+	ui.Shortcut(0, ui.KeyG, func() {
+		sel := selRect.Peek()
+		if sel.W > 0 && sel.H > 0 && !textEditing.Peek() {
+			startRecording(sel)
+		}
+	})
 	startScrollCapture := func(sel ui.Rect, across bool) {
 		if stack.Len() > 0 {
 			return

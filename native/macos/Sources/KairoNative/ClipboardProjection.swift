@@ -30,13 +30,14 @@ enum ClipClipboard {
 
     @MainActor static func copy(
         source: ClipSource, edit: ClipTimeline, gif: Bool, profile: GIFProfile,
-        board: NSPasteboard, directory: URL, expectedGeneration: Int? = nil
+        board: NSPasteboard, directory: URL, expectedGeneration: Int? = nil, progressBar: Bool = false
     ) async throws {
         let generation = expectedGeneration ?? board.changeCount
         guard generation == board.changeCount else { throw Failure.changed }
         try preparePasteDirectory(directory)
         let url = directory.appendingPathComponent("clip-\(UUID().uuidString).\(gif ? "gif" : "mp4")")
-        try await ClipExport.save(source: source, edit: edit, to: url, gif: gif, profile: profile)
+        try await ClipExport.save(
+            source: source, edit: edit, to: url, gif: gif, profile: profile, progressBar: progressBar)
         var published = false
         defer { if !published { try? FileManager.default.removeItem(at: url) } }
         try Task.checkCancellation()

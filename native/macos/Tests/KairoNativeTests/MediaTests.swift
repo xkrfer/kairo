@@ -261,18 +261,19 @@ import UniformTypeIdentifiers
     let controls = allViews(in: editor)
     let menus = controls.compactMap { $0 as? NSPopUpButton }
     let crop = try #require(menus.first(where: { $0.itemTitles.contains("1:1") }))
-    let rate = try #require(controls.compactMap { $0 as? NSSegmentedControl }.first(where: { $0.segmentCount == 4 }))
+    let rate = try #require(
+        controls.compactMap { $0 as? NSSegmentedControl }.first(where: { $0.segmentCount == ClipExport.speeds.count }))
     let buttons = controls.compactMap { $0 as? NSButton }
     let undo = try #require(buttons.first(where: { $0.title == "撤销" }))
     let redo = try #require(buttons.first(where: { $0.title == "重做" }))
     #expect(!undo.isEnabled && !redo.isEnabled && editor.profile == .normal)
     crop.selectItem(withTitle: "1:1")
     _ = crop.sendAction(crop.action, to: crop.target)
-    rate.selectedSegment = 2  // 1.5×
+    rate.selectedSegment = 3  // 1.5×
     _ = rate.sendAction(rate.action, to: rate.target)
     #expect(editor.edit.aspect == .square && editor.edit.speed == 1.5 && undo.isEnabled)
     _ = undo.sendAction(undo.action, to: undo.target)
-    #expect(rate.selectedSegment == 1 && crop.title == "1:1" && redo.isEnabled)
+    #expect(rate.selectedSegment == 2 && crop.title == "1:1" && redo.isEnabled)
     _ = redo.sendAction(redo.action, to: redo.target)
     #expect(editor.edit.speed == 1.5 && !redo.isEnabled)
     let bar = try #require(controls.compactMap { $0 as? ClipScrubber }.first)

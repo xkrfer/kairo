@@ -148,6 +148,21 @@ func ConfigurePinWindowWithSpaces(handle uintptr, followSpaces bool) {
 	SetPinFollowSpaces(handle, followSpaces)
 }
 
+// ConfigureFloatingOverlayWindow configures a frameless transparent floating
+// overlay panel (such as a detached Pin toolbar with CSS drop shadow and
+// in-window tooltips) without native window shadow or background drag.
+func ConfigureFloatingOverlayWindow(handle uintptr, followSpaces bool) {
+	if handle != 0 {
+		objc.ID(handle).Send(selectors().setStyleMask, uintptr(WindowStyleMaskBorderless|WindowStyleMaskNonactivatingPanel))
+		objc.ID(handle).Send(selectors().setHasShadow, false)
+		objc.ID(handle).Send(selectors().setAnimationBehavior, uintptr(WindowAnimationBehaviorNone))
+		objc.ID(handle).Send(selectors().setMovable, false)
+		objc.ID(handle).Send(selectors().setMovableByWindowBackground, false)
+	}
+	SetWindowLevel(handle, WindowLevelFloating+1)
+	SetPinFollowSpaces(handle, followSpaces)
+}
+
 // SetPinFollowSpaces toggles NSWindow canJoinAllSpaces behavior for a pin.
 func SetPinFollowSpaces(handle uintptr, followSpaces bool) {
 	if handle == 0 {

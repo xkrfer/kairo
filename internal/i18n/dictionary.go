@@ -177,6 +177,8 @@ const (
 	OCRKeepLines        Key = "ocr.keepLines"
 	OCRStats            Key = "ocr.stats"
 	OCREditTranslate    Key = "ocr.editTranslate"
+	OCRProofread        Key = "ocr.proofread"
+	OCRProofreadDone    Key = "ocr.proofreadDone"
 	OCROriginal         Key = "ocr.original"
 	OCRHideOriginal     Key = "ocr.hideOriginal"
 	OCRRetry            Key = "ocr.retry"
@@ -217,6 +219,15 @@ const (
 	PinFlipH        Key = "pin.flipH"
 	PinFlipV        Key = "pin.flipV"
 	PinThumbnail    Key = "pin.thumbnail"
+	PinCopyText     Key = "pin.copyText"
+	PinCopyAllText  Key = "pin.copyAllText"
+	PinSelectAllText Key = "pin.selectAllText"
+	PinMarkHighlight Key = "pin.markHighlight"
+	PinMarkWavy     Key = "pin.markWavy"
+	PinMarkUnderline Key = "pin.markUnderline"
+	PinMarkStrike   Key = "pin.markStrike"
+	PinClearMarks   Key = "pin.clearMarks"
+	PinTextReady    Key = "pin.textReady"
 	PinClose        Key = "pin.close"
 
 	// Result panel.
@@ -580,7 +591,7 @@ const (
 )
 
 var allKeys = []Key{
-	OCRCode, OCRProse, OCRCodeMode, OCRKeepLines, OCRStats, OCREditTranslate,
+	OCRCode, OCRProse, OCRCodeMode, OCRKeepLines, OCRStats, OCREditTranslate, OCRProofread, OCRProofreadDone,
 	OCROriginal, OCRHideOriginal, OCRRetry, OCRSendTo, OCRPinImage,
 	ApplyTile, RestoreTile, CollageScale, RemoveTile, EditCollage,
 	LanguageSettings,
@@ -613,7 +624,9 @@ var allKeys = []Key{
 	Notifications, NotificationsEmpty, NotificationClearAll, NotificationClose, NotificationTitle, NotificationRetry, NotificationOpenShelf, NotificationOpenSettings,
 
 	PinOCR, PinTranslate, PinAI, PinZoomIn, PinZoomOut, PinZoomReset, PinOpacityUp, PinOpacityDown, PinClickThrough,
-	PinRotateCW, PinRotateCCW, PinFlipH, PinFlipV, PinThumbnail, PinClose,
+	PinRotateCW, PinRotateCCW, PinFlipH, PinFlipV, PinThumbnail,
+	PinCopyText, PinCopyAllText, PinSelectAllText, PinMarkHighlight, PinMarkWavy, PinMarkUnderline, PinMarkStrike, PinClearMarks, PinTextReady,
+	PinClose,
 	PinCompare, PinFit,
 	PanelPin, PanelUnpin, PanelClose, PanelCopy, PanelCopyAll, PanelCopied, PanelExplain, PanelSummarize, PanelPolish, PanelCode,
 	PanelOriginal, PanelTranslation, PanelTargetAuto, PanelTargetChinese, PanelTargetEnglish,
@@ -833,6 +846,8 @@ var dictionaries = map[Locale]map[Key]string{
 		OCRSendTo:           "发送图片至 %s",
 		OCRPinImage:         "贴出原图",
 		OCREditTranslate:    "编辑后翻译",
+		OCRProofread:        "校对",
+		OCRProofreadDone:    "完成校对",
 		MergeLines:          "合并段落",
 		SystemDictionary:    "系统词典（英语单词）",
 		NoDefinition:        "本机词典未收录，可在翻译设置添加模型",
@@ -894,8 +909,17 @@ var dictionaries = map[Locale]map[Key]string{
 		PinRotateCCW:    "逆时针旋转 90°",
 		PinFlipH:        "水平翻转",
 		PinFlipV:        "垂直翻转",
-		PinThumbnail:    "缩略图",
-		PinClose:        "关闭",
+		PinThumbnail:     "缩略图",
+		PinCopyText:      "复制文字",
+		PinCopyAllText:   "复制全部文字",
+		PinSelectAllText: "全选文字",
+		PinMarkHighlight: "高亮",
+		PinMarkWavy:      "波浪线",
+		PinMarkUnderline: "下划线",
+		PinMarkStrike:    "删除线",
+		PinClearMarks:    "清除标记",
+		PinTextReady:     "可划选文字（按住 ⌥ 移动贴图）",
+		PinClose:         "关闭",
 
 		PanelPin:               "固定",
 		PanelUnpin:             "取消固定",
@@ -1395,6 +1419,8 @@ var dictionaries = map[Locale]map[Key]string{
 		OCRSendTo:           "Send image to %s",
 		OCRPinImage:         "Pin Image",
 		OCREditTranslate:    "Edit & Translate",
+		OCRProofread:        "Proofread",
+		OCRProofreadDone:    "Done",
 		MergeLines:          "Merge lines",
 		SystemDictionary:    "Dictionary (English words)",
 		NoDefinition:        "No local definition. Add a model in Translation settings.",
@@ -1456,8 +1482,17 @@ var dictionaries = map[Locale]map[Key]string{
 		PinRotateCCW:    "Rotate 90° Counter-clockwise",
 		PinFlipH:        "Flip Horizontally",
 		PinFlipV:        "Flip Vertically",
-		PinThumbnail:    "Thumbnail",
-		PinClose:        "Close",
+		PinThumbnail:     "Thumbnail",
+		PinCopyText:      "Copy Text",
+		PinCopyAllText:   "Copy All Text",
+		PinSelectAllText: "Select All Text",
+		PinMarkHighlight: "Highlight",
+		PinMarkWavy:      "Wavy",
+		PinMarkUnderline: "Underline",
+		PinMarkStrike:    "Strike",
+		PinClearMarks:    "Clear Marks",
+		PinTextReady:     "Drag to select text (⌥ drag to move)",
+		PinClose:         "Close",
 
 		PanelPin:               "Pin",
 		PanelUnpin:             "Unpin",

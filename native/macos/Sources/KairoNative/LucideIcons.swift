@@ -9,6 +9,7 @@ import AppKit
     case crop, copy, camera, pin
     case volumeOn, volumeOff
     case download, save, close, check
+    case record, stop, pointer, click, pencil, timer, zap, film, mic, progress, chevronDown
 
     private struct CacheKey: Hashable {
         let icon: LucideIcon
@@ -16,6 +17,25 @@ import AppKit
         let filled: Bool
     }
     private static var cache: [CacheKey: NSImage] = [:]
+
+    /// Draws this Lucide vector icon directly into the active Retina CGContext
+    /// (zero intermediate NSImage rasterization or sub-pixel resampling blur).
+    func drawVector(in rect: CGRect, color: NSColor, filled: Bool = false) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.saveGState()
+        // Flip into Lucide's 24x24 top-left coordinate space inside non-flipped NSView.draw(_:).
+        let side = min(rect.width, rect.height)
+        let ox = floor((rect.minX + (rect.width - side) / 2) * 2) / 2
+        let oy = floor((rect.minY + (rect.height - side) / 2) * 2) / 2
+        let scale = side / 24.0
+        ctx.translateBy(x: ox, y: oy + side)
+        ctx.scaleBy(x: scale, y: -scale)
+        ctx.setShouldAntialias(true)
+        color.setStroke()
+        color.setFill()
+        draw(filled: filled)
+        ctx.restoreGState()
+    }
 
     func image(size: CGFloat = 15, filled: Bool = false) -> NSImage {
         let key = CacheKey(icon: self, size: Int((size * 2).rounded()), filled: filled)
@@ -162,6 +182,48 @@ import AppKit
             line(18, 6, 6, 18)
         case .check:
             polyline([(4.5, 12.5), (9.5, 17.5), (19.5, 6.5)])
+        case .record:
+            stroke(NSBezierPath(ovalIn: CGRect(x: 3, y: 3, width: 18, height: 18)))
+            let dot = NSBezierPath(ovalIn: CGRect(x: 8.5, y: 8.5, width: 7, height: 7))
+            dot.fill()
+        case .stop:
+            let sq = NSBezierPath(roundedRect: CGRect(x: 5.5, y: 5.5, width: 13, height: 13), xRadius: 2.5, yRadius: 2.5)
+            if filled { sq.fill() } else { stroke(sq) }
+        case .pointer:
+            polyline([(5, 3), (5, 19), (9.5, 14.5), (13.5, 21), (16, 19.5), (12, 13.5), (18, 13.5)], closed: true)
+        case .click:
+            stroke(NSBezierPath(ovalIn: CGRect(x: 7, y: 7, width: 10, height: 10)))
+            line(12, 2.5, 12, 5)
+            line(12, 19, 12, 21.5)
+            line(2.5, 12, 5, 12)
+            line(19, 12, 21.5, 12)
+        case .pencil:
+            polyline([(16.5, 3.5), (20.5, 7.5), (8.5, 19.5), (3.5, 20.5), (4.5, 15.5)], closed: true)
+            line(13.5, 6.5, 17.5, 10.5)
+        case .timer:
+            line(10, 2.5, 14, 2.5)
+            line(12, 14, 15, 11)
+            stroke(NSBezierPath(ovalIn: CGRect(x: 4, y: 6, width: 16, height: 16)))
+        case .zap:
+            polyline([(13, 2.5), (4.5, 13.5), (11.5, 13.5), (10.5, 21.5), (19.5, 10.5), (12.5, 10.5)], closed: true)
+        case .film:
+            stroke(NSBezierPath(roundedRect: CGRect(x: 3, y: 4, width: 18, height: 16), xRadius: 2, yRadius: 2))
+            line(7, 4, 7, 20)
+            line(17, 4, 17, 20)
+            line(3, 12, 21, 12)
+        case .mic:
+            stroke(NSBezierPath(roundedRect: CGRect(x: 9, y: 2.5, width: 6, height: 11), xRadius: 3, yRadius: 3))
+            let arc = NSBezierPath()
+            arc.appendArc(withCenter: CGPoint(x: 12, y: 10.5), radius: 6.5, startAngle: 0, endAngle: 180, clockwise: false)
+            stroke(arc)
+            line(12, 17, 12, 21)
+            line(8.5, 21, 15.5, 21)
+        case .progress:
+            stroke(NSBezierPath(roundedRect: CGRect(x: 3, y: 8.5, width: 18, height: 7), xRadius: 3.5, yRadius: 3.5))
+            let fillBar = NSBezierPath(roundedRect: CGRect(x: 5, y: 10.5, width: 9, height: 3), xRadius: 1.5, yRadius: 1.5)
+            fillBar.fill()
+        case .chevronDown:
+            polyline([(6, 9), (12, 15), (18, 9)])
         }
     }
 }
@@ -224,6 +286,7 @@ import AppKit
         case subtlePill
         case ghostPill
         case primaryPill
+        case dangerPill
     }
 
     var variant: Variant = .ghostIcon { didSet { needsDisplay = true } }
@@ -265,7 +328,9 @@ import AppKit
         self.setAccessibilityLabel(title)
         self.target = target
         self.action = action
-        self.font = .systemFont(ofSize: variant == .primaryPill ? 12.5 : 12, weight: variant == .primaryPill ? .semibold : .medium)
+        self.font = .systemFont(
+            ofSize: (variant == .primaryPill || variant == .dangerPill) ? 12.5 : 12,
+            weight: (variant == .primaryPill || variant == .dangerPill) ? .semibold : .medium)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -274,7 +339,7 @@ import AppKit
         super.updateTrackingAreas()
         if let tracker { removeTrackingArea(tracker) }
         let area = NSTrackingArea(
-            rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+            rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
         addTrackingArea(area)
         tracker = area
     }
@@ -317,12 +382,12 @@ import AppKit
         case .ghostIcon, .ghostPill:
             if let activeTint, enabled {
                 fg = activeTint
-                bg = activeTint.withAlphaComponent(pressed ? 0.20 : (hovered ? 0.14 : 0.09))
+                bg = activeTint.withAlphaComponent(pressed ? 0.20 : (hovered ? 0.14 : 0.10))
             } else if enabled {
                 if pressed {
-                    bg = dark ? NSColor.white.withAlphaComponent(0.14) : NSColor.black.withAlphaComponent(0.10)
+                    bg = dark ? NSColor.white.withAlphaComponent(0.14) : NSColor(srgbRed: 0.90, green: 0.93, blue: 0.96, alpha: 1)
                 } else if hovered {
-                    bg = dark ? NSColor.white.withAlphaComponent(0.08) : NSColor.black.withAlphaComponent(0.055)
+                    bg = dark ? NSColor.white.withAlphaComponent(0.09) : NSColor(srgbRed: 0.945, green: 0.96, blue: 0.976, alpha: 1)
                 }
             }
             if !enabled { fg = fg.withAlphaComponent(0.32) }
@@ -346,6 +411,17 @@ import AppKit
                 fg = .white
             } else {
                 bg = accent.withAlphaComponent(0.35)
+                fg = NSColor.white.withAlphaComponent(0.75)
+            }
+
+        case .dangerPill:
+            let red = NSColor(srgbRed: 0.90, green: 0.28, blue: 0.30, alpha: 1)
+            if enabled {
+                bg = pressed ? red.blended(withFraction: 0.18, of: .black) ?? red
+                    : (hovered ? red.blended(withFraction: 0.08, of: .white) ?? red : red)
+                fg = .white
+            } else {
+                bg = red.withAlphaComponent(0.35)
                 fg = NSColor.white.withAlphaComponent(0.75)
             }
 
@@ -377,12 +453,12 @@ import AppKit
             path.stroke()
         }
 
-        let iconImg = lucideIcon.map { tintedImage($0.image(size: iconSize, filled: iconFilled), color: fg) }
+        let iconSide = iconSize.rounded()
         if !showsTitle {
-            if let iconImg {
-                let x = (bounds.width - iconSize) / 2
-                let y = (bounds.height - iconSize) / 2
-                iconImg.draw(in: CGRect(x: x, y: y, width: iconSize, height: iconSize))
+            if let icon = lucideIcon {
+                let x = floor(((bounds.width - iconSide) / 2) * 2) / 2
+                let y = floor(((bounds.height - iconSide) / 2) * 2) / 2
+                icon.drawVector(in: CGRect(x: x, y: y, width: iconSide, height: iconSide), color: fg, filled: iconFilled)
             }
             return
         }
@@ -393,15 +469,15 @@ import AppKit
             .foregroundColor: fg,
         ]
         let textSize = label.size(withAttributes: attrs)
-        let gap: CGFloat = iconImg == nil ? 0 : StudioSpacing.inline
-        let totalW = (iconImg == nil ? 0 : iconSize) + gap + textSize.width
-        var x = (bounds.width - totalW) / 2
-        if let iconImg {
-            let iy = (bounds.height - iconSize) / 2
-            iconImg.draw(in: CGRect(x: x, y: iy, width: iconSize, height: iconSize))
-            x += iconSize + gap
+        let gap: CGFloat = lucideIcon == nil ? 0 : StudioSpacing.inline
+        let totalW = (lucideIcon == nil ? 0 : iconSide) + gap + textSize.width
+        var x = floor(((bounds.width - totalW) / 2) * 2) / 2
+        if let icon = lucideIcon {
+            let iy = floor(((bounds.height - iconSide) / 2) * 2) / 2
+            icon.drawVector(in: CGRect(x: x, y: iy, width: iconSide, height: iconSide), color: fg, filled: iconFilled)
+            x += iconSide + gap
         }
-        let ty = (bounds.height - textSize.height) / 2
+        let ty = floor(((bounds.height - textSize.height) / 2) * 2) / 2
         label.draw(at: CGPoint(x: x, y: ty), withAttributes: attrs)
     }
 }
@@ -465,5 +541,152 @@ enum StudioSpacing {
             darkBg: NSColor.white.withAlphaComponent(0.08),
             radius: 6
         ))
+    }
+
+    static func floatingDockSurface() -> DynamicSurfaceView {
+        DynamicSurfaceView(.init(
+            lightBg: .white,
+            darkBg: NSColor(srgbRed: 0.118, green: 0.133, blue: 0.169, alpha: 1),
+            lightBorder: NSColor(srgbRed: 0.06, green: 0.09, blue: 0.16, alpha: 0.11),
+            darkBorder: NSColor.white.withAlphaComponent(0.13),
+            radius: 11,
+            borderWidth: 1,
+            elevatedShadow: false
+        ))
+    }
+}
+
+/// Sleek PixPin-style borderless dropdown pill button (transparent at rest,
+/// delicate hover pill, miniature downward chevron) replacing bulky system NSPopUpButtons.
+@MainActor final class StudioMenuButton: NSButton {
+    var lucideIcon: LucideIcon? { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
+    var iconSize: CGFloat = 15 { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
+    var activeTint: NSColor? { didSet { needsDisplay = true } }
+    var menuBuilder: (() -> NSMenu)?
+
+    private var hovered = false { didSet { if hovered != oldValue { needsDisplay = true } } }
+    private var tracker: NSTrackingArea?
+
+    override var isEnabled: Bool { didSet { needsDisplay = true } }
+    override var title: String { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
+
+    init(title: String, icon: LucideIcon? = nil, tip: String? = nil, menuBuilder: @escaping () -> NSMenu) {
+        self.lucideIcon = icon
+        self.menuBuilder = menuBuilder
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        isBordered = false
+        bezelStyle = .regularSquare
+        self.title = title
+        self.toolTip = tip ?? title
+        self.setAccessibilityLabel(tip ?? title)
+        self.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        self.target = self
+        self.action = #selector(openDropdown)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func openDropdown() {
+        guard let menu = menuBuilder?() else { return }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: self)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracker { removeTrackingArea(tracker) }
+        let area = NSTrackingArea(
+            rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        tracker = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovered = true }
+    override func mouseExited(with event: NSEvent) { hovered = false }
+
+    override var intrinsicContentSize: NSSize {
+        let padX: CGFloat = 8
+        let chevronW: CGFloat = 10
+        let text = title.trimmingCharacters(in: .whitespaces)
+        var w: CGFloat = padX * 2 + chevronW
+        if lucideIcon != nil {
+            w += iconSize + (text.isEmpty ? 2 : 5)
+        }
+        if !text.isEmpty {
+            let attrs: [NSAttributedString.Key: Any] = [.font: font ?? NSFont.systemFont(ofSize: 12, weight: .medium)]
+            w += ceil((text as NSString).size(withAttributes: attrs).width) + 4
+        }
+        return NSSize(width: ceil(w), height: 28)
+    }
+
+    private func tintedImage(_ img: NSImage, color: NSColor) -> NSImage {
+        NSImage(size: img.size, flipped: false) { rect in
+            img.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+            color.set()
+            rect.fill(using: .sourceIn)
+            return true
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let pressed = cell?.isHighlighted ?? false
+        let enabled = isEnabled
+        var bg: NSColor = .clear
+        var fg: NSColor = dark ? NSColor(white: 0.92, alpha: 1) : NSColor(srgbRed: 0.12, green: 0.16, blue: 0.23, alpha: 1)
+        let chevCol: NSColor
+
+        if let activeTint, enabled {
+            fg = activeTint
+            chevCol = activeTint.withAlphaComponent(0.75)
+            bg = activeTint.withAlphaComponent(pressed ? 0.20 : (hovered ? 0.15 : 0.10))
+        } else {
+            chevCol = dark ? NSColor.white.withAlphaComponent(0.45) : NSColor(srgbRed: 0.52, green: 0.58, blue: 0.66, alpha: 1)
+            if enabled {
+                if pressed {
+                    bg = dark ? NSColor.white.withAlphaComponent(0.14) : NSColor(srgbRed: 0.90, green: 0.93, blue: 0.96, alpha: 1)
+                } else if hovered {
+                    bg = dark ? NSColor.white.withAlphaComponent(0.09) : NSColor(srgbRed: 0.945, green: 0.96, blue: 0.976, alpha: 1)
+                }
+            } else {
+                fg = fg.withAlphaComponent(0.35)
+            }
+        }
+
+        if bg != .clear {
+            let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 7, yRadius: 7)
+            bg.setFill()
+            path.fill()
+        }
+
+        let text = title.trimmingCharacters(in: .whitespaces)
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: font ?? NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
+            .foregroundColor: fg,
+        ]
+        let textSize = text.isEmpty ? .zero : (text as NSString).size(withAttributes: attrs)
+        let iconSide = iconSize.rounded()
+        let chevSize: CGFloat = 10
+        var totalW: CGFloat = chevSize
+        if lucideIcon != nil {
+            totalW += iconSide + (text.isEmpty ? 2 : 5)
+        }
+        if !text.isEmpty {
+            totalW += textSize.width + 4
+        }
+
+        var x = floor(((bounds.width - totalW) / 2) * 2) / 2
+        if let icon = lucideIcon {
+            let iy = floor(((bounds.height - iconSide) / 2) * 2) / 2
+            icon.drawVector(in: CGRect(x: x, y: iy, width: iconSide, height: iconSide), color: fg)
+            x += iconSide + (text.isEmpty ? 2 : 5)
+        }
+        if !text.isEmpty {
+            let ty = floor(((bounds.height - textSize.height) / 2) * 2) / 2
+            (text as NSString).draw(at: CGPoint(x: x, y: ty), withAttributes: attrs)
+            x += textSize.width + 4
+        }
+        let cy = floor(((bounds.height - chevSize) / 2) * 2) / 2
+        LucideIcon.chevronDown.drawVector(in: CGRect(x: x, y: cy, width: chevSize, height: chevSize), color: chevCol)
     }
 }

@@ -288,10 +288,10 @@ import AVKit
         speedSegment.segmentStyle = .rounded
         speedSegment.controlSize = .small
         speedSegment.trackingMode = .selectOne
-        let speedLabels = ["0.5×", "1×", "1.5×", "2×"]
+        let speedLabels = ["0.25×", "0.5×", "1×", "1.5×", "2×"]
         for (i, label) in speedLabels.enumerated() {
             speedSegment.setLabel(label, forSegment: i)
-            speedSegment.setWidth(38, forSegment: i)
+            speedSegment.setWidth(i == 0 ? 44 : 36, forSegment: i)
         }
         speedSegment.setAccessibilityLabel(text("播放与导出速度", "Playback and export speed"))
         speedSegment.target = self
@@ -435,7 +435,7 @@ import AVKit
         pieces.isHidden = edit.parts.count <= 1
         muteButton.lucideIcon = edit.muted ? .volumeOff : .volumeOn
         muteButton.activeTint = edit.muted ? .systemOrange : nil
-        speedSegment.selectedSegment = ClipExport.speeds.firstIndex(of: edit.speed) ?? 1
+        speedSegment.selectedSegment = ClipExport.speeds.firstIndex(of: edit.speed) ?? 2
         aspect.selectItem(at: edit.customCrop == nil ? edit.aspect.rawValue : ClipAspect.allCases.count)
         let crop = edit.crop(in: source.size)
         let dim = "\(Int(crop.width)) × \(Int(crop.height))"

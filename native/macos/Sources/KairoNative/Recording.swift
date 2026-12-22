@@ -71,6 +71,8 @@ enum ClipShortcut: Int, CaseIterable {
 
     @MainActor static func menu(chinese: Bool, target: AnyObject, action: Selector) -> NSPopUpButton {
         let popup = NSPopUpButton(frame: .zero, pullsDown: true)
+        popup.controlSize = .small
+        popup.font = .systemFont(ofSize: 11.5, weight: .medium)
         popup.autoenablesItems = false
         popup.addItem(withTitle: chinese ? "直接完成" : "Finish Now")
         for command in allCases {
@@ -93,8 +95,11 @@ enum ClipShortcut: Int, CaseIterable {
 
 @MainActor private final class RecordingPanel: NSObject, SCStreamDelegate, NSWindowDelegate {
     enum Phase { case ready, starting, live, pausing, paused, resuming, finishing, preview, exporting, closed }
+    private static let fpsOptions = [5, 16, 24, 30, 60]
+    private static let delayOptions = [0, 1, 2, 3, 5, 10]
+
     let window = NSPanel(
-        contentRect: .zero, styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
+        contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     private let display: UInt32
     private let originalBounds: CGRect
     private let pixels: CGRect
@@ -114,23 +119,32 @@ enum ClipShortcut: Int, CaseIterable {
     private var editor: ClipEditor?
     private var exportFormat = NSSegmentedControl()
     private weak var gifLimitBadge: NSTextField?
+    private weak var gifProgressBtn: StudioButton?
+    private var gifProgressBar = false
     private weak var copyExportBtn: NSButton?
     private weak var saveExportBtn: NSButton?
     var pin: FramePin?
     var quickTarget: URL?
-    private weak var finishMenu: NSPopUpButton?
     private var job: Task<Void, Never>?
-    private let label = NSTextField(labelWithString: "")
-    private let cursor = NSButton(checkboxWithTitle: "", target: nil, action: nil)
-    private let clicks = NSButton(checkboxWithTitle: "", target: nil, action: nil)
-    private let countdown = NSButton(checkboxWithTitle: "", target: nil, action: nil)
-    private let annotate = NSButton(checkboxWithTitle: "", target: nil, action: nil)
-    private let audio = NSPopUpButton()
+
+    private var quickMode = false
+    private var showCursor = true
+    private var showClicks = false
+    private var liveAnnotate = false
+    private var selectedFPSValue = 24
+    private var selectedDelayValue = 0
+    private var selectedAudioIndex = 0
     private var sources: Set<RecordingAudio> = []
+    private var selectedFPS: Int { selectedFPSValue }
+    private var selectedDelay: Int { selectedDelayValue }
+
+    private let label = NSTextField(labelWithString: "")
     private var inkPanel: NSPanel?
+    private var countdownPanel: NSPanel?
     private var area = CGRect.zero
     private var observer: NSObjectProtocol?
     private var outlines: [NSPanel] = []
+    private var userDraggedDock = false
 
     init(display: UInt32, pixels: CGRect, scale: Double, chinese: Bool) {
         self.display = display
@@ -144,62 +158,156 @@ enum ClipShortcut: Int, CaseIterable {
         window.level = .floating
         window.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
         window.hidesOnDeactivate = false
-        window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
-        window.title = text("Kairo · 选区录屏", "Kairo · Record Area")
+        window.hasShadow = true
+        window.allowsToolTipsWhenApplicationIsInactive = true
+        label.translatesAutoresizingMaskIntoConstraints = false
         label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+        label.setContentHuggingPriority(.required, for: .horizontal)
+        label.setContentCompressionResistancePriority(.required, for: .horizontal)
     }
 
     private func text(_ zh: String, _ en: String) -> String { chinese ? zh : en }
-    private func button(_ zh: String, _ en: String, _ action: Selector) -> NSButton {
-        NSButton(title: text(zh, en), target: self, action: action)
-    }
-    private func layout(_ actions: [NSView], preview: NSView? = nil, tools: [NSView] = []) {
-        window.styleMask.remove(.resizable)
-        let row = NSStackView(views: actions)
-        row.orientation = .horizontal
-        row.spacing = StudioSpacing.related
-        let content = NSView()
-        let extra = NSStackView(views: tools)
-        extra.orientation = .horizontal
-        extra.spacing = StudioSpacing.related
-        let offset = tools.isEmpty ? 0 : StudioSpacing.rowHeight + StudioSpacing.group
-        let height = StudioSpacing.dockHeight + offset
-        let width = max(preview?.frame.width ?? 380, max(row.fittingSize.width, extra.fittingSize.width) + 2 * StudioSpacing.panel)
-        let rowFrame = CGRect(
-            x: StudioSpacing.panel, y: StudioSpacing.group,
-            width: width - 2 * StudioSpacing.panel, height: StudioSpacing.rowHeight)
-        if !tools.isEmpty {
-            extra.frame = rowFrame
-            content.addSubview(extra)
-        }
-        row.frame = rowFrame.offsetBy(dx: 0, dy: offset)
-        content.addSubview(row)
-        if let preview {
-            preview.frame.origin = CGPoint(x: (width - preview.frame.width) / 2, y: height)
-            content.addSubview(preview)
-        }
-        window.contentView = content
-        window.setContentSize(CGSize(width: width, height: height + (preview?.frame.height ?? 0)))
-        if let screen = NSScreen.screens.first(where: {
+
+    private var activeScreen: NSScreen? {
+        NSScreen.screens.first(where: {
             ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == display
-        }) {
-            let f = screen.visibleFrame
-            let y = preview == nil ? f.maxY - window.frame.height - 12 : f.midY - window.frame.height / 2
-            window.setFrameOrigin(NSPoint(x: f.midX - width / 2, y: y))
+        })
+    }
+
+    private func setOutlineColor(_ color: NSColor) {
+        clearOutline()
+        guard !area.isEmpty else { return }
+        outlines = outlinePanels(area, color: color)
+    }
+
+    private func configureDockAppearance() {
+        window.styleMask = [.borderless, .nonactivatingPanel]
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = true
+        window.isMovableByWindowBackground = true
+    }
+
+    private func configureEditorAppearance() {
+        window.styleMask = [.titled, .closable, .resizable, .nonactivatingPanel]
+        window.isOpaque = true
+        window.backgroundColor = .windowBackgroundColor
+        window.titlebarAppearsTransparent = true
+        window.hasShadow = true
+        window.isMovableByWindowBackground = true
+    }
+
+    private func layoutDock(_ primary: [NSView], secondary: [NSView] = []) {
+        configureDockAppearance()
+
+        let surface = StudioChrome.floatingDockSurface()
+        surface.translatesAutoresizingMaskIntoConstraints = true
+        surface.autoresizingMask = [.width, .height]
+
+        let vStack = NSStackView()
+        vStack.translatesAutoresizingMaskIntoConstraints = false
+        vStack.orientation = .vertical
+        vStack.alignment = .leading
+        vStack.spacing = 6
+
+        let topRow = NSStackView(views: primary)
+        topRow.translatesAutoresizingMaskIntoConstraints = false
+        topRow.orientation = .horizontal
+        topRow.alignment = .centerY
+        topRow.spacing = 4
+        vStack.addArrangedSubview(topRow)
+
+        if !secondary.isEmpty {
+            let hairline = StudioChrome.hairline()
+            vStack.addArrangedSubview(hairline)
+            hairline.widthAnchor.constraint(equalTo: vStack.widthAnchor).isActive = true
+
+            let botRow = NSStackView(views: secondary)
+            botRow.translatesAutoresizingMaskIntoConstraints = false
+            botRow.orientation = .horizontal
+            botRow.alignment = .centerY
+            botRow.spacing = 6
+            vStack.addArrangedSubview(botRow)
         }
+
+        surface.addSubview(vStack)
+        NSLayoutConstraint.activate([
+            vStack.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 8),
+            vStack.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -8),
+            vStack.topAnchor.constraint(equalTo: surface.topAnchor, constant: 6),
+            vStack.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -6),
+        ])
+
+        vStack.layoutSubtreeIfNeeded()
+        let fit = vStack.fittingSize
+        let size = CGSize(width: max(112, ceil(fit.width) + 16), height: max(40, ceil(fit.height) + 12))
+        surface.frame = CGRect(origin: .zero, size: size)
+        window.contentView = surface
+        window.setContentSize(size)
+        positionDock(size: size)
         window.orderFrontRegardless()
     }
 
-    func prepare() {
-        guard let region = try? ClipRegion(pixels: pixels, display: originalBounds.size, scale: scale) else {
-            fail()
-            return
+    private func showStatusDock(_ message: String, color: NSColor = .labelColor, cancelTitle: String) {
+        label.textColor = color
+        label.stringValue = message
+        let padWrap = NSView()
+        padWrap.translatesAutoresizingMaskIntoConstraints = false
+        padWrap.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: padWrap.leadingAnchor, constant: 4),
+            label.trailingAnchor.constraint(equalTo: padWrap.trailingAnchor, constant: -4),
+            label.centerYAnchor.constraint(equalTo: padWrap.centerYAnchor),
+            padWrap.heightAnchor.constraint(equalToConstant: 28),
+        ])
+        let cancelBtn = StudioButton(
+            variant: .destructiveIcon, title: cancelTitle, icon: .close, iconSize: 15,
+            tip: cancelTitle, target: self, action: #selector(discard))
+        layoutDock([padWrap, StudioChrome.divider(), cancelBtn])
+    }
+
+    private func positionDock(size: CGSize) {
+        guard !userDraggedDock, let screen = activeScreen else { return }
+        let vis = screen.visibleFrame
+        let margin: CGFloat = 10
+        var x = area.midX - size.width / 2
+        x = min(max(vis.minX + 12, x), vis.maxX - size.width - 12)
+
+        // PixPin placement: directly below the recording area; fallback above; fallback bottom-center.
+        let belowY = area.minY - size.height - margin
+        let aboveY = area.maxY + margin
+        let y: CGFloat
+        if belowY >= vis.minY + 8 {
+            y = belowY
+        } else if aboveY + size.height <= vis.maxY - 8 {
+            y = aboveY
+        } else {
+            y = vis.minY + 24
         }
-        guard
-            let screen = NSScreen.screens.first(where: {
-                ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == display
-            })
+        window.setFrameOrigin(NSPoint(x: round(x), y: round(y)))
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        if phase == .ready || phase == .live || phase == .paused {
+            // Preserve user's manual dock position when they drag it.
+            if NSApp.currentEvent?.type == .leftMouseDragged {
+                userDraggedDock = true
+            }
+        }
+    }
+
+    private func mutedMonospaceLabel(_ textValue: String) -> NSTextField {
+        let tf = NSTextField(labelWithString: textValue)
+        tf.translatesAutoresizingMaskIntoConstraints = false
+        tf.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
+        tf.textColor = .secondaryLabelColor
+        return tf
+    }
+
+    func prepare() {
+        guard let region = try? ClipRegion(pixels: pixels, display: originalBounds.size, scale: scale),
+            let screen = activeScreen
         else {
             fail()
             return
@@ -207,34 +315,253 @@ enum ClipShortcut: Int, CaseIterable {
         let frame = CGRect(
             x: screen.frame.minX + region.source.minX, y: screen.frame.maxY - region.source.maxY,
             width: region.source.width, height: region.source.height)
-        outlines = outlinePanels(frame, color: .systemRed)
         area = frame
-        cursor.title = text("显示指针", "Cursor")
-        clicks.title = text("点击高亮", "Clicks")
-        countdown.title = text("倒计时 3 秒", "3s delay")
-        annotate.title = text("实时标注", "Live annotations")
-        audio.setAccessibilityLabel(text("录音来源", "Audio source"))
-        audio.addItems(withTitles: [text("无声", "Silent"), text("系统声音", "System audio")])
-        if #available(macOS 15, *) {
-            audio.addItems(withTitles: [text("麦克风", "Microphone"), text("系统声音 + 麦克风", "System audio + mic")])
-        }
-        audio.selectItem(at: 0)
+        setOutlineColor(.systemBlue)
         showOptions(region)
+    }
+
+    private func refreshReadyOptions() {
+        if let region = try? ClipRegion(pixels: pixels, display: originalBounds.size, scale: scale), phase == .ready {
+            showOptions(region)
+        }
+    }
+
+    @objc private func pickFPS(_ sender: NSMenuItem) {
+        selectedFPSValue = sender.tag
+        refreshReadyOptions()
+    }
+
+    @objc private func pickDelay(_ sender: NSMenuItem) {
+        selectedDelayValue = sender.tag
+        refreshReadyOptions()
+    }
+
+    @objc private func pickAudio(_ sender: NSMenuItem) {
+        selectedAudioIndex = sender.tag
+        refreshReadyOptions()
+    }
+
+    @objc private func toggleQuickMode() {
+        quickMode.toggle()
+        refreshReadyOptions()
+    }
+
+    @objc private func toggleCursor() {
+        showCursor.toggle()
+        refreshReadyOptions()
+    }
+
+    @objc private func toggleClicks() {
+        showClicks.toggle()
+        refreshReadyOptions()
+    }
+
+    @objc private func toggleReadyAnnotate() {
+        liveAnnotate.toggle()
+        refreshReadyOptions()
+    }
+
+    private func audioOptions() -> [(Int, String)] {
+        var opts: [(Int, String)] = [
+            (0, text("无声", "Silent")),
+            (1, text("系统声音", "System audio")),
+        ]
+        if #available(macOS 15, *) {
+            opts.append((2, text("麦克风", "Microphone")))
+            opts.append((3, text("系统 + 麦克风", "System + Mic")))
+        }
+        return opts
+    }
+
+    private func audioIcon() -> LucideIcon {
+        switch selectedAudioIndex {
+        case 1: return .volumeOn
+        case 2, 3: return .mic
+        default: return .volumeOff
+        }
+    }
+
+    private func audioSummary() -> String {
+        audioOptions().first(where: { $0.0 == selectedAudioIndex })?.1 ?? text("无声", "Silent")
     }
 
     private func showOptions(_ region: ClipRegion) {
         phase = .ready
-        window.title = text("Kairo · 选区录屏", "Kairo · Record Area")
-        label.stringValue = "\(region.width) × \(region.height) · 5 min"
-        var options: [NSView] = [cursor]
-        if #available(macOS 15, *) { options.append(clicks) }
-        let startBtn = button("开始录制", "Record", #selector(begin))
-        startBtn.bezelColor = .systemRed
-        layout(
-            [
-                label, audio, button("取消", "Cancel", #selector(discard)),
-                startBtn,
-            ], tools: options + [annotate, countdown])
+        setOutlineColor(.systemBlue)
+
+        let pixpinBlue = NSColor(srgbRed: 0.17, green: 0.49, blue: 1.0, alpha: 1)
+
+        // Clean muted size readout (no heavy gray box).
+        let dimWrap = NSView()
+        dimWrap.translatesAutoresizingMaskIntoConstraints = false
+        let dimText = mutedMonospaceLabel("\(region.width) × \(region.height)")
+        dimWrap.addSubview(dimText)
+        NSLayoutConstraint.activate([
+            dimText.leadingAnchor.constraint(equalTo: dimWrap.leadingAnchor, constant: 4),
+            dimText.trailingAnchor.constraint(equalTo: dimWrap.trailingAnchor, constant: -4),
+            dimText.centerYAnchor.constraint(equalTo: dimWrap.centerYAnchor),
+            dimWrap.heightAnchor.constraint(equalToConstant: 28),
+        ])
+
+        let modeBtn = StudioButton(
+            variant: .ghostPill,
+            title: quickMode ? text("快速", "Quick") : text("普通", "Normal"),
+            icon: quickMode ? .zap : .film,
+            iconSize: 15, showsTitle: true,
+            tip: quickMode
+                ? text("快速录制：停止后直接导出 MP4，不打开预览窗（点击切换）", "Quick mode: exports MP4 directly on stop (click to toggle)")
+                : text("普通录制：停止后打开回放剪辑与 GIF/MP4 导出窗（点击切换）", "Normal mode: opens preview & trim studio on stop (click to toggle)"),
+            target: self, action: #selector(toggleQuickMode))
+        modeBtn.activeTint = quickMode ? .systemOrange : nil
+
+        let fpsBtn = StudioMenuButton(
+            title: "\(selectedFPSValue) FPS",
+            tip: text("帧率：GIF 建议 16–24 FPS，视频 30–60 FPS", "Frame rate (FPS)")
+        ) { [weak self] in
+            let menu = NSMenu()
+            guard let self else { return menu }
+            for fps in Self.fpsOptions {
+                let item = NSMenuItem(title: "\(fps) FPS", action: #selector(self.pickFPS(_:)), keyEquivalent: "")
+                item.target = self
+                item.tag = fps
+                item.state = fps == self.selectedFPSValue ? .on : .off
+                menu.addItem(item)
+            }
+            return menu
+        }
+
+        let delayLabel = selectedDelayValue == 0 ? text("0s", "0s") : "\(selectedDelayValue)s"
+        let delayBtn = StudioMenuButton(
+            title: delayLabel, icon: .timer,
+            tip: selectedDelayValue == 0
+                ? text("录制延迟：无延迟（点击设置倒计时）", "Delay: None (click to set countdown)")
+                : text("录制延迟：\(selectedDelayValue) 秒倒计时", "Delay: \(selectedDelayValue)s countdown")
+        ) { [weak self] in
+            let menu = NSMenu()
+            guard let self else { return menu }
+            for sec in Self.delayOptions {
+                let title = sec == 0 ? self.text("无延迟", "No delay") : self.text("\(sec) 秒倒计时", "\(sec)s countdown")
+                let item = NSMenuItem(title: title, action: #selector(self.pickDelay(_:)), keyEquivalent: "")
+                item.target = self
+                item.tag = sec
+                item.state = sec == self.selectedDelayValue ? .on : .off
+                menu.addItem(item)
+            }
+            return menu
+        }
+        delayBtn.activeTint = selectedDelayValue > 0 ? pixpinBlue : nil
+
+        let audioBtn = StudioMenuButton(
+            title: "", icon: audioIcon(),
+            tip: text("声音来源：", "Audio: ") + audioSummary()
+        ) { [weak self] in
+            let menu = NSMenu()
+            guard let self else { return menu }
+            for (idx, title) in self.audioOptions() {
+                let item = NSMenuItem(title: title, action: #selector(self.pickAudio(_:)), keyEquivalent: "")
+                item.target = self
+                item.tag = idx
+                item.state = idx == self.selectedAudioIndex ? .on : .off
+                menu.addItem(item)
+            }
+            return menu
+        }
+        audioBtn.activeTint = selectedAudioIndex > 0 ? pixpinBlue : nil
+
+        let cursorBtn = StudioButton(
+            variant: .ghostIcon, title: text("显示指针", "Show Cursor"), icon: .pointer, iconSize: 15,
+            tip: text("录制鼠标指针", "Capture mouse cursor"),
+            target: self, action: #selector(toggleCursor))
+        cursorBtn.activeTint = showCursor ? pixpinBlue : nil
+
+        var toggleViews: [NSView] = [cursorBtn]
+        if #available(macOS 15, *) {
+            let clickBtn = StudioButton(
+                variant: .ghostIcon, title: text("点击高亮", "Show Clicks"), icon: .click, iconSize: 15,
+                tip: text("鼠标点击时显示高亮涟漪", "Highlight mouse clicks"),
+                target: self, action: #selector(toggleClicks))
+            clickBtn.activeTint = showClicks ? pixpinBlue : nil
+            toggleViews.append(clickBtn)
+        }
+
+        let inkBtn = StudioButton(
+            variant: .ghostIcon, title: text("边录边标", "Live Annotate"), icon: .pencil, iconSize: 15,
+            tip: text("录制时展开实时画笔/箭头/序号/聚光灯标注", "Open live annotation tools while recording"),
+            target: self, action: #selector(toggleReadyAnnotate))
+        inkBtn.activeTint = liveAnnotate ? pixpinBlue : nil
+        toggleViews.append(inkBtn)
+
+        let startBtn = StudioButton(
+            variant: .dangerPill,
+            title: text("录制", "Record"),
+            icon: .record, iconSize: 15, showsTitle: true,
+            tip: text("开始录制所选区域 (↵)", "Start recording selected area (↵)"),
+            target: self, action: #selector(begin))
+        startBtn.keyEquivalent = "\r"
+
+        let closeBtn = StudioButton(
+            variant: .destructiveIcon, title: text("取消", "Cancel"), icon: .close, iconSize: 15,
+            tip: text("取消录屏 (Esc)", "Cancel recording (Esc)"),
+            target: self, action: #selector(discard))
+        closeBtn.keyEquivalent = "\u{1b}"
+
+        var row: [NSView] = [
+            dimWrap, StudioChrome.divider(),
+            modeBtn, fpsBtn, delayBtn, audioBtn,
+            StudioChrome.divider(),
+        ]
+        row.append(contentsOf: toggleViews)
+        row.append(contentsOf: [StudioChrome.divider(), startBtn, closeBtn])
+        layoutDock(row)
+    }
+
+    private func showCountdownHUD(_ secondsLeft: Int) {
+        let size: CGFloat = 88
+        let rect = CGRect(
+            x: round(area.midX - size / 2), y: round(area.midY - size / 2), width: size, height: size)
+        if countdownPanel == nil {
+            let hud = NSPanel(
+                contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            hud.isReleasedWhenClosed = false
+            hud.isOpaque = false
+            hud.backgroundColor = .clear
+            hud.hasShadow = true
+            hud.ignoresMouseEvents = true
+            hud.hidesOnDeactivate = false
+            hud.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 2)
+            hud.collectionBehavior = [.fullScreenAuxiliary, .transient, .ignoresCycle]
+            hud.animationBehavior = .none
+
+            let circle = NSVisualEffectView(frame: CGRect(origin: .zero, size: rect.size))
+            circle.material = .hudWindow
+            circle.appearance = NSAppearance(named: .darkAqua)
+            circle.state = .active
+            circle.wantsLayer = true
+            circle.layer?.cornerRadius = size / 2
+            circle.layer?.masksToBounds = true
+            circle.layer?.borderWidth = 1.5
+            circle.layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
+
+            let num = NSTextField(labelWithString: "\(secondsLeft)")
+            num.tag = 101
+            num.alignment = .center
+            num.font = .monospacedDigitSystemFont(ofSize: 38, weight: .bold)
+            num.textColor = .white
+            num.frame = CGRect(x: 0, y: 20, width: size, height: 48)
+            circle.addSubview(num)
+            hud.contentView = circle
+            hud.orderFrontRegardless()
+            countdownPanel = hud
+        } else if let num = countdownPanel?.contentView?.viewWithTag(101) as? NSTextField {
+            num.stringValue = "\(secondsLeft)"
+            countdownPanel?.orderFrontRegardless()
+        }
+    }
+
+    private func hideCountdownHUD() {
+        countdownPanel?.orderOut(nil)
+        countdownPanel?.close()
+        countdownPanel = nil
     }
 
     private var displayMatches: Bool {
@@ -246,15 +573,16 @@ enum ClipShortcut: Int, CaseIterable {
     @objc private func begin() {
         guard phase == .ready else { return }
         phase = .starting
-        switch audio.indexOfSelectedItem {
+        let fps = selectedFPS
+        let delay = selectedDelay
+        switch selectedAudioIndex {
         case 1: sources = [.system]
         case 2: sources = [.microphone]
         case 3: sources = [.system, .microphone]
         default: sources = []
         }
-        window.title = text("Kairo · 选区录屏 · ", "Kairo · Record Area · ") + audio.title
-        label.stringValue = text("准备中…", "Preparing…")
-        layout([label, button("取消", "Cancel", #selector(discard))])
+        showStatusDock(text("准备中…", "Preparing…"), cancelTitle: text("取消", "Cancel"))
+
         observer = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -282,30 +610,34 @@ enum ClipShortcut: Int, CaseIterable {
                         return
                     }
                 }
-                if countdown.state == .on {
-                    for n in (1...3).reversed() {
-                        label.stringValue = text("即将录制 · ", "Starting in ") + String(n)
+                if delay > 0 {
+                    for n in (1...delay).reversed() {
+                        showStatusDock(text("即将录制 · ", "Starting in ") + "\(n)s", color: .systemRed, cancelTitle: text("取消", "Cancel"))
+                        showCountdownHUD(n)
                         try await Task.sleep(for: .seconds(1))
-                        guard phase == .starting else { return }
+                        guard phase == .starting else {
+                            hideCountdownHUD()
+                            return
+                        }
                     }
-                    label.stringValue = text("准备中…", "Preparing…")
+                    hideCountdownHUD()
+                    showStatusDock(text("准备中…", "Preparing…"), cancelTitle: text("取消", "Cancel"))
                 }
-                if annotate.state == .on {
-                    inkPanel = RecordingInk.panel(frame: area, chinese: chinese)
-                    window.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
-                }
+                // Always attach click-through ink panel so live annotations can be toggled anytime mid-recording.
+                inkPanel = RecordingInk.panel(frame: area, chinese: chinese)
+                window.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
+
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
                 guard phase == .starting else { return }
                 guard displayMatches, let screen = content.displays.first(where: { $0.displayID == display }),
                     let own = content.applications.first(where: { $0.processID == getpid() })
                 else { throw ClipFailure.invalidRegion }
                 var included: [SCWindow] = []
-                if let inkPanel {
-                    guard
-                        let ink = content.windows.first(where: {
-                            $0.owningApplication?.processID == getpid() && Int($0.windowID) == inkPanel.windowNumber
-                        })
-                    else { throw ClipFailure.invalidRegion }
+                if let inkPanel,
+                    let ink = content.windows.first(where: {
+                        $0.owningApplication?.processID == getpid() && Int($0.windowID) == inkPanel.windowNumber
+                    })
+                {
                     included = [ink]
                 }
                 let filter = SCContentFilter(display: screen, excludingApplications: [own], exceptingWindows: included)
@@ -319,19 +651,22 @@ enum ClipShortcut: Int, CaseIterable {
                 config.channelCount = 2
                 if #available(macOS 15, *) {
                     config.captureMicrophone = sources.contains(.microphone)
-                    config.showMouseClicks = clicks.state == .on
+                    config.showMouseClicks = showClicks
                 }
-                config.showsCursor = cursor.state == .on
+                config.showsCursor = showCursor
                 config.pixelFormat = kCVPixelFormatType_32BGRA
-                config.minimumFrameInterval = CMTime(value: 1, timescale: 30)
+                config.minimumFrameInterval = CMTime(value: 1, timescale: Int32(fps))
                 config.queueDepth = 4
                 try FileManager.default.createDirectory(
                     at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-                let sink = try ClipWriter(url: movie, region: region, sources: sources)
+                let sink = try ClipWriter(url: movie, region: region, sources: sources, fps: fps)
                 writer = sink
                 captureSettings = (filter, config)
                 try await startSegment()
-            } catch { fail() }
+            } catch {
+                hideCountdownHUD()
+                fail()
+            }
         }
     }
 
@@ -356,36 +691,102 @@ enum ClipShortcut: Int, CaseIterable {
         }
     }
 
+    @objc private func toggleLiveInkBar() {
+        liveAnnotate.toggle()
+        if !liveAnnotate {
+            inkPanel?.ignoresMouseEvents = true
+        }
+        if phase == .live || phase == .paused {
+            showTransport()
+        }
+    }
+
     private func showTransport() {
         let live = phase == .live
-        label.textColor = live ? .systemRed : .systemOrange
+        setOutlineColor(live ? .systemRed : .systemOrange)
+        label.textColor = live ? NSColor(srgbRed: 0.90, green: 0.25, blue: 0.28, alpha: 1) : .systemOrange
         label.stringValue =
             live
             ? timeLabel(Int(recorded))
-            : text("已暂停 · ", "Paused · ") + String(format: "%02d:%02d", Int(recorded) / 60, Int(recorded) % 60)
-        let controls = (inkPanel?.contentView as? RecordingInk)?.controls ?? []
-        let menu = ClipShortcut.menu(chinese: chinese, target: self, action: #selector(finishDirect))
-        finishMenu = menu
-        ClipShortcut.updateGIF(menu, enabled: recorded <= 30)
-        let stopBtn = button("停止并预览", "Stop & Review", #selector(stop))
-        stopBtn.bezelColor = .systemRed
-        layout(
-            [
-                label,
-                live ? button("暂停", "Pause", #selector(pauseRecording)) : button("继续", "Resume", #selector(resumeRecording)),
-                button("放弃", "Discard", #selector(discard)), menu, stopBtn,
-            ], tools: controls)
+            : text("已暂停 ", "Paused ") + String(format: "%02d:%02d", Int(recorded) / 60, Int(recorded) % 60)
+
+        let statusWrap = NSView()
+        statusWrap.translatesAutoresizingMaskIntoConstraints = false
+        let fpsText = mutedMonospaceLabel("\(selectedFPS)fps")
+        statusWrap.addSubview(label)
+        statusWrap.addSubview(fpsText)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: statusWrap.leadingAnchor, constant: 4),
+            label.centerYAnchor.constraint(equalTo: statusWrap.centerYAnchor),
+            fpsText.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 6),
+            fpsText.trailingAnchor.constraint(equalTo: statusWrap.trailingAnchor, constant: -4),
+            fpsText.centerYAnchor.constraint(equalTo: statusWrap.centerYAnchor),
+            statusWrap.heightAnchor.constraint(equalToConstant: 28),
+        ])
+
+        let pixpinBlue = NSColor(srgbRed: 0.17, green: 0.49, blue: 1.0, alpha: 1)
+        let pauseBtn = StudioButton(
+            variant: .ghostIcon,
+            title: live ? text("暂停", "Pause") : text("继续", "Resume"),
+            icon: live ? .pause : .play, iconSize: 15,
+            tip: live ? text("暂停录制以跳过等待画面", "Pause recording") : text("继续录制", "Resume recording"),
+            target: self, action: live ? #selector(pauseRecording) : #selector(resumeRecording))
+
+        let inkToggle = StudioButton(
+            variant: .ghostIcon,
+            title: text("边录边标", "Annotate"),
+            icon: .pencil, iconSize: 15,
+            tip: text("边录边标：在画面上实时画箭头、聚光灯、步骤序号", "Toggle live annotation tools"),
+            target: self, action: #selector(toggleLiveInkBar))
+        inkToggle.activeTint = liveAnnotate ? pixpinBlue : nil
+
+        let quickFinishBtn = StudioMenuButton(
+            title: "", icon: .download,
+            tip: text("直接完成：复制 MP4 / GIF 到剪贴板", "Finish now: copy MP4 / GIF to clipboard")
+        ) { [weak self] in
+            let menu = NSMenu()
+            menu.autoenablesItems = false
+            guard let self else { return menu }
+            let gifOK = (self.phase == .live ? self.elapsed : self.recorded) <= 30
+            for command in ClipShortcut.allCases {
+                let verb = self.chinese ? "复制" : "Copy"
+                let item = NSMenuItem(
+                    title: verb + (command.gif ? " GIF" : " MP4"),
+                    action: #selector(self.finishDirect(_:)), keyEquivalent: "")
+                item.tag = command.rawValue
+                item.target = self
+                item.isEnabled = !command.gif || gifOK
+                menu.addItem(item)
+            }
+            return menu
+        }
+
+        let stopTitle = quickMode ? text("导出", "Save") : text("停止", "Stop")
+        let stopBtn = StudioButton(
+            variant: .dangerPill,
+            title: stopTitle, icon: .stop, iconSize: 13, showsTitle: true,
+            tip: quickMode ? text("停止录制并直接导出 MP4", "Stop and export MP4 directly") : text("停止录制并进入剪辑预览", "Stop and open clip editor"),
+            target: self, action: #selector(stop))
+        stopBtn.iconFilled = true
+
+        let discardBtn = StudioButton(
+            variant: .destructiveIcon, title: text("放弃", "Discard"), icon: .trash, iconSize: 15,
+            tip: text("放弃本次录屏", "Discard recording"),
+            target: self, action: #selector(discard))
+
+        let inkControls = liveAnnotate ? ((inkPanel?.contentView as? RecordingInk)?.controls ?? []) : []
+        layoutDock(
+            [statusWrap, StudioChrome.divider(), pauseBtn, inkToggle, quickFinishBtn, StudioChrome.divider(), stopBtn, discardBtn],
+            secondary: inkControls)
     }
 
     @objc private func pauseRecording() {
         guard phase == .live, let writer, let stream else { return }
         phase = .pausing
         recorded = writer.pause(at: elapsed)
-        label.stringValue = text("暂停中…", "Pausing…")
-        layout([label, button("放弃", "Discard", #selector(discard))])
+        showStatusDock(text("暂停中…", "Pausing…"), color: .systemOrange, cancelTitle: text("放弃", "Discard"))
         job = Task {
             do { try await stream.stopCapture() } catch {
-                // Keep the completed portion even if the system already ended the stream.
                 guard phase == .pausing else { return }
                 self.stream = nil
                 phase = .paused
@@ -406,8 +807,7 @@ enum ClipShortcut: Int, CaseIterable {
             return
         }
         phase = .resuming
-        label.stringValue = text("准备中…", "Preparing…")
-        layout([label, button("放弃", "Discard", #selector(discard))])
+        showStatusDock(text("继续中…", "Resuming…"), cancelTitle: text("放弃", "Discard"))
         job = Task {
             do { try await startSegment() } catch {
                 guard phase == .resuming else { return }
@@ -430,7 +830,7 @@ enum ClipShortcut: Int, CaseIterable {
     }
 
     private func timeLabel(_ seconds: Int) -> String {
-        String(format: "● REC %02d:%02d / 05:00", seconds / 60, seconds % 60)
+        String(format: "● %02d:%02d", seconds / 60, seconds % 60)
     }
 
     @objc private func tick() {
@@ -445,7 +845,6 @@ enum ClipShortcut: Int, CaseIterable {
             return
         }
         label.stringValue = timeLabel(seconds)
-        if let finishMenu { ClipShortcut.updateGIF(finishMenu, enabled: elapsed <= 30) }
     }
 
     private func interrupt() {
@@ -467,7 +866,6 @@ enum ClipShortcut: Int, CaseIterable {
 
     @objc private func finishDirect(_ item: NSMenuItem) {
         guard let action = ClipShortcut(rawValue: item.tag) else { return }
-        // Capture ownership before stream teardown and writer finalization.
         let destination = ClipDestination.copy(NSPasteboard.general.changeCount)
         if phase == .preview {
             export(gif: action.gif, to: destination)
@@ -476,24 +874,33 @@ enum ClipShortcut: Int, CaseIterable {
         }
     }
 
-    @objc private func stop() { finish(direct: nil, gif: false) }
+    @objc private func stop() {
+        if quickMode {
+            if let target = quickTarget {
+                finish(direct: .file(target), gif: false)
+            } else {
+                finish(direct: .copy(NSPasteboard.general.changeCount), gif: false)
+            }
+            return
+        }
+        finish(direct: nil, gif: false)
+    }
 
     private func finish(direct: ClipDestination?, gif: Bool) {
         guard phase == .live || phase == .paused || phase == .pausing || phase == .resuming, let writer else { return }
         let duration = writer.pause(at: phase == .live ? elapsed : recorded)
-        // A space change can arrive while a stream is stopping or starting.
-        // Serialize teardown after that request, without stopping it twice.
         let transition = phase == .pausing || phase == .resuming ? job : nil
         let stream = phase == .pausing ? nil : self.stream
         phase = .finishing
         captureSettings = nil
         inkPanel?.ignoresMouseEvents = true
         clearOutline()
+        hideCountdownHUD()
         timer?.invalidate()
         timer = nil
-        label.textColor = .labelColor
-        label.stringValue = direct == nil ? text("正在生成预览…", "Preparing preview…") : text("正在完成录屏…", "Finishing recording…")
-        layout([label, button("放弃", "Discard", #selector(discard))])
+        showStatusDock(
+            direct == nil ? text("正在生成预览…", "Preparing preview…") : text("正在导出录屏…", "Exporting recording…"),
+            cancelTitle: text("放弃", "Discard"))
         job = Task {
             do {
                 await transition?.value
@@ -535,6 +942,8 @@ enum ClipShortcut: Int, CaseIterable {
         let gifSelected = selectedGIF
         let gifOK = ClipExport.canExportGIF(duration: editor.edit.seconds, speed: editor.edit.speed)
         editor.quality.isHidden = !gifSelected
+        gifProgressBtn?.isHidden = !gifSelected
+        gifProgressBtn?.activeTint = gifProgressBar ? .controlAccentColor : nil
         gifLimitBadge?.isHidden = !(gifSelected && !gifOK)
         let enabled = !gifSelected || gifOK
         copyExportBtn?.isEnabled = enabled
@@ -542,15 +951,19 @@ enum ClipShortcut: Int, CaseIterable {
     }
 
     @objc private func formatChanged() { syncExportDock() }
+    @objc private func toggleGIFProgressBar() {
+        gifProgressBar.toggle()
+        syncExportDock()
+    }
     @objc private func copySelectedFormat() { export(gif: selectedGIF, to: .copy(NSPasteboard.general.changeCount)) }
     @objc private func saveSelectedFormat() { save(gif: selectedGIF) }
 
     private func showPreview() {
         guard let editor else { return }
         phase = .preview
+        configureEditorAppearance()
         window.title = text("Kairo · 录屏编辑", "Kairo · Clip Editor")
-        window.styleMask.insert(.resizable)
-        window.minSize = NSSize(width: 760, height: 540)
+        window.minSize = NSSize(width: 780, height: 540)
 
         let root = NSView()
         editor.translatesAutoresizingMaskIntoConstraints = false
@@ -587,7 +1000,14 @@ enum ClipShortcut: Int, CaseIterable {
         editor.quality.translatesAutoresizingMaskIntoConstraints = false
         editor.quality.isHidden = true
 
-        let formatStack = NSStackView(views: [exportFormat, editor.quality, limit])
+        let progressBtn = StudioButton(
+            variant: .ghostPill, title: text("进度条", "Progress"), icon: .progress, iconSize: 13.5, showsTitle: true,
+            tip: text("在导出 GIF 底部叠加播放进度条", "Overlay playback progress bar along bottom of exported GIF"),
+            target: self, action: #selector(toggleGIFProgressBar))
+        progressBtn.isHidden = true
+        gifProgressBtn = progressBtn
+
+        let formatStack = NSStackView(views: [exportFormat, editor.quality, progressBtn, limit])
         formatStack.translatesAutoresizingMaskIntoConstraints = false
         formatStack.orientation = .horizontal
         formatStack.alignment = .centerY
@@ -599,16 +1019,14 @@ enum ClipShortcut: Int, CaseIterable {
             target: self, action: #selector(copySelectedFormat))
         copyExportBtn = copyBtn
 
-        var rightButtons: [NSView] = [copyBtn]
         let saveBtn = StudioButton(
             variant: .primaryPill, title: text("保存…", "Save…"), icon: .download, iconSize: 13.5, showsTitle: true,
             tip: text("另存为所选格式 (↵)", "Save selected format… (↵)"),
             target: self, action: #selector(saveSelectedFormat))
         saveBtn.keyEquivalent = "\r"
         saveExportBtn = saveBtn
-        rightButtons.append(saveBtn)
 
-        let exportStack = NSStackView(views: rightButtons)
+        let exportStack = NSStackView(views: [copyBtn, saveBtn])
         exportStack.translatesAutoresizingMaskIntoConstraints = false
         exportStack.orientation = .horizontal
         exportStack.alignment = .centerY
@@ -649,12 +1067,10 @@ enum ClipShortcut: Int, CaseIterable {
         editor.onChange = { [weak self] _ in self?.syncExportDock() }
         syncExportDock()
 
-        let size = NSSize(width: 840, height: 600)
+        let size = NSSize(width: 860, height: 608)
         window.contentView = root
         window.setContentSize(size)
-        if let screen = NSScreen.screens.first(where: {
-            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == display
-        }) {
+        if let screen = activeScreen {
             let f = screen.visibleFrame
             window.setFrameOrigin(NSPoint(x: f.midX - size.width / 2, y: f.midY - size.height / 2))
         }
@@ -685,19 +1101,21 @@ enum ClipShortcut: Int, CaseIterable {
         source: ClipSource, edit: ClipTimeline, profile: GIFProfile, gif: Bool, to destination: ClipDestination
     ) {
         phase = .exporting
-        label.stringValue = text("导出中…", "Exporting…")
-        layout([label, button("放弃", "Discard", #selector(discard))])
+        showStatusDock(text("导出中…", "Exporting…"), cancelTitle: text("放弃", "Discard"))
+        let bar = gif && gifProgressBar
         job = Task {
             do {
                 switch destination {
                 case .file(let url):
-                    try await ClipExport.save(source: source, edit: edit, to: url, gif: gif, profile: profile)
+                    try await ClipExport.save(
+                        source: source, edit: edit, to: url, gif: gif, profile: profile, progressBar: bar)
+                    kairo_show_copy_toast(display, text("已保存 ", "Saved ") + url.lastPathComponent)
                 case .copy(let generation):
                     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
                         "Kairo-Clipboard", isDirectory: true)
                     try await ClipClipboard.copy(
                         source: source, edit: edit, gif: gif, profile: profile, board: .general, directory: dir,
-                        expectedGeneration: generation)
+                        expectedGeneration: generation, progressBar: bar)
                     kairo_show_copy_toast(display, text("已复制 ", "Copied ") + (gif ? "GIF" : "MP4"))
                 }
                 discard()
@@ -747,6 +1165,7 @@ enum ClipShortcut: Int, CaseIterable {
         guard phase != .closed else { return }
         phase = .closed
         clearOutline()
+        hideCountdownHUD()
         if let observer { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         timer?.invalidate()
         timer = nil

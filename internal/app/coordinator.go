@@ -854,6 +854,23 @@ func (c *Coordinator) pinCallbacks() pin.Callbacks {
 		OnEdit:  c.editImage,
 		OnShelf: c.addShelf,
 		OnCopy:  func(img *image.NRGBA) { c.handleSelection(capture.Selection{Image: img}, actionCopy) },
+		OnCopyText: func(text string) {
+			if strings.TrimSpace(text) == "" {
+				return
+			}
+			go func() {
+				if err := bridge.ClipboardWriteText(c.ctx, text); err != nil {
+					return
+				}
+				bridge.ShowToast(0, c.bundle.TNow(i18n.ToastOCRCopied), false)
+			}()
+		},
+		OnTranslateText: func(text string) {
+			if strings.TrimSpace(text) == "" {
+				return
+			}
+			c.TranslateText(text, "")
+		},
 		OnOCR: func(img *image.NRGBA) {
 			c.RecognizeSelection(img)
 		},
