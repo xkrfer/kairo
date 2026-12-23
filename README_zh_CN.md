@@ -173,7 +173,9 @@ open build/Kairo.app
 
 构建脚本会编译 Swift 原生桥接库和 Go 主程序，生成 `build/Kairo.app` 并验证本地签名。
 
-在 Apple Silicon 上打包 DMG 还需要 Python 3 和 XZ Utils 5.4 或更高版本（`brew install xz`）。构建后运行 `bash .github/scripts/package-macos.sh`，脚本会挂载镜像，校验应用内容、签名和「应用程序」链接，并检查最终 DMG 是否在 7,482,286 字节以内。仅在修改原始图标后，需要安装 Pillow 和 imagequant 并运行 `python3 scripts/brand.py` 更新构建资源。
+在 Apple 芯片 Mac 上构建后，运行 `bash .github/scripts/package-macos.sh`。脚本使用 macOS 自带的 `hdiutil` 生成 ULMO 压缩的只读 DMG，挂载镜像并校验应用内容、签名和「应用程序」链接，最后将 SHA-256 校验值写入 `build/release/checksums-macos.txt`。
+
+仅在修改原始图标后，需要安装 Pillow 和 imagequant 并运行 `python3 scripts/brand.py` 更新构建资源。
 
 ## 发布正式版本
 

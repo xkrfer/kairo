@@ -173,7 +173,9 @@ open build/Kairo.app
 
 The build compiles the Swift bridge and Go executable, assembles `build/Kairo.app`, and verifies its ad-hoc signature.
 
-Packaging a DMG on Apple Silicon also requires Python 3 and XZ Utils 5.4 or newer (`brew install xz`). After building, run `bash .github/scripts/package-macos.sh`. The script mounts the image, checks the app contents, signature and Applications link, and enforces a 7,482,286-byte limit on the final DMG. Only changes to the original artwork require Pillow and imagequant: run `python3 scripts/brand.py` to refresh the bundled assets.
+On Apple silicon, run `bash .github/scripts/package-macos.sh` after building to create a read-only DMG with macOS's built-in `hdiutil` and ULMO compression. The script mounts the image, checks the app contents, signature and Applications link, and writes a SHA-256 checksum to `build/release/checksums-macos.txt`.
+
+Only changes to the original artwork require Pillow and imagequant: run `python3 scripts/brand.py` to refresh the bundled assets.
 
 ## Releases
 

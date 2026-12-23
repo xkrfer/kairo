@@ -41,12 +41,6 @@ jobs:
           make build-app KAIRO_TAG="$TAG"
       - name: Run Go race tests against the packaged native bridge
         run: KAIRO_NATIVE_LIB="$PWD/build/Kairo.app/Contents/Frameworks/libkairo_macos.dylib" make test
-      - name: Check ARM64 compression support
-        run: |
-          if ! xz --arm64 --lzma2 -c </dev/null >/dev/null; then
-            brew install xz
-            echo "$(brew --prefix xz)/bin" >> "$GITHUB_PATH"
-          fi
       - name: Sign, package and verify the disk image
         env:
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
