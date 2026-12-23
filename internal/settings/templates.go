@@ -47,11 +47,9 @@ func (w *Window) readTemplates() ([]capture.BackdropTemplate, bool) {
 }
 
 func (w *Window) templateSection() {
-	current := ui.NewSignal(w.templates[0].id)
-	w.plainHeader(w.tr(i18n.SettingsTemplates))
 	w.settingsCard(func() {
 		w.settingRow(i18n.SettingsTemplates, "", func() {
-			w.compactSelect(current, func() []field.SelectOption {
+			w.compactSelect(w.selectedTemplate, func() []field.SelectOption {
 				var opts []field.SelectOption
 				for _, d := range w.templates {
 					opts = append(opts, field.SelectOption{Value: d.id, Label: d.name.Get()})
@@ -59,7 +57,7 @@ func (w *Window) templateSection() {
 				return opts
 			}, nil, 210)
 		})
-		ui.DynamicOn(current.Get, func(id string) {
+		ui.DynamicOn(w.selectedTemplate.Get, func(id string) {
 			for i, d := range w.templates {
 				if d.id != id {
 					continue

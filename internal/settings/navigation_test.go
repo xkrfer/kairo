@@ -48,8 +48,29 @@ func TestSettingsNavigation(t *testing.T) {
 	}
 	click("权限", sectionPermissions)
 	click("备份", sectionBackup)
+	click("截屏", sectionCapture)
+	if !v.HasText("选区边框") || v.HasText("模板名称") {
+		t.Fatal("capture display tab should only show display settings")
+	}
+	click("背景模板", sectionTemplates)
+	if !v.HasText("模板名称") || v.HasText("选区边框") {
+		t.Fatal("background tab should only show template settings")
+	}
+	w.selectedTemplate.Set(w.templates[1].id)
+	v.Frame()
+	click("截屏显示", sectionCapture)
+	w.goBack()
+	v.Frame()
+	if w.section.Peek() != sectionTemplates || !v.HasText(w.templates[1].name.Peek()) {
+		t.Fatal("history did not restore the selected background template")
+	}
 	click("贴图与悬浮", sectionPin)
 	click("实时悬浮", sectionLivePin)
+	w.search.Set("渐变")
+	v.Frame()
+	click("背景模板", sectionTemplates)
+	w.search.Set("")
+	v.Frame()
 	click("语言工具", sectionOCR)
 	click("翻译", sectionTranslate)
 	w.goBack()

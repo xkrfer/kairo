@@ -620,6 +620,12 @@ const (
 	SettingsOCRSystem                   Key = "settings.ocr.system"
 	SettingsOCRHint                     Key = "settings.ocr.hint"
 	SettingsCapture                     Key = "settings.capture"
+	SettingsCaptureDisplay              Key = "settings.capture.display"
+	SettingsCaptureBorder               Key = "settings.capture.border"
+	SettingsCaptureMask                 Key = "settings.capture.mask"
+	SettingsCaptureAnchors              Key = "settings.capture.anchors"
+	SettingsCaptureCrosshair            Key = "settings.capture.crosshair"
+	SettingsCaptureHints                Key = "settings.capture.hints"
 	SettingsSpeech                      Key = "settings.speech"
 	SettingsSpeechService               Key = "settings.speech.service"
 	SettingsSpeechHint                  Key = "settings.speech.hint"
@@ -775,6 +781,7 @@ var allKeys = []Key{
 	SettingsTranslate, SettingsTranslateEngine, SettingsTranslateEngineDesc, SettingsTranslateSystem, SettingsTranslateHint, SettingsTranslateHeroDesc,
 	SettingsOCR, SettingsOCREngine, SettingsOCREngineDesc, SettingsOCRSystem, SettingsOCRHint, SettingsOCRHeroDesc,
 	SettingsCapture, SettingsPin, SettingsOutput,
+	SettingsCaptureDisplay, SettingsCaptureBorder, SettingsCaptureMask, SettingsCaptureAnchors, SettingsCaptureCrosshair, SettingsCaptureHints,
 	SettingsSpeech, SettingsSpeechService, SettingsSpeechHint, SettingsSpeechCustom, SettingsSpeechScript, SettingsSpeechInvalid, SettingsSpeechVoice, SettingsSpeechModel, SettingsSpeechVolc, SettingsVoiceZH, SettingsVoiceEN, SettingsRate, SettingsPitch, SettingsVolume,
 	SettingsSpeechSelect, SettingsSpeechSelectVoice, SettingsSpeechAppIDPlaceholder, SettingsSpeechTokenPlaceholder,
 	SettingsTemplateInvalid, SettingsTemplates, SettingsTemplateName, SettingsTemplateGradient, SettingsTemplateColors,
@@ -1387,6 +1394,12 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsOCRSystem:                   "Apple Vision（系统离线）",
 		SettingsOCRHint:                     "静默复制、批量识别和隐私遮盖始终使用本机 Vision。",
 		SettingsCapture:                     "截屏",
+		SettingsCaptureDisplay:              "截屏显示",
+		SettingsCaptureBorder:               "选区边框",
+		SettingsCaptureMask:                 "遮罩浓度",
+		SettingsCaptureAnchors:              "调节锚点",
+		SettingsCaptureCrosshair:            "全屏十字线",
+		SettingsCaptureHints:                "放大镜快捷键提示",
 		SettingsSpeech:                      "语音朗读",
 		SettingsSpeechService:               "朗读服务",
 		SettingsSpeechHint:                  "在线服务会收到朗读文本。合成失败时自动切换到 macOS 系统语音。API 密钥加密保存在本地配置中。",
@@ -2031,6 +2044,12 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsOCRSystem:                   "Apple Vision (Offline)",
 		SettingsOCRHint:                     "Silent copy, batch OCR and sensitive-line masking always use local Vision.",
 		SettingsCapture:                     "Capture",
+		SettingsCaptureDisplay:              "Capture Display",
+		SettingsCaptureBorder:               "Selection border",
+		SettingsCaptureMask:                 "Mask opacity",
+		SettingsCaptureAnchors:              "Resize handles",
+		SettingsCaptureCrosshair:            "Full-screen crosshairs",
+		SettingsCaptureHints:                "Magnifier shortcut hints",
 		SettingsSpeech:                      "Text to Speech",
 		SettingsSpeechService:               "Service",
 		SettingsSpeechHint:                  "Online services receive the spoken text. Kairo falls back to macOS speech on failure. API keys are encrypted in the local configuration.",

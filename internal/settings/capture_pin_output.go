@@ -17,10 +17,12 @@ import (
 	"github.com/xkrfer/kairo/internal/app"
 	"github.com/xkrfer/kairo/internal/bridge"
 	"github.com/xkrfer/kairo/internal/i18n"
+	"github.com/xkrfer/kairo/internal/spacing"
 )
 
 func (w *Window) resetCaptureDraft(c app.CaptureConfig) {
 	w.templates = newTemplateDrafts(c.Templates)
+	w.selectedTemplate = ui.NewSignal(w.templates[0].id)
 	w.capBorderWidth = ui.NewSignal(c.BorderWidth)
 	w.capMaskOpacity = ui.NewSignal(c.MaskOpacity)
 	w.capShowAnchors = ui.NewSignal(c.ShowAnchors)
@@ -124,7 +126,7 @@ func (w *Window) plainRow(title, desc string, control func()) {
 
 func (w *Window) plainHeader(title string) {
 	tk := theme.TokensOf()
-	ui.Text(title).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(tk.TextSecondary), s.Padding(0, 0, 8, 0))
+	ui.Text(title).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(tk.TextSecondary), s.Padding(0, 0, spacing.Related, 0))
 }
 
 func (w *Window) smallButton(label string, onClick func()) {
@@ -133,49 +135,46 @@ func (w *Window) smallButton(label string, onClick func()) {
 
 func (w *Window) captureSection() {
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
-		w.plainHeader("截屏显示")
 		w.settingsCard(func() {
-			w.plainRow("选区边框", "", func() {
+			w.settingRow(i18n.SettingsCaptureBorder, "", func() {
 				w.intStepper(w.capBorderWidth, 1, 6, 1, " px")
 			})
 			w.rowDivider()
-			w.plainRow("遮罩浓度", "", func() {
+			w.settingRow(i18n.SettingsCaptureMask, "", func() {
 				w.intStepper(w.capMaskOpacity, 0, 80, 5, "%")
 			})
 			w.rowDivider()
-			w.plainRow("调节锚点", "", func() {
+			w.settingRow(i18n.SettingsCaptureAnchors, "", func() {
 				choice.Switch(w.capShowAnchors, choice.SwitchProps{Size: theme.Small})
 			})
 			w.rowDivider()
-			w.plainRow("全屏十字线", "", func() {
+			w.settingRow(i18n.SettingsCaptureCrosshair, "", func() {
 				choice.Switch(w.capCrosshairLines, choice.SwitchProps{Size: theme.Small})
 			})
 			w.rowDivider()
-			w.plainRow("放大镜快捷键提示", "", func() {
+			w.settingRow(i18n.SettingsCaptureHints, "", func() {
 				choice.Switch(w.capShowHints, choice.SwitchProps{Size: theme.Small})
 			})
 			w.rowDivider()
-			w.plainRow(w.tr(i18n.RawHistory), w.tr(i18n.RawHistoryHint), func() { choice.Switch(w.capHistory, choice.SwitchProps{Size: theme.Small}) })
+			w.settingRow(i18n.RawHistory, i18n.RawHistoryHint, func() { choice.Switch(w.capHistory, choice.SwitchProps{Size: theme.Small}) })
 			ui.Show(w.capHistory, func() {
 				w.rowDivider()
-				w.plainRow(w.tr(i18n.ImageBudget), "", func() { w.intStepper(w.capHistoryMiB, 32, 512, 32, " MiB") })
+				w.settingRow(i18n.ImageBudget, "", func() { w.intStepper(w.capHistoryMiB, 32, 512, 32, " MiB") })
+			})
+		})
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Padding(spacing.Related, 0, 0, 0)).Children(func() {
+			w.smallButton(w.tr(i18n.SettingsShortcutsReset), func() {
+				def := app.DefaultCaptureConfig()
+				w.capBorderWidth.Set(def.BorderWidth)
+				w.capMaskOpacity.Set(def.MaskOpacity)
+				w.capShowAnchors.Set(def.ShowAnchors)
+				w.capCrosshairLines.Set(def.CrosshairLines)
+				w.capShowHints.Set(def.ShowHints)
+				w.capHistory.Set(!def.DisableHistory)
+				w.capHistoryMiB.Set(def.HistoryMiB)
 			})
 		})
 	})
-
-	ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
-		w.smallButton("恢复默认", func() {
-			def := app.DefaultCaptureConfig()
-			w.capBorderWidth.Set(def.BorderWidth)
-			w.capMaskOpacity.Set(def.MaskOpacity)
-			w.capShowAnchors.Set(def.ShowAnchors)
-			w.capCrosshairLines.Set(def.CrosshairLines)
-			w.capShowHints.Set(def.ShowHints)
-			w.capHistory.Set(!def.DisableHistory)
-			w.capHistoryMiB.Set(def.HistoryMiB)
-		})
-	})
-	w.templateSection()
 }
 
 func (w *Window) pinSection() {

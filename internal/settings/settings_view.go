@@ -49,7 +49,8 @@ const (
 	sectionUpload      = 13
 	sectionClipboard   = 14
 	sectionLivePin     = 15
-	sectionCount       = sectionLivePin + 1
+	sectionTemplates   = 16
+	sectionCount       = sectionTemplates + 1
 )
 
 // Callbacks wires the preferences window to the application shell.
@@ -158,7 +159,8 @@ var sidebarGroups = []navGroup{
 		titleKey: i18n.SettingsGroupCapture,
 		pages: []navPage{
 			{i18n.SettingsCapture, []navItem{
-				{idx: sectionCapture, labelKey: i18n.SettingsCapture, icon: lucide.Crop, badgeBg: macSky, keywords: "capture background template border mask anchors crosshair hints 截屏 边框 遮罩 锚点 十字线 美化 背景 模板"},
+				{idx: sectionCapture, labelKey: i18n.SettingsCaptureDisplay, icon: lucide.Crop, badgeBg: macSky, keywords: "capture display border mask anchors crosshair hints magnifier history 截屏 显示 边框 遮罩 锚点 十字线 放大镜 原图历史"},
+				{idx: sectionTemplates, labelKey: i18n.SettingsTemplates, icon: lucide.Image, badgeBg: macSky, keywords: "background template backdrop gradient padding radius shadow 美化 背景 模板 渐变 边距 圆角 阴影"},
 			}},
 			{i18n.SettingsPinsPage, []navItem{
 				{idx: sectionPin, labelKey: i18n.SettingsPin, icon: lucide.Pin, badgeBg: macPink, keywords: "pin shadow opacity thumbnail text image 贴图 阴影 透明度 缩略图 文字转图片"},
@@ -441,6 +443,7 @@ type Window struct {
 	speech             speechDraft
 	upload             uploadDraft
 	templates          []templateDraft
+	selectedTemplate   *ui.Signal[string]
 
 	// Capture settings signals.
 	capBorderWidth    *ui.Signal[int]
@@ -1316,6 +1319,8 @@ func (w *Window) contentPane() {
 						w.generalSection()
 					case sectionCapture:
 						w.captureSection()
+					case sectionTemplates:
+						w.templateSection()
 					case sectionPin:
 						w.pinSection()
 					case sectionOutput:
@@ -3308,7 +3313,7 @@ func (w *Window) clipboardConfig() app.ClipboardHistoryConfig {
 }
 
 func (w *Window) clipboardSection() {
-	ui.Column().Style(s.Width(s.Fill)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(spacing.Section)).Children(func() {
 		w.settingsCard(func() {
 			w.settingRow(i18n.SettingsClipboardEnabled, i18n.SettingsClipboardEnabledDesc, func() {
 				choice.Switch(w.clipEnabled, choice.SwitchProps{Size: theme.Small})
