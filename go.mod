@@ -7,7 +7,7 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.51.0
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.1
 	github.com/ebitengine/purego v0.11.3
-	github.com/egoist/mygo v1.0.0-beta.13
+	github.com/egoist/mygo v1.0.0-beta.15
 	github.com/google/uuid v1.6.0
 	github.com/lobehub/lobe-mygo v0.0.0-20261204063053-301314e86855
 	github.com/wujunwei928/edge-tts-go v0.0.3-0.20261104144930-df1e1524239b
@@ -36,4 +36,4 @@ require (
 	rsc.io/qr v0.2.0 // indirect
 )
 
-replace github.com/lobehub/lobe-mygo => github.com/Dormxb/lobe-mygo v0.0.0-20261214040657-bdf4ecda04f7
+replace github.com/lobehub/lobe-mygo => /Users/pablo/Space/lobe-mygo

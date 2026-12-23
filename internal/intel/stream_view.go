@@ -63,7 +63,7 @@ func (o *streamOutput) markdown(tk *theme.Tokens, onLink func(string)) {
 	ui.Show(o.busy, func() {
 		th := chatTheme(tk)
 		options := &mmd.Options{
-			Theme: th, OnLink: onLink, Reveal: &mmd.Reveal{Unit: mmd.AtOnce},
+			Theme: th, Reveal: &mmd.Reveal{Unit: mmd.AtOnce},
 			Block: func(d *parser.Document, i int) bool {
 				b := d.Block(i)
 				if len(o.marks) == 0 || b.End <= o.marks[0].start {
@@ -83,6 +83,12 @@ func (o *streamOutput) markdown(tk *theme.Tokens, onLink func(string)) {
 					code.Highlighter(text, code.HighlighterProps{Language: b.Language, FullFeatured: true, FontSize: resultFontSize * 0.85})
 				})
 			},
+		}
+		if onLink != nil {
+			options.OnLink = func(url string) bool {
+				onLink(url)
+				return true
+			}
 		}
 		ui.Column().Style(s.AlignSelf(s.Stretch)).Busy(o.busy).Children(func() {
 			mmd.Stream(o.text, func() bool { return !o.end.IsZero() && len(o.text.Get()) == o.raw.Len() }, options)
