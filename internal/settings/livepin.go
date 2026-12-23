@@ -20,6 +20,8 @@ func (w *Window) resetLivePinDraft(c app.LivePinConfig) {
 	w.lpCornerRadius = ui.NewSignal(c.CornerRadius)
 	w.lpAlwaysOnTopSig = ui.NewSignal(c.AlwaysOnTop)
 	w.lpAutoHide = ui.NewSignal(c.AutoHide)
+	w.lpShowPill = ui.NewSignal(c.ShowPill)
+	w.lpArrangeCorner = ui.NewSignal(c.ArrangeCorner)
 	w.lpAdaptiveScale = ui.NewSignal(c.AdaptiveScale)
 	w.lpMaxConcurrent = ui.NewSignal(c.MaxConcurrent)
 	w.lpL2Space = ui.NewSignal(c.L2Space)
@@ -39,6 +41,8 @@ func (w *Window) livePinConfig() app.LivePinConfig {
 		AlwaysOnTop:    w.lpAlwaysOnTopSig.Peek(),
 		FollowSpaces:   w.lpAlwaysOnTopSig.Peek(),
 		AutoHide:       w.lpAutoHide.Peek(),
+		ShowPill:       w.lpShowPill.Peek(),
+		ArrangeCorner:  w.lpArrangeCorner.Peek(),
 		AdaptiveScale:  w.lpAdaptiveScale.Peek(),
 		MaxConcurrent:  w.lpMaxConcurrent.Peek(),
 		L2Space:        w.lpL2Space.Peek(),
@@ -77,6 +81,19 @@ func (w *Window) livePinSection() {
 						return fmt.Sprintf("%.0f pt", w.lpCornerRadius.Get())
 					}).Style(s.FontSize(12), s.TextColor(tk.TextSecondary), s.Width(44), s.TextAlign(s.End), s.FontFeatures("tnum"), s.NoShrink(true))
 				})
+			})
+			w.rowDivider()
+			w.plainRow(w.tr(i18n.SettingsLivePinArrangeCorner), "", func() {
+				w.inlineSelect(w.lpArrangeCorner, []selectOption{
+					{app.LivePinTopLeft, i18n.SettingsLivePinTopLeft},
+					{app.LivePinTopRight, i18n.SettingsLivePinTopRight},
+					{app.LivePinBottomLeft, i18n.SettingsLivePinBottomLeft},
+					{app.LivePinBottomRight, i18n.SettingsLivePinBottomRight},
+				}, 150)
+			})
+			w.rowDivider()
+			w.plainRow(w.tr(i18n.SettingsLivePinShowPill), w.tr(i18n.SettingsLivePinPillHint), func() {
+				choice.Switch(w.lpShowPill, choice.SwitchProps{Size: theme.Small})
 			})
 			w.rowDivider()
 			w.plainRow(w.tr(i18n.SettingsLivePinAlwaysOnTop), "", func() {
@@ -124,6 +141,8 @@ func (w *Window) livePinSection() {
 				w.lpCornerRadius.Set(def.CornerRadius)
 				w.lpAlwaysOnTopSig.Set(def.AlwaysOnTop)
 				w.lpAutoHide.Set(def.AutoHide)
+				w.lpShowPill.Set(def.ShowPill)
+				w.lpArrangeCorner.Set(def.ArrangeCorner)
 				w.lpAdaptiveScale.Set(def.AdaptiveScale)
 				w.lpMaxConcurrent.Set(def.MaxConcurrent)
 				w.lpL2Space.Set(def.L2Space)

@@ -62,7 +62,7 @@ These builds are ad-hoc signed. If an artifact has expired or you need a build f
 
 ## Usage
 
-Open Kairo and look for its icon in the menu bar. In **Preferences → Permissions**, grant **Screen Recording** to capture the screen and **Accessibility** to translate text selected in other apps.
+Open Kairo and look for its icon in the menu bar. In **Preferences → General → Permissions**, grant **Screen Recording** to capture the screen and **Accessibility** to translate text selected in other apps.
 
 **Launch at Login:** Open Kairo from Applications, enable **Launch at Login** in **Preferences → General**, then click **Save**. Click **Open Login Items…** to review or approve Kairo in System Settings. The switch refreshes when you return to Preferences.
 
@@ -108,9 +108,9 @@ Press **⌥ 1** and drag over a region. Choose **OCR** to extract text, locally 
 
 Use **More Tools** to hide the watermark for this capture or spotlight multiple areas. Duplicate a selected annotation with ⌘ D or copy and paste it inside the canvas with ⌘ C / ⌘ V. In a capture, editor or pin, ⌘ S opens Save As. Hold ⌥ to drag a PNG from a pin's upper-right corner. Enable the quick action card in Output preferences to edit, pin or reveal a saved file in Finder.
 
-**Image upload:** In **Preferences → Image Upload**, enable uploads, configure S3 or a custom JavaScript uploader, and save. Leave the endpoint blank for AWS S3, or enter the S3 API endpoint for R2, B2 or MinIO. Set the bucket, optional prefix, region (`auto` for R2), access key and secret. Choose **Copy and Upload** in the capture toolbar. Copy alone never uploads.
+**Image upload:** In **Preferences → Output & Upload → Image Upload**, enable uploads, configure S3 or a custom JavaScript uploader, and save. Leave the endpoint blank for AWS S3, or enter the S3 API endpoint for R2, B2 or MinIO. Set the bucket, optional prefix, region (`auto` for R2), access key and secret. Choose **Copy and Upload** in the capture toolbar. Copy alone never uploads.
 
-**Back up settings:** In **Preferences → Backup**, select groups and click **Export** to write your saved settings to a `.kairo` file. To restore, click **Choose**, confirm the groups, review the settings and click **Save**. Backups exclude API keys, custom speech scripts, and image upload settings. On a new Mac, re-enter keys and check your output folders.
+**Back up settings:** In **Preferences → General → Backup**, select groups and click **Export** to write your saved settings to a `.kairo` file. To restore, click **Choose**, confirm the groups, review the settings and click **Save**. Backups exclude API keys, custom speech scripts, and image upload settings. On a new Mac, re-enter keys and check your output folders.
 
 **Pin shortcuts:** `F` centers and fits the pin to the screen, `O` toggles 55% opacity for comparison, and `P` toggles click-through. Use `R` to rotate, `H` to flip horizontally, `E` to edit, `T` for OCR, `Y` to translate, and `⌘ S` to save. Choose **Restore Mouse Interaction** in the menu bar to make pins clickable again.
 
@@ -127,7 +127,11 @@ Use **More Tools** to hide the watermark for this capture or spotlight multiple 
 | `⌥ H` | Hide or show all pins |
 | `⌥ L` | Live Pin source picker |
 
-**Live Pin** keeps a window, region or display refreshing above other windows with GPU zero-copy rendering. Pins sharing one source reuse a single capture stream; pause every pin to stop capture. Opacity affects the live image only — the status pill and hover toolbar stay crisp. **Freeze to Pin** sends the current frame to the static pin pipeline for OCR, translation and annotation. Configure defaults under **Preferences → Capture & Output → Live Pin**. Protected (DRM) content may appear black; that is a macOS system limit.
+**Live Pin** keeps a window, region or display refreshing above other windows with GPU zero-copy rendering. Pins sharing one source reuse a single capture stream; pause every pin to stop capture. Opacity affects the live image only — the status pill and hover toolbar stay crisp. **Freeze to Pin** sends the current frame to the static pin pipeline for OCR, translation and annotation. Configure defaults under **Preferences → Pins & Live Pins → Live Pin**. Protected (DRM) content may appear black; that is a macOS system limit.
+
+- **Auto-arrange Corner** lets you choose any screen corner (default: top right). Click Auto-arrange on a pin to arrange all visible, unlocked pins on that pin’s display.
+- **Show LIVE Badge by Default** applies to new pins. Use the eye button to toggle the badge on an individual pin. Pause, reconnection and source closure notices remain visible even with the badge off.
+- **Click-through** sends clicks to the window underneath. Choose **Restore Mouse Interaction** in the menu bar to turn it off. The toolbar shows the jump button only when it can locate the app that owns the source window.
 
 In **Preferences → Shortcuts**, optionally bind recapture, scrolling capture, area recording, full-screen copy, a five-second timer, the shelf and typed translation. **Record Area** in the menu bar or its shortcut brings an existing recorder or clip editor to the front. Otherwise, select an area to review recording options. Reassign unavailable keys or retry registration. During capture, tap `Shift` to cycle HEX, RGB, HSL and HSV. Press `C` to copy the value or `P` to pin a color card.
 
@@ -135,9 +139,9 @@ In **Preferences → Shortcuts**, optionally bind recapture, scrolling capture, 
 
 Choose **Type to Translate** from the menu bar or edit the original text from a translation result. Return starts a new line; ⌘ Return submits.
 
-1. In **Preferences → Translate**, choose services and a target language. New installations use Apple offline translation. Download both languages in **System Settings → General → Language & Region → Translation Languages**. Add the system dictionary for single English words. **Auto** translates Chinese to English and other input to Chinese.
+1. In **Preferences → Language Tools → Translate**, choose services and a target language. New installations use Apple offline translation. Download both languages in **System Settings → General → Language & Region → Translation Languages**. Add the system dictionary for single English words. **Auto** translates Chinese to English and other input to Chinese.
 2. Configure OpenAI-compatible models in **AI Models** and add them in **Translate**. Kairo uses one model at a time, starting with the first enabled model that supports the input. When several are available, click anywhere in the **Provider / Model** header above the translation to switch services and translate again. Changing the target language keeps the selected model. Switching back to a previous language reuses completed results in the same session. **Replace selection** is available for editable selections that support macOS Accessibility. If verification fails, copy the translation instead.
-3. In **Text to Speech**, choose macOS, Edge TTS, OpenAI, Gemini, Volcengine, or a custom JavaScript provider. Kairo falls back to macOS speech if online synthesis fails.
+3. In **Language Tools → Text to Speech**, choose macOS, Edge TTS, OpenAI, Gemini, Volcengine, or a custom JavaScript provider. Kairo falls back to macOS speech if online synthesis fails.
 
 ### Privacy and storage
 
@@ -168,6 +172,8 @@ open build/Kairo.app
 ```
 
 The build compiles the Swift bridge and Go executable, assembles `build/Kairo.app`, and verifies its ad-hoc signature.
+
+Packaging a DMG on Apple Silicon also requires Python 3 and XZ Utils 5.4 or newer (`brew install xz`). After building, run `bash .github/scripts/package-macos.sh`. The script mounts the image, checks the app contents, signature and Applications link, and enforces a 7,482,286-byte limit on the final DMG. Only changes to the original artwork require Pillow and imagequant: run `python3 scripts/brand.py` to refresh the bundled assets.
 
 ## Releases
 

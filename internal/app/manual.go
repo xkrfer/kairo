@@ -14,6 +14,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	"github.com/xkrfer/kairo/internal/bridge"
 	"github.com/xkrfer/kairo/internal/i18n"
+	"github.com/xkrfer/kairo/internal/layout"
 	"github.com/xkrfer/kairo/internal/spacing"
 )
 
@@ -188,12 +189,12 @@ func manualViewWithTarget(initial, targetLabel string, tr func(i18n.Key) string,
 					cardShadow,
 				).Children(func() {
 					ui.Box().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(8, 4, 4, 4)).Children(func() {
-						field.TextArea(text, field.TextAreaProps{
+						layout.Configure(field.TextArea(text, field.TextAreaProps{
 							Variant:     field.InputBorderless,
 							MinRows:     5,
 							MaxRows:     6,
 							Placeholder: zhEn("输入或粘贴需要翻译的文本…", "Type or paste text to translate…"),
-						}).Style(s.Width(s.Fill), s.Height(s.Fill), s.FontSize(14), s.LineHeight(1.55)).AutoFocus()
+						}), tk).Style(s.Width(s.Fill), s.Height(s.Fill), s.FontSize(14), s.LineHeight(1.55)).AutoFocus()
 					})
 					// Subtle inside-card footer: char count + quick clear.
 					ui.Row().Style(

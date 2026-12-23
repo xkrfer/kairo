@@ -233,7 +233,9 @@ struct LivePinToolbarState: Equatable {
     func refreshPill() {
         guard let pill else { return }
         pill.alphaValue = 1.0
-        pill.isHidden = !state.showPill
+        // Hiding the LIVE badge must never make a stale frame look live.
+        pill.isHidden = !state.showPill && !state.paused && !state.sourceLost && state.reconnectingAttempt == 0
+        pillFPSField?.isHidden = !state.showPill
         let text = pillText()
         pillLabelText = text
         pillTextField?.stringValue = text
@@ -434,7 +436,8 @@ struct LivePinToolbarState: Equatable {
             tip: arrangeTip, target: self, action: #selector(arrangeAll))
         attachTooltip(arrangeBtn, tip: arrangeTip)
 
-        let throughTip = state.clickThrough ? (zh ? "关闭鼠标穿透" : "Disable click-through") : (zh ? "鼠标穿透（操作下方窗口）" : "Click-through")
+        let throughTip = state.clickThrough ? (zh ? "关闭鼠标穿透" : "Disable click-through")
+            : (zh ? "鼠标穿透：操作下方窗口" : "Click-through: interact with the window underneath")
         let throughBtn = StudioButton(
             variant: .ghostIcon, title: throughTip, icon: .pointer, iconSize: 15,
             tip: throughTip, target: self, action: #selector(toggleThrough))
@@ -448,11 +451,18 @@ struct LivePinToolbarState: Equatable {
         if state.followSpaces { spacesBtn.activeTint = .controlAccentColor }
         attachTooltip(spacesBtn, tip: spacesTip)
 
-        let jumpTip = zh ? "跳转并激活源窗口" : "Jump to source window"
-        let jumpBtn = StudioButton(
-            variant: .ghostIcon, title: jumpTip, icon: .external, iconSize: 15,
-            tip: jumpTip, target: self, action: #selector(jumpToSource))
-        attachTooltip(jumpBtn, tip: jumpTip)
+        var controls: [NSView] = [
+            pauseBtn, freezeBtn, fpsBtn, opacityBtn, pillBtn,
+            StudioChrome.divider(), lockBtn, arrangeBtn, throughBtn, spacesBtn,
+        ]
+        if anchorPanel?.sourceApplication != nil {
+            let jumpTip = zh ? "跳转并激活源窗口" : "Jump to source window"
+            let jumpBtn = StudioButton(
+                variant: .ghostIcon, title: jumpTip, icon: .external, iconSize: 15,
+                tip: jumpTip, target: self, action: #selector(jumpToSource))
+            attachTooltip(jumpBtn, tip: jumpTip)
+            controls.append(jumpBtn)
+        }
 
         let closeTip = zh ? "关闭此浮窗" : "Close live pin"
         let closeBtn = StudioButton(
@@ -460,11 +470,7 @@ struct LivePinToolbarState: Equatable {
             tip: closeTip, target: self, action: #selector(closePin))
         attachTooltip(closeBtn, tip: closeTip)
 
-        let stack = NSStackView(views: [
-            pauseBtn, freezeBtn, fpsBtn, opacityBtn, pillBtn,
-            StudioChrome.divider(), lockBtn, arrangeBtn, throughBtn, spacesBtn, jumpBtn,
-            StudioChrome.divider(), closeBtn,
-        ])
+        let stack = NSStackView(views: controls + [StudioChrome.divider(), closeBtn])
         stack.orientation = .horizontal
         stack.alignment = .centerY
         stack.spacing = 4

@@ -13,6 +13,7 @@ import (
 	"github.com/xkrfer/kairo/internal/app"
 	"github.com/xkrfer/kairo/internal/i18n"
 	"github.com/xkrfer/kairo/internal/intel/tts"
+	"github.com/xkrfer/kairo/internal/layout"
 )
 
 type serviceDraft struct {
@@ -193,6 +194,6 @@ func (w *Window) speechService(provider string, d serviceDraft) {
 	})
 	if provider == tts.Custom {
 		w.cardFooter(i18n.SettingsSpeechScript)
-		field.TextArea(d.script, field.TextAreaProps{Placeholder: tts.ExampleScript, MinRows: 8, MaxRows: 18}).Style(s.Font("monospace"), s.FontSize(12), s.Width(s.Fill))
+		layout.Configure(field.TextArea(d.script, field.TextAreaProps{Placeholder: tts.ExampleScript, MinRows: 8, MaxRows: 18}), nil).Style(s.Font("monospace"), s.FontSize(12), s.Width(s.Fill))
 	}
 }

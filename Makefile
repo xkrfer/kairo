@@ -5,8 +5,7 @@ CONTENTS_DIR := $(APP_BUNDLE)/Contents
 MACOS_DIR := $(CONTENTS_DIR)/MacOS
 FRAMEWORKS_DIR := $(CONTENTS_DIR)/Frameworks
 RESOURCES_DIR := $(CONTENTS_DIR)/Resources
-ICONSET := $(BUILD_DIR)/$(APP_NAME).iconset
-APP_ICON := $(BUILD_DIR)/$(APP_NAME).icns
+APP_ICON := assets/brand/$(APP_NAME).icns
 NATIVE_DIR := native/macos
 NATIVE_LIB := libkairo_macos.dylib
 NATIVE_STAGE := $(BUILD_DIR)/native/$(NATIVE_LIB)
@@ -25,23 +24,17 @@ native:
 	@mkdir -p $(BUILD_DIR)/native
 	@BIN_DIR="$$(cd $(NATIVE_DIR) && $(SWIFT_BUILD) build $(SWIFT_BUILD_FLAGS) -c release --show-bin-path)"; \
 		cp "$$BIN_DIR/$(NATIVE_LIB)" "$(NATIVE_STAGE)"
-	# Remove debug symbols containing absolute build paths before signing.
-	strip -S "$(NATIVE_STAGE)"
+	# Drop debug and local symbols, keeping the bridge's exported entry points.
+	strip -S -x "$(NATIVE_STAGE)"
 	install_name_tool -id @rpath/$(NATIVE_LIB) "$(NATIVE_STAGE)"
 
 build: build-app
 
-$(APP_ICON): assets/brand/app-icon.png
-	mkdir -p "$(ICONSET)"
-	@set -e; for size in 16 32 128 256 512; do \
-		base="$(ICONSET)/icon_$${size}x$${size}"; \
-		sips -s format png -Z $$size "$<" --out "$$base.png" >/dev/null; \
-		sips -s format png -Z $$((size * 2)) "$<" --out "$$base@2x.png" >/dev/null; \
-	done
-	iconutil -c icns "$(ICONSET)" -o "$@"
+# Preserve inlining in hot standard packages, reduce inline metadata elsewhere.
+RELEASE_GOFLAGS := -gcflags=all=-l -gcflags=runtime/...= -gcflags=internal/...= -gcflags=image/...= -gcflags=crypto/...=
 
 build-app: native $(APP_ICON)
-	CGO_ENABLED=0 $(GO) build -tags mygo_noinspector -trimpath -ldflags="-s -w" -o $(BUILD_DIR)/$(APP_NAME) ./cmd/kairo
+	CGO_ENABLED=0 $(GO) build -tags mygo_noinspector -trimpath $(RELEASE_GOFLAGS) -ldflags="-s -w -funcalign=4" -o $(BUILD_DIR)/$(APP_NAME) ./cmd/kairo
 	rm -rf "$(APP_BUNDLE)"
 	mkdir -p "$(MACOS_DIR)" "$(FRAMEWORKS_DIR)" "$(RESOURCES_DIR)"
 	cp "$(BUILD_DIR)/$(APP_NAME)" "$(MACOS_DIR)/$(APP_NAME)"

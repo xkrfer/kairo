@@ -372,6 +372,13 @@ func FormatSaveFilename(template string, now time.Time) string {
 // UploadConfig is local to this installation and excluded from backups.
 type UploadConfig = upload.Config
 
+const (
+	LivePinTopLeft     = "topLeft"
+	LivePinTopRight    = "topRight"
+	LivePinBottomLeft  = "bottomLeft"
+	LivePinBottomRight = "bottomRight"
+)
+
 // LivePinConfig holds Live Pin defaults persisted under the `livePin`
 // key. Out-of-range values normalize on load and save.
 type LivePinConfig struct {
@@ -381,6 +388,8 @@ type LivePinConfig struct {
 	AlwaysOnTop    bool    `json:"alwaysOnTop"`    // default true
 	FollowSpaces   bool    `json:"followSpaces"`   // default true
 	AutoHide       bool    `json:"autoHide"`       // default true
+	ShowPill       bool    `json:"showPill"`       // new pins only
+	ArrangeCorner  string  `json:"arrangeCorner"`  // next auto-arrange
 	AdaptiveScale  bool    `json:"adaptiveScale"`  // default true
 	MaxConcurrent  int     `json:"maxConcurrent"`  // 1..12, default 6
 	L2Space        bool    `json:"l2Space"`        // fixed-Space SkyLight capture, default true
@@ -392,6 +401,7 @@ func DefaultLivePinConfig() LivePinConfig {
 	return LivePinConfig{
 		DefaultFPS: 15, DefaultOpacity: 1.0, CornerRadius: 10,
 		AlwaysOnTop: true, FollowSpaces: true, AutoHide: true,
+		ShowPill: true, ArrangeCorner: LivePinTopRight,
 		AdaptiveScale: true, MaxConcurrent: 6,
 		L2Space: true, L2Occlusion: true,
 	}
@@ -408,6 +418,11 @@ func ValidLivePinFPS(fps int) bool {
 
 func sanitizeLivePinConfig(c LivePinConfig) LivePinConfig {
 	def := DefaultLivePinConfig()
+	switch c.ArrangeCorner {
+	case LivePinTopLeft, LivePinTopRight, LivePinBottomLeft, LivePinBottomRight:
+	default:
+		c.ArrangeCorner = def.ArrangeCorner
+	}
 	if !ValidLivePinFPS(c.DefaultFPS) {
 		c.DefaultFPS = def.DefaultFPS
 	}

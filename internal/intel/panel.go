@@ -1258,7 +1258,7 @@ func (p *ResultPanel) resultCard(tk *theme.Tokens) {
 					p.body.Set(v)
 					p.actionText.Set(v)
 				})
-				ta.Style(
+				layout.Configure(ta.Element, tk).Style(
 					s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(s.Fill),
 					s.FontSize(resultFontSize), s.LineHeight(1.65),
 					s.TextColor(tk.Text), s.Background(tk.FillQuaternary),

@@ -26,6 +26,26 @@ func TestLivePinCapabilitiesShape(t *testing.T) {
 	}
 }
 
+func TestLivePinArrangeCornerAndHiddenBadge(t *testing.T) {
+	show := false
+	raw, err := json.Marshal(LivePinCreateRequest{Kind: "display", DisplayID: 1, ShowPill: &show})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || string(fields["showPill"]) != "false" {
+		t.Fatalf("explicitly hidden badge missing from payload: %s (%v)", raw, err)
+	}
+	if _, err := loadNativeLibrary(); err != nil {
+		t.Skipf("native library unavailable: %v", err)
+	}
+	for _, corner := range []string{"bottomLeft", "topRight"} {
+		if err := LivePinSetArrangeCorner(corner); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestLivePinListDecodes(t *testing.T) {
 	list, err := LivePinListJSON()
 	if err != nil {

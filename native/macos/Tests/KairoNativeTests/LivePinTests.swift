@@ -473,6 +473,59 @@ func makeQuadrantPixelBuffer(width: Int, height: Int) -> CVPixelBuffer {
 
 // MARK: - Tooltips, LIVE pill toggle, lock & auto-arrange
 
+@MainActor @Test func livePinHiddenBadgeStillWarnsAboutStaleFrames() throws {
+    let manager = LivePinManager()
+    let data = Data(#"{"kind":"window","windowID":902,"showPill":false}"#.utf8)
+    let request = try JSONDecoder().decode(LivePinCreateRequest.self, from: data)
+    let panel = manager.makePanel(request: request, sourceKey: .window(902))
+    defer { manager.closeAll() }
+    let pill = try #require(panel.pinToolbar.pill)
+    #expect(pill.isHidden)
+    panel.setLocked(true)
+    #expect(pill.isHidden)
+    panel.setPaused(true)
+    #expect(!pill.isHidden)
+    #expect(panel.pinToolbar.pillLabelText == "已暂停")
+    #expect(panel.pinToolbar.pillFPSField?.isHidden == true)
+    panel.setPaused(false)
+    #expect(pill.isHidden)
+    panel.lifecycle = .reconnecting(attempt: 2)
+    #expect(!pill.isHidden)
+    panel.lifecycle = .live
+    #expect(pill.isHidden)
+    panel.setShowPill(true)
+    #expect(!pill.isHidden)
+    #expect(panel.pinToolbar.pillFPSField?.isHidden == false)
+    let second = manager.makePanel(request: request, sourceKey: .window(902))
+    #expect(second.pinToolbar.pill?.isHidden == true)
+    second.enterSourceLost()
+    #expect(second.pinToolbar.pill?.isHidden == false)
+    #expect(second.pinToolbar.pillLabelText == "来源已关闭")
+}
+
+@MainActor @Test func livePinClickThroughIndependentOfJumpTarget() {
+    let manager = LivePinManager()
+    defer { manager.closeAll() }
+    let sources: [(String, LivePinSourceKey)] = [
+        ("window", .window(UInt32.max)), ("window_region", .window(UInt32.max)),
+        ("display", .display(1)), ("display_region", .display(1)),
+        ("display_region", .space(spaceID: 1, x: 0, y: 0, w: 320, h: 200)),
+    ]
+    for (kind, key) in sources {
+        let panel = manager.makePanel(request: LivePinCreateRequest(kind: kind), sourceKey: key)
+        panel.pinToolbar.show(anchor: panel)
+        let views = panel.pinToolbar.panel.contentView?.subviews.flatMap { $0.subviews } ?? []
+        let tips = views.compactMap { $0.toolTip }
+        #expect(tips.contains("鼠标穿透：操作下方窗口"))
+        #expect(!tips.contains("跳转并激活源窗口"))
+        panel.setClickThrough(true)
+        #expect(panel.ignoresMouseEvents)
+        manager.resetClickThrough()
+        #expect(!panel.ignoresMouseEvents)
+        manager.closePin(panel.pinID)
+    }
+}
+
 @MainActor @Test func livePinToolbarTooltipsAndPillToggle() throws {
     let manager = LivePinManager()
     var request = LivePinCreateRequest(kind: "window", windowID: 901)
@@ -532,6 +585,49 @@ func makeQuadrantPixelBuffer(width: Int, height: Int) -> CVPixelBuffer {
     p1.setLocked(false)
     #expect(p1.isMovable && p1.isMovableByWindowBackground)
     #expect(p1.styleMask.contains(.resizable))
+}
+
+@MainActor @Test func livePinArrangeCornerBridgeUpdatesSharedPreference() {
+    let manager = LivePinManager.shared
+    let original = manager.arrangeCorner
+    defer { manager.arrangeCorner = original }
+    for corner in LivePinArrangeCorner.allCases {
+        corner.rawValue.withCString { kairo_live_pin_set_arrange_corner($0) }
+        #expect(manager.arrangeCorner == corner)
+    }
+    "invalid".withCString { kairo_live_pin_set_arrange_corner($0) }
+    #expect(manager.arrangeCorner == .topRight)
+}
+
+@Test func livePinAutoLayoutMirrorsOnSecondaryScreen() throws {
+    let visible = CGRect(x: -1280, y: -300, width: 1280, height: 800)
+    for count in [1, 4, 12] {
+        let items = (1...count).map { index in
+            LivePinLayoutItem(id: Int64(index), size: CGSize(width: 420, height: 200),
+                              aspect: index.isMultiple(of: 2) ? 0.5 : 2)
+        }
+        let baseline = LivePinAutoLayout.arrange(items: items, in: visible)
+        let first = try #require(baseline[1])
+        #expect(first.maxX == visible.maxX - 16)
+        #expect(first.maxY == visible.maxY - 16)
+        for corner in LivePinArrangeCorner.allCases {
+            let rects = LivePinAutoLayout.arrange(items: items, in: visible, corner: corner)
+            var placed: [CGRect] = []
+            for item in items {
+                let rect = try #require(rects[item.id])
+                let base = try #require(baseline[item.id])
+                let left = corner == .topLeft || corner == .bottomLeft
+                let bottom = corner == .bottomLeft || corner == .bottomRight
+                #expect(rect.minX == (left ? 2 * visible.midX - base.maxX : base.minX))
+                #expect(rect.minY == (bottom ? 2 * visible.midY - base.maxY : base.minY))
+                #expect(rect.size == base.size)
+                #expect(visible.contains(rect))
+                #expect(abs(rect.width / rect.height - item.aspect) < 0.02)
+                #expect(placed.allSatisfy { !$0.intersects(rect) })
+                placed.append(rect)
+            }
+        }
+    }
 }
 
 @Test func livePinAutoLayoutTilesWithoutOverlapAndPreservesAspect() throws {

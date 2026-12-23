@@ -3,7 +3,7 @@ package brand
 
 import _ "embed"
 
-//go:embed logo.png
+//go:embed logo-128.png
 var LogoPNG []byte
 
 //go:embed tray.png

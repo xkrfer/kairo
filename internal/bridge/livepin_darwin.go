@@ -29,6 +29,7 @@ var (
 	livePinResetClickThroughFn   func()
 	livePinCloseAllFn            func()
 	livePinArrangeFn             func()
+	livePinSetArrangeCornerFn    func(string)
 	livePinListJSONFn            func() unsafe.Pointer
 	livePinCapabilitiesJSONFn    func() unsafe.Pointer
 	livePinSetCallbacksFn        func(onState, onFreeze uintptr)
@@ -58,6 +59,7 @@ func bindLivePinSymbols(lib *nativeLibrary) error {
 		purego.RegisterLibFunc(&livePinResetClickThroughFn, handle, "kairo_live_pin_reset_click_through")
 		purego.RegisterLibFunc(&livePinCloseAllFn, handle, "kairo_live_pin_close_all")
 		purego.RegisterLibFunc(&livePinArrangeFn, handle, "kairo_live_pin_arrange")
+		purego.RegisterLibFunc(&livePinSetArrangeCornerFn, handle, "kairo_live_pin_set_arrange_corner")
 		purego.RegisterLibFunc(&livePinListJSONFn, handle, "kairo_live_pin_list_json")
 		purego.RegisterLibFunc(&livePinCapabilitiesJSONFn, handle, "kairo_live_pin_capabilities_json")
 		purego.RegisterLibFunc(&livePinSetCallbacksFn, handle, "kairo_live_pin_set_callbacks")
@@ -310,6 +312,19 @@ func LivePinCloseAll() error {
 		return err
 	}
 	livePinCloseAllFn()
+	return nil
+}
+
+// LivePinSetArrangeCorner changes the next arrangement without moving any pins.
+func LivePinSetArrangeCorner(corner string) error {
+	lib, err := loadNativeLibrary()
+	if err != nil {
+		return err
+	}
+	if err := bindLivePinOnce(lib); err != nil {
+		return err
+	}
+	livePinSetArrangeCornerFn(corner)
 	return nil
 }
 

@@ -29,13 +29,15 @@ func TestLivePinSectionRendersAndSaves(t *testing.T) {
 	w.lpFPS.Set("30")
 	w.lpOpacity.Set(0.5)
 	w.lpCornerRadius.Set(12)
+	w.lpShowPill.Set(false)
+	w.lpArrangeCorner.Set(app.LivePinBottomRight)
 	w.lpMaxConcurrent.Set(4)
 	w.lpL2Space.Set(false)
 	w.lpL2Occlusion.Set(true)
 
-	v := ui.NewTester(func() { w.livePinSection() }, 760, 560)
+	v := ui.NewTester(func() { w.livePinSection() }, 760, 800)
 	defer v.Close()
-	for _, text := range []string{"默认帧率", "默认画面不透明度", "浮窗圆角半径", "最大并发浮窗数", "启用固定桌面（Space）浮窗", "保持源窗口后台渲染"} {
+	for _, text := range []string{"默认帧率", "默认画面不透明度", "浮窗圆角半径", "自动排版位置", "右下角", "默认显示 LIVE 标签", "最大并发浮窗数", "启用固定桌面（Space）浮窗", "保持源窗口后台渲染"} {
 		if !v.HasText(text) {
 			t.Fatalf("live pin section missing %q; texts=%v", text, v.Texts())
 		}
@@ -55,7 +57,7 @@ func TestLivePinSectionRendersAndSaves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.LivePin.DefaultFPS != 30 || loaded.LivePin.MaxConcurrent != 4 {
+	if loaded.LivePin.DefaultFPS != 30 || loaded.LivePin.MaxConcurrent != 4 || loaded.LivePin.ShowPill || loaded.LivePin.ArrangeCorner != app.LivePinBottomRight {
 		t.Fatalf("saved livePin = %+v", loaded.LivePin)
 	}
 	_ = saved

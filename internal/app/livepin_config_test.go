@@ -17,6 +17,9 @@ func TestLivePinConfigNormalizationBreakCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	lp := cfg.LivePin
+	if lp.ArrangeCorner != LivePinTopRight || !lp.ShowPill {
+		t.Fatalf("missing settings should preserve legacy appearance: %+v", lp)
+	}
 	if lp.DefaultFPS != 15 || lp.DefaultOpacity != 1.0 || lp.CornerRadius != 10 || lp.MaxConcurrent != 12 {
 		t.Fatalf("normalized livePin = %+v", lp)
 	}
@@ -50,11 +53,22 @@ func TestLivePinConfigDefaultsAndExplicitValues(t *testing.T) {
 	in.LivePin = LivePinConfig{
 		DefaultFPS: 30, DefaultOpacity: 0.5, CornerRadius: 12,
 		AlwaysOnTop: false, FollowSpaces: false, AutoHide: false,
+		ArrangeCorner: LivePinBottomLeft, ShowPill: false,
 		AdaptiveScale: false, MaxConcurrent: 3,
 	}
 	out := NormalizeConfig(in)
 	if out.LivePin != in.LivePin {
 		t.Fatalf("valid livePin changed: %+v -> %+v", in.LivePin, out.LivePin)
+	}
+	for _, corner := range []string{LivePinTopLeft, LivePinTopRight, LivePinBottomLeft, LivePinBottomRight} {
+		in.LivePin.ArrangeCorner = corner
+		if got := NormalizeConfig(in).LivePin.ArrangeCorner; got != corner {
+			t.Fatalf("normalized %q to %q", corner, got)
+		}
+	}
+	in.LivePin.ArrangeCorner = "unknown"
+	if got := NormalizeConfig(in).LivePin.ArrangeCorner; got != LivePinTopRight {
+		t.Fatalf("invalid corner fell back to %q", got)
 	}
 	legacy := NormalizeConfig(Config{LivePin: LivePinConfig{}})
 	if legacy.LivePin.MaxConcurrent != 6 || legacy.LivePin.DefaultFPS != 15 {

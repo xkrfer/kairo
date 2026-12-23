@@ -36,6 +36,7 @@ struct LivePinCreateRequest: Decodable {
     var maxConcurrent: Int?
     var adaptiveScale: Bool?
     var autoHide: Bool?
+    var showPill: Bool?
     var chinese: Bool?
     var l2Space: Bool?
     var l2Occlusion: Bool?
@@ -217,6 +218,7 @@ enum LivePinLifecycle: Equatable {
         alwaysOnTop = request.alwaysOnTop ?? true
         chinese = request.chinese ?? true
         autoHide = request.autoHide ?? true
+        showPill = request.showPill ?? true
         // Go sends CG top-left logical coords; AppKit windows are
         // bottom-left on the primary display. Convert before creating.
         let pinW = max(160, request.pinWidth ?? 480)
@@ -480,22 +482,18 @@ enum LivePinLifecycle: Equatable {
         })
     }
 
+    // Resolve only this window, both when presenting the action and when invoking it.
+    var sourceApplication: NSRunningApplication? {
+        guard !stopped, lifecycle != .sourceLost, case .window(let windowID) = sourceKey,
+              let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, windowID) as? [[String: Any]],
+              let pid = info.first?[kCGWindowOwnerPID as String] as? pid_t, pid != getpid(),
+              let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated,
+              app.activationPolicy != .prohibited else { return nil }
+        return app
+    }
+
     func jumpToSource() {
-        guard !stopped else { return }
-        switch sourceKey {
-        case .window(let windowID):
-            // Activate the owning application (public API). No window title
-            // or content is read or logged.
-            let ownPID = getpid()
-            if let info = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]],
-               let entry = info.first(where: { ($0[kCGWindowNumber as String] as? Int) == Int(windowID) }),
-               let pid = entry[kCGWindowOwnerPID as String] as? Int, pid != Int(ownPID),
-               let app = NSRunningApplication(processIdentifier: pid_t(pid)) {
-                app.activate()
-            }
-        case .display, .space:
-            break
-        }
+        sourceApplication?.activate()
     }
 
     var acceptsFrames: Bool {
@@ -722,6 +720,7 @@ public typealias LivePinFreezePin = @convention(c) (
     var maxConcurrent = 6
     var allHidden = false
     var adaptiveScale = true
+    var arrangeCorner: LivePinArrangeCorner = .topRight
 
     func panel(forID id: Int64) -> LivePinPanel? { pins[id] }
     func panels(for key: LivePinSourceKey) -> [LivePinPanel] {
@@ -909,9 +908,7 @@ public typealias LivePinFreezePin = @convention(c) (
         notifyStateChange()
     }
 
-    /// Auto-arranges all visible, unlocked live pins neatly along the right
-    /// edge of the target screen's visible frame with zero overlap while
-    /// preserving each pin's aspect ratio. Locked pins stay untouched.
+    /// Pack visible, unlocked pins from the configured corner on the target screen.
     func arrangeAll(on screen: NSScreen? = nil) {
         let unlocked = pins.values
             .filter { !$0.stopped && !$0.hiddenByToggle && !$0.locked }
@@ -925,7 +922,7 @@ public typealias LivePinFreezePin = @convention(c) (
                 size: panel.frame.size,
                 aspect: panel.sourceAspectRatio > 0 ? panel.sourceAspectRatio : (panel.frame.width / max(1, panel.frame.height)))
         }
-        let rects = LivePinAutoLayout.arrange(items: items, in: visibleFrame)
+        let rects = LivePinAutoLayout.arrange(items: items, in: visibleFrame, corner: arrangeCorner)
         for panel in unlocked {
             guard let target = rects[panel.pinID] else { continue }
             panel.setFrame(target, display: true, animate: true)
@@ -1025,13 +1022,19 @@ struct LivePinLayoutItem {
     var aspect: CGFloat
 }
 
+enum LivePinArrangeCorner: String, CaseIterable {
+    case topLeft, topRight, bottomLeft, bottomRight
+
+    var fromLeft: Bool { self == .topLeft || self == .bottomLeft }
+    var fromTop: Bool { self == .topLeft || self == .topRight }
+}
+
 enum LivePinAutoLayout {
-    /// Arranges live pins cleanly along the right edge of `visibleFrame`
-    /// (top-to-bottom, wrapping leftward into additional columns when needed)
-    /// with zero overlap while preserving each pin's aspect ratio.
+    /// Fill each column away from the chosen corner, then wrap toward the opposite edge.
     static func arrange(
         items: [LivePinLayoutItem],
         in visibleFrame: CGRect,
+        corner: LivePinArrangeCorner = .topRight,
         margin: CGFloat = 16,
         gap: CGFloat = 12
     ) -> [Int64: CGRect] {
@@ -1044,41 +1047,33 @@ enum LivePinAutoLayout {
         let cols = max(1, Int(ceil(Double(items.count) / 3.0)))
         let rowsPerCol = Int(ceil(Double(items.count) / Double(cols)))
 
-        let maxColW = min(460, max(180, (availW - CGFloat(cols - 1) * gap) / CGFloat(cols)))
-        let maxSlotH = max(120, (availH - CGFloat(rowsPerCol - 1) * gap) / CGFloat(rowsPerCol))
+        let maxColW = min(460, floor((availW - CGFloat(cols - 1) * gap) / CGFloat(cols)))
+        let maxSlotH = floor((availH - CGFloat(rowsPerCol - 1) * gap) / CGFloat(rowsPerCol))
+        guard maxColW >= 1, maxSlotH >= 1 else { return [:] }
 
         // Compute aspect-preserving target sizes capped by each slot.
         let sizes: [(Int64, CGSize)] = items.map { item in
             let aspect = item.aspect > 0 ? item.aspect : max(0.25, item.size.width / max(1, item.size.height))
-            var w = min(max(160, item.size.width), maxColW)
-            var h = w / aspect
-            if h > maxSlotH {
-                h = maxSlotH
-                w = h * aspect
-                if w > maxColW {
-                    w = maxColW
-                    h = w / aspect
-                }
-            }
-            return (item.id, CGSize(width: max(120, w.rounded()), height: max(90, h.rounded())))
+            let w = min(max(160, item.size.width, 90 * aspect), maxColW, maxSlotH * aspect)
+            return (item.id, CGSize(width: max(1, w.rounded()), height: max(1, (w / aspect).rounded())))
         }
 
-        // Pack right-to-left columns, top-to-bottom inside each column.
+        // Measure offsets from the screen edges, including for displays with negative origins.
         var result: [Int64: CGRect] = [:]
-        var colRightX = visibleFrame.maxX - margin
+        var offsetX = margin
         var idx = 0
         while idx < sizes.count {
             let sliceEnd = min(idx + rowsPerCol, sizes.count)
             let colItems = sizes[idx..<sliceEnd]
             let colWidth = colItems.map(\.1.width).max() ?? maxColW
-            var cursorTopY = visibleFrame.maxY - margin
+            var offsetY = margin
             for (id, sz) in colItems {
-                let x = max(visibleFrame.minX + margin, colRightX - sz.width)
-                let y = max(visibleFrame.minY + margin, cursorTopY - sz.height)
+                let x = corner.fromLeft ? visibleFrame.minX + offsetX : visibleFrame.maxX - offsetX - sz.width
+                let y = corner.fromTop ? visibleFrame.maxY - offsetY - sz.height : visibleFrame.minY + offsetY
                 result[id] = CGRect(x: x.rounded(), y: y.rounded(), width: sz.width, height: sz.height)
-                cursorTopY = y - gap
+                offsetY += sz.height + gap
             }
-            colRightX -= colWidth + gap
+            offsetX += colWidth + gap
             idx = sliceEnd
         }
         return result

@@ -25,6 +25,7 @@ type LivePinCreateRequest struct {
 	MaxConcurrent int     `json:"maxConcurrent,omitempty"`
 	AdaptiveScale *bool   `json:"adaptiveScale,omitempty"`
 	AutoHide      *bool   `json:"autoHide,omitempty"`
+	ShowPill      *bool   `json:"showPill,omitempty"`
 	Chinese       *bool   `json:"chinese,omitempty"`
 	L2Space       *bool   `json:"l2Space,omitempty"`
 	L2Occlusion   *bool   `json:"l2Occlusion,omitempty"`

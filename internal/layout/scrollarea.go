@@ -62,12 +62,10 @@ func Configure(el ui.Element, tk *theme.Tokens) ui.Element {
 	if tk == nil {
 		tk = theme.TokensOf()
 	}
-	el = el.ScrollbarStyle(scrollbarStyle(tk))
-
-	// Keep the default overlay behavior: bars appear while the pointer is over
-	// the scroll area or while a thumb is being dragged, then hide on exit.
-	el.KeepScrollbars(false)
-	return el
+	// KeepScrollbars(false) alone still respects macOS's "Always" preference
+	// and flashes after programmatic scrolling. Gate only the indicators.
+	el.ScrollbarStyle(scrollbarStyle(tk)).Scrollbars(false)
+	return el.OnHover(func(inside bool) { el.Scrollbars(inside) })
 }
 
 func scrollbarStyle(tk *theme.Tokens) ui.ScrollbarStyle {

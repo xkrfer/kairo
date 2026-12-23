@@ -115,44 +115,84 @@ type navItem struct {
 
 type navGroup struct {
 	titleKey i18n.Key
-	items    []navItem
+	pages    []navPage
+}
+
+// Each tab keeps its original section ID so history, search and external
+// shortcuts can still open a specific settings screen directly.
+type navPage struct {
+	titleKey i18n.Key
+	tabs     []navItem
+}
+
+func (p navPage) index(section int) int {
+	return slices.IndexFunc(p.tabs, func(tab navItem) bool { return tab.idx == section })
+}
+
+func pageFor(section int) navPage {
+	for _, group := range sidebarGroups {
+		for _, page := range group.pages {
+			if page.index(section) >= 0 {
+				return page
+			}
+		}
+	}
+	return sidebarGroups[0].pages[0]
 }
 
 var sidebarGroups = []navGroup{
 	{
 		titleKey: i18n.SettingsGroupBasics,
-		items: []navItem{
-			{idx: sectionGeneral, labelKey: i18n.SettingsGeneral, icon: lucide.SlidersHorizontal, badgeBg: macSlate, keywords: "general language opacity pin login 通用 语言 贴图 透明度 启动"},
-			{idx: sectionShortcuts, labelKey: i18n.SettingsShortcuts, icon: lucide.Command, badgeBg: macDark, keywords: "shortcuts hotkey keybinding capture 快捷键 截图"},
-			{idx: sectionPermissions, labelKey: i18n.SettingsPermissions, icon: lucide.ShieldCheck, badgeBg: macBlue, keywords: "permissions screen recording accessibility 权限 屏幕录制 辅助功能"},
+		pages: []navPage{
+			{i18n.SettingsGeneral, []navItem{
+				{idx: sectionGeneral, labelKey: i18n.SettingsBasicsTab, icon: lucide.SlidersHorizontal, badgeBg: macSlate, keywords: "general language login appearance 通用 语言 启动 外观"},
+				{idx: sectionPermissions, labelKey: i18n.SettingsPermissions, icon: lucide.ShieldCheck, badgeBg: macBlue, keywords: "permissions screen recording accessibility 权限 屏幕录制 辅助功能"},
+				{idx: sectionBackup, labelKey: i18n.SettingsBackup, icon: lucide.DatabaseBackup, badgeBg: macBlue, keywords: "backup restore export import config 备份 恢复 导出 导入 配置"},
+			}},
+			{i18n.SettingsShortcuts, []navItem{
+				{idx: sectionShortcuts, labelKey: i18n.SettingsShortcuts, icon: lucide.Command, badgeBg: macDark, keywords: "shortcuts hotkey keybinding capture 快捷键 截图"},
+			}},
 		},
 	},
 	{
 		titleKey: i18n.SettingsGroupCapture,
-		items: []navItem{
-			{idx: sectionCapture, labelKey: i18n.SettingsCapture, icon: lucide.Crop, badgeBg: macSky, keywords: "capture background template border mask anchors crosshair hints 截屏 边框 遮罩 锚点 十字线 美化 背景 模板"},
-			{idx: sectionPin, labelKey: i18n.SettingsPin, icon: lucide.Pin, badgeBg: macPink, keywords: "pin shadow opacity thumbnail text image 贴图 阴影 透明度 缩略图 文字转图片"},
-			{idx: sectionOutput, labelKey: i18n.SettingsOutput, icon: lucide.FolderOutput, badgeBg: macGreen, keywords: "output save filename quality format folder config 输出 保存 文件名 路径 配置"},
-			{idx: sectionLivePin, labelKey: i18n.SettingsLivePin, icon: lucide.PictureInPicture2, badgeBg: macBlue, keywords: "live pin picture in picture fps opacity corner adaptive concurrent 实时悬浮 画中画 帧率 不透明度 圆角 并发"},
-			{idx: sectionClipboard, labelKey: i18n.SettingsClipboard, icon: lucide.Clipboard, badgeBg: macPink, keywords: "clipboard history retention ignore apps clear 剪贴板 历史 保留 忽略 清空"},
-			{idx: sectionUpload, labelKey: i18n.SettingsUpload, icon: lucide.CloudUpload, badgeBg: macBlue, keywords: "image upload custom javascript moejs aws s3 r2 cloudflare b2 minio bucket access key secret 图片上传 图床 复制并上传 自定义 脚本 存储桶"},
+		pages: []navPage{
+			{i18n.SettingsCapture, []navItem{
+				{idx: sectionCapture, labelKey: i18n.SettingsCapture, icon: lucide.Crop, badgeBg: macSky, keywords: "capture background template border mask anchors crosshair hints 截屏 边框 遮罩 锚点 十字线 美化 背景 模板"},
+			}},
+			{i18n.SettingsPinsPage, []navItem{
+				{idx: sectionPin, labelKey: i18n.SettingsPin, icon: lucide.Pin, badgeBg: macPink, keywords: "pin shadow opacity thumbnail text image 贴图 阴影 透明度 缩略图 文字转图片"},
+				{idx: sectionLivePin, labelKey: i18n.SettingsLivePin, icon: lucide.PictureInPicture2, badgeBg: macBlue, keywords: "live pin picture in picture fps opacity corner adaptive concurrent auto-arrange badge 实时悬浮 画中画 帧率 不透明度 圆角 并发 自动排版位置 LIVE 标签"},
+			}},
+			{i18n.SettingsOutputPage, []navItem{
+				{idx: sectionOutput, labelKey: i18n.SettingsOutput, icon: lucide.FolderOutput, badgeBg: macGreen, keywords: "output save filename quality format folder config 输出 保存 文件名 路径 配置"},
+				{idx: sectionUpload, labelKey: i18n.SettingsUpload, icon: lucide.CloudUpload, badgeBg: macBlue, keywords: "image upload custom javascript moejs aws s3 r2 cloudflare b2 minio bucket access key secret 图片上传 图床 复制并上传 自定义 脚本 存储桶"},
+			}},
+			{i18n.SettingsClipboard, []navItem{
+				{idx: sectionClipboard, labelKey: i18n.SettingsClipboard, icon: lucide.Clipboard, badgeBg: macPink, keywords: "clipboard history retention ignore apps clear 剪贴板 历史 保留 忽略 清空"},
+			}},
 		},
 	},
 	{
 		titleKey: i18n.SettingsGroupTools,
-		items: []navItem{
-			{idx: sectionModel, labelKey: i18n.SettingsProviders, icon: lucide.Sparkles, badgeBg: macPurple, keywords: "provider model ai openai responses api key 模型 提供商 端点"},
-			{idx: sectionOCR, labelKey: i18n.SettingsOCR, icon: lucide.ScanText, badgeBg: macOrange, keywords: "ocr vision text recognition 识别 文字提取"},
-			{idx: sectionTranslate, labelKey: i18n.SettingsTranslate, icon: lucide.Languages, badgeBg: macTeal, keywords: "translate system target language 翻译 系统翻译 目标语言"},
-			{idx: sectionSpeech, labelKey: i18n.SettingsSpeech, icon: lucide.Volume2, badgeBg: macBlue, keywords: "edge tts openai gemini volcengine moejs voice speech audio 语音 朗读 音色 语速 火山引擎"},
-			{idx: sectionActions, labelKey: i18n.SettingsActions, icon: lucide.WandSparkles, badgeBg: macIndigo, keywords: "actions prompt custom builtin explain summarize 动作 提示词"},
+		pages: []navPage{
+			{i18n.SettingsAIPage, []navItem{
+				{idx: sectionModel, labelKey: i18n.SettingsProviders, icon: lucide.Sparkles, badgeBg: macPurple, keywords: "provider model ai openai responses api key 模型 提供商 端点"},
+				{idx: sectionActions, labelKey: i18n.SettingsActions, icon: lucide.WandSparkles, badgeBg: macIndigo, keywords: "actions prompt custom builtin explain summarize 动作 提示词"},
+			}},
+			{i18n.SettingsLanguagePage, []navItem{
+				{idx: sectionOCR, labelKey: i18n.SettingsOCR, icon: lucide.ScanText, badgeBg: macOrange, keywords: "ocr vision text recognition 识别 文字提取"},
+				{idx: sectionTranslate, labelKey: i18n.SettingsTranslate, icon: lucide.Languages, badgeBg: macTeal, keywords: "translate system target language 翻译 系统翻译 目标语言"},
+				{idx: sectionSpeech, labelKey: i18n.SettingsSpeech, icon: lucide.Volume2, badgeBg: macBlue, keywords: "edge tts openai gemini volcengine moejs voice speech audio 语音 朗读 音色 语速 火山引擎"},
+			}},
 		},
 	},
 	{
 		titleKey: i18n.SettingsGroupOther,
-		items: []navItem{
-			{idx: sectionBackup, labelKey: i18n.SettingsBackup, icon: lucide.DatabaseBackup, badgeBg: macBlue, keywords: "backup restore export import config 备份 恢复 导出 导入 配置"},
-			{idx: sectionAbout, labelKey: i18n.SettingsAbout, icon: lucide.Info, badgeBg: macSky, keywords: "about version update check github license kairo 关于 版本 更新 检查更新"},
+		pages: []navPage{
+			{i18n.SettingsAbout, []navItem{
+				{idx: sectionAbout, labelKey: i18n.SettingsAbout, icon: lucide.Info, badgeBg: macSky, keywords: "about version update check github license kairo 关于 版本 更新 检查更新"},
+			}},
 		},
 	},
 }
@@ -417,6 +457,8 @@ type Window struct {
 	lpCornerRadius   *ui.Signal[float64]
 	lpAlwaysOnTopSig *ui.Signal[bool]
 	lpAutoHide       *ui.Signal[bool]
+	lpShowPill       *ui.Signal[bool]
+	lpArrangeCorner  *ui.Signal[string]
 	lpAdaptiveScale  *ui.Signal[bool]
 	lpMaxConcurrent  *ui.Signal[int]
 	lpL2Space        *ui.Signal[bool]
@@ -685,17 +727,6 @@ func (w *Window) goForward() {
 	if idx == sectionPermissions {
 		w.refreshPermissions()
 	}
-}
-
-func (w *Window) sectionTitleKey(idx int) i18n.Key {
-	for _, group := range sidebarGroups {
-		for _, item := range group.items {
-			if item.idx == idx {
-				return item.labelKey
-			}
-		}
-	}
-	return i18n.SettingsGeneral
 }
 
 func buttonSurfaceRGB(tk *theme.Tokens) [3]uint8 {
@@ -981,6 +1012,8 @@ func (w *Window) trackDraftSignals() {
 		w.lpCornerRadius.Get()
 		w.lpAlwaysOnTopSig.Get()
 		w.lpAutoHide.Get()
+		w.lpShowPill.Get()
+		w.lpArrangeCorner.Get()
 		w.lpAdaptiveScale.Get()
 		w.lpMaxConcurrent.Get()
 		w.lpL2Space.Get()
@@ -1074,6 +1107,32 @@ func (w *Window) view() {
 	})
 }
 
+func (w *Window) navigationRows(group navGroup, query string, active int) []navItem {
+	var rows []navItem
+	for _, page := range group.pages {
+		if query != "" {
+			// A search result goes directly to the matching tab.
+			matchPage := strings.EqualFold(w.tr(group.titleKey), query) || strings.EqualFold(w.tr(page.titleKey), query)
+			for _, tab := range page.tabs {
+				if matchPage || strings.Contains(strings.ToLower(w.tr(tab.labelKey)), query) || strings.Contains(tab.keywords, query) {
+					rows = append(rows, tab)
+				}
+			}
+			continue
+		}
+		row := page.tabs[0]
+		row.labelKey = page.titleKey
+		if page.titleKey == i18n.SettingsLanguagePage {
+			row.icon, row.badgeBg = lucide.Languages, macTeal
+		}
+		if page.index(active) >= 0 {
+			row.idx = active
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
 func (w *Window) sidebar() {
 	tk := theme.TokensOf()
 	ui.Column().Style(
@@ -1104,13 +1163,7 @@ func (w *Window) sidebar() {
 					tk := theme.TokensOf()
 					for _, group := range sidebarGroups {
 						title := w.tr(group.titleKey)
-						matchGroup := q == "" || strings.EqualFold(title, q)
-						var matched []navItem
-						for _, item := range group.items {
-							if matchGroup || strings.Contains(strings.ToLower(w.trNow(item.labelKey)), q) || strings.Contains(item.keywords, q) {
-								matched = append(matched, item)
-							}
-						}
+						matched := w.navigationRows(group, q, active)
 						if len(matched) == 0 {
 							continue
 						}
@@ -1159,6 +1212,41 @@ func (w *Window) sidebarRow(item navItem, active bool) {
 	})
 }
 
+func (w *Window) settingsTabs(tk *theme.Tokens) {
+	// Keep the control mounted across tab changes so arrow-key focus survives.
+	ui.DynamicOn(func() i18n.Key { return pageFor(w.section.Get()).titleKey }, func(title i18n.Key) {
+		page := pageFor(w.section.Peek())
+		if len(page.tabs) < 2 {
+			return
+		}
+		selected := ui.NewSignal(page.index(w.section.Peek()))
+		ui.Watch(w.section.Get, func(section, _ int) {
+			if i := page.index(section); i >= 0 {
+				selected.Set(i)
+			}
+		})
+		ui.Watch(selected.Get, func(i, _ int) {
+			if i >= 0 && i < len(page.tabs) {
+				w.navigate(page.tabs[i].idx)
+			}
+		})
+		ui.Box().Style(s.Width(s.Fill), s.Padding(0, tcPanePadX, 4), s.NoShrink(true)).Children(func() {
+			tabs := ui.SegmentedBase(selected)
+			tabs.Group.Label(w.tr(title)).Style(s.Width(s.Fill), s.Padding(3), s.Gap(3), s.Radius(9), s.Background(tk.BgLayout)).Children(func() {
+				for _, tab := range page.tabs {
+					tabs.Segment().Style(
+						s.Height(tcControlHeight), s.Grow(1), s.Basis(0), s.Radius(7), s.Justify(s.Center), s.Align(s.Center),
+						s.FontSize(13), s.FontWeight(500), s.TextColor(tk.TextSecondary), s.Cursor(s.CursorPointer),
+						s.Hover(s.TextColor(tk.Text)), s.Checked(s.Background(tk.BgElevated), s.TextColor(tk.Text)),
+					).Children(func() {
+						ui.Text(func() string { return w.tr(tab.labelKey) }).Style(s.SingleLine(true))
+					})
+				}
+			})
+		})
+	})
+}
+
 func (w *Window) contentPane() {
 	tk := theme.TokensOf()
 	ui.Column().Style(
@@ -1170,7 +1258,7 @@ func (w *Window) contentPane() {
 			s.Padding(0, tcPanePadX, 0, tcPanePadX), s.Gap(12), s.Align(s.Center),
 		).Children(func() {
 			ui.Text(func() string {
-				return w.tr(w.sectionTitleKey(w.section.Get()))
+				return w.tr(pageFor(w.section.Get()).titleKey)
 			}).Style(s.FontSize(16), s.FontWeight(600), s.TextColor(tk.Text), s.Grow(1), s.SingleLine(true))
 
 			ui.Show(func() bool { return w.saveStatus.Get() != "" }, func() {
@@ -1217,7 +1305,10 @@ func (w *Window) contentPane() {
 			})
 		})
 
-		layout.ScrollArea(layout.ScrollAreaProps{Fade: true}, func() {
+		w.settingsTabs(tk)
+		scroll := ui.NewScrollState()
+		ui.Watch(w.section.Get, func(_, _ int) { scroll.ScrollTo(0, 0) })
+		layout.ScrollArea(layout.ScrollAreaProps{Fade: true, State: scroll}, func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(spacing.Panel, tcPanePadX, spacing.PageEnd, tcPanePadX), s.Gap(spacing.Section)).Children(func() {
 				ui.DynamicOn(w.section.Get, func(section int) {
 					switch section {
@@ -2571,11 +2662,11 @@ func (w *Window) actionsSection() {
 						})
 						ui.Dynamic(func() {
 							_ = w.tr(i18n.SettingsActionPrompt)
-							field.TextArea(draft.prompt, field.TextAreaProps{
+							layout.Configure(field.TextArea(draft.prompt, field.TextAreaProps{
 								Placeholder: w.trNow(i18n.SettingsActionPromptPlaceholder),
 								MinRows:     4,
 								MaxRows:     8,
-							})
+							}), nil)
 						})
 					})
 					w.cardDivider()
@@ -3085,7 +3176,7 @@ func (w *Window) save(silent bool) {
 		PinFollowSpaces:    w.pinFollowSpaces.Peek(),
 		LaunchAtLogin:      w.launchAtLogin.Peek(),
 		Shortcuts:          normalized,
-		ClipboardHistory: w.clipboardConfig(),
+		ClipboardHistory:   w.clipboardConfig(),
 		Capture: app.CaptureConfig{
 			Templates:      templates,
 			BorderWidth:    w.capBorderWidth.Peek(),
@@ -3109,7 +3200,7 @@ func (w *Window) save(silent bool) {
 			TextFontSize:  w.pinTextFontSize.Peek(),
 		},
 		LivePin: w.livePinConfig(),
-		Upload: w.upload.config(),
+		Upload:  w.upload.config(),
 		Output: app.OutputConfig{
 			ImageQuality:       w.outImageQuality.Peek(),
 			FilenameTemplate:   w.outFilenameTemplate.Peek(),
@@ -3207,11 +3298,11 @@ func (w *Window) clipboardConfig() app.ClipboardHistoryConfig {
 	}
 	return app.NormalizeConfig(app.Config{
 		ClipboardHistory: app.ClipboardHistoryConfig{
-			Enabled:      w.clipEnabled.Peek(),
-			MaxEntries:   int(w.clipMaxEntries.Peek()),
-			MaxAgeDays:   w.clipMaxAgeDays,
-			IgnoreApps:   append([]string(nil), w.clipIgnoreApps.Peek()...),
-			KeepPinned:   w.clipKeepPinned.Peek(),
+			Enabled:    w.clipEnabled.Peek(),
+			MaxEntries: int(w.clipMaxEntries.Peek()),
+			MaxAgeDays: w.clipMaxAgeDays,
+			IgnoreApps: append([]string(nil), w.clipIgnoreApps.Peek()...),
+			KeepPinned: w.clipKeepPinned.Peek(),
 		},
 	}).ClipboardHistory
 }

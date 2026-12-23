@@ -5,10 +5,14 @@ app=build/Kairo.app
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
 tag="v$version"
 [[ "$tag" == "${TAG:-$tag}" ]] || { echo "Built $tag but expected $TAG" >&2; exit 1; }
+xz --arm64 --lzma2 -c </dev/null >/dev/null || { echo 'DMG packaging requires XZ Utils 5.4 or later' >&2; exit 1; }
 mkdir -p build/release
 work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/kairo.XXXXXXXX")
 keychain="$work/signing.keychain-db"
 cleanup() {
+  if [[ -d "$work/mount/" ]]; then
+    hdiutil detach "$work/mount" -quiet || true
+  fi
   if [[ -f "$keychain" ]]; then
     security delete-keychain "$keychain" || true
   fi
@@ -68,13 +72,25 @@ codesign --verify --deep --strict "$app"
 mkdir "$work/image"
 ditto "$app" "$work/image/Kairo.app"
 ln -s /Applications "$work/image/Applications"
-hdiutil create -ov -srcfolder "$work/image" -volname Kairo -format UDZO -fs HFS+ "$dmg"
+hdiutil create -srcfolder "$work/image" -volname Kairo -format ULMO -fs HFS+ "$work/base.dmg"
+python3 packaging/compact_dmg.py "$work/base.dmg" "$work/compact.dmg"
+hdiutil verify "$work/compact.dmg"
+hdiutil attach -readonly -nobrowse -mountpoint "$work/mount" "$work/compact.dmg"
+codesign --verify --deep --strict "$work/mount/Kairo.app"
+[[ $(readlink "$work/mount/Applications") == /Applications ]]
+diff -qr "$app" "$work/mount/Kairo.app"
+hdiutil detach "$work/mount"
+mv "$work/compact.dmg" "$dmg"
 if [[ -n "$identity" ]]; then
   codesign --timestamp --keychain "$keychain" --sign "$identity" "$dmg"
   codesign --verify --strict "$dmg"
 fi
 if $notarize; then notarize_and_staple "$dmg" "$dmg"; fi
 hdiutil verify "$dmg"
+bytes=$(stat -f %z "$dmg")
+echo "DMG: $bytes bytes"
+# Half of the original release build (14,964,573 bytes on arm64).
+[[ $bytes -le 7482286 ]] || { echo 'DMG exceeds the 50% size budget' >&2; exit 1; }
 
 cd build/release
 shasum -a 256 "${dmg##*/}" > checksums-macos.txt

@@ -415,6 +415,13 @@ const (
 	SettingsLivePinCornerRadius     Key = "settings.livepin.cornerRadius"
 	SettingsLivePinAlwaysOnTop      Key = "settings.livepin.alwaysOnTop"
 	SettingsLivePinAutoHide         Key = "settings.livepin.autoHide"
+	SettingsLivePinShowPill         Key = "settings.livepin.showPill"
+	SettingsLivePinPillHint         Key = "settings.livepin.pillHint"
+	SettingsLivePinArrangeCorner    Key = "settings.livepin.arrangeCorner"
+	SettingsLivePinTopLeft          Key = "settings.livepin.topLeft"
+	SettingsLivePinTopRight         Key = "settings.livepin.topRight"
+	SettingsLivePinBottomLeft       Key = "settings.livepin.bottomLeft"
+	SettingsLivePinBottomRight      Key = "settings.livepin.bottomRight"
 	SettingsLivePinAdaptiveScale    Key = "settings.livepin.adaptiveScale"
 	SettingsLivePinAdaptiveHint     Key = "settings.livepin.adaptiveHint"
 	SettingsLivePinMaxConcurrent    Key = "settings.livepin.maxConcurrent"
@@ -520,6 +527,11 @@ const (
 	SettingsGroupCapture                Key = "settings.group.capture"
 	SettingsGroupTools                  Key = "settings.group.tools"
 	SettingsGroupOther                  Key = "settings.group.other"
+	SettingsBasicsTab                   Key = "settings.tab.basics"
+	SettingsPinsPage                    Key = "settings.page.pins"
+	SettingsOutputPage                  Key = "settings.page.output"
+	SettingsAIPage                      Key = "settings.page.ai"
+	SettingsLanguagePage                Key = "settings.page.language"
 	SettingsGeneralPin                  Key = "settings.general.pin"
 	SettingsPinOpacityDesc              Key = "settings.pinOpacity.desc"
 	SettingsPinFollowSpacesDesc         Key = "settings.pinFollowSpaces.desc"
@@ -722,6 +734,8 @@ var allKeys = []Key{
 	LivePinLocate, LivePinFPSItem, LivePinThroughBadge,
 	SettingsLivePin, SettingsLivePinFPS, SettingsLivePinOpacity, SettingsLivePinCornerRadius,
 	SettingsLivePinAlwaysOnTop, SettingsLivePinAutoHide, SettingsLivePinAdaptiveScale,
+	SettingsLivePinShowPill, SettingsLivePinPillHint, SettingsLivePinArrangeCorner,
+	SettingsLivePinTopLeft, SettingsLivePinTopRight, SettingsLivePinBottomLeft, SettingsLivePinBottomRight,
 	SettingsLivePinAdaptiveHint, SettingsLivePinMaxConcurrent, SettingsLivePinL2Title,
 	SettingsLivePinL2Space, SettingsLivePinL2SpaceHint, SettingsLivePinL2Occlusion, SettingsLivePinL2OcclusionHint,
 	SettingsShortcutLivePin, SettingsShortcutLivePinWindow, SettingsShortcutLivePinDisplay,
@@ -745,6 +759,7 @@ var allKeys = []Key{
 	SettingsEngineKeyCleared, SettingsEngineKeyFailed, SettingsEngineNamePlaceholder, SettingsEngineErrorName,
 	SettingsEngineErrorType, SettingsEngineErrorDuplicate, SettingsEngineTypeOpenAI, SettingsEngineTypeResponses,
 	SettingsSearchPlaceholder, SettingsGroupBasics, SettingsGroupCapture, SettingsGroupTools, SettingsGroupOther,
+	SettingsBasicsTab, SettingsPinsPage, SettingsOutputPage, SettingsAIPage, SettingsLanguagePage,
 	SettingsGeneralPin, SettingsPinOpacityDesc, SettingsPinFollowSpacesDesc, SettingsLaunchAtLoginDesc,
 	SettingsLoginOpen, SettingsLoginApproval, SettingsLoginUnavailable, SettingsLoginNotFound, SettingsLoginLegacy, SettingsLoginFailed, SettingsLoginMigrationFailed,
 	SettingsModelService, SettingsModelDefaults, SettingsModelDetectDesc,
@@ -1176,6 +1191,13 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsLivePinCornerRadius:     "浮窗圆角半径",
 		SettingsLivePinAlwaysOnTop:      "默认置顶并跨所有桌面",
 		SettingsLivePinAutoHide:         "自动收起悬停工具栏",
+		SettingsLivePinShowPill:         "默认显示 LIVE 标签",
+		SettingsLivePinPillHint:         "仅影响新建浮窗。关闭后仍会提示暂停、重连或来源关闭。",
+		SettingsLivePinArrangeCorner:    "自动排版位置",
+		SettingsLivePinTopLeft:          "左上角",
+		SettingsLivePinTopRight:         "右上角",
+		SettingsLivePinBottomLeft:       "左下角",
+		SettingsLivePinBottomRight:      "右下角",
 		SettingsLivePinAdaptiveScale:    "按浮窗尺寸自适应降采样",
 		SettingsLivePinAdaptiveHint:     "多浮窗共享底层采集流，降低 GPU 与电量占用",
 		SettingsLivePinMaxConcurrent:    "最大并发浮窗数",
@@ -1281,6 +1303,11 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsGroupCapture:                "截图与输出",
 		SettingsGroupTools:                  "智能工具",
 		SettingsGroupOther:                  "其他",
+		SettingsBasicsTab:                   "常规",
+		SettingsPinsPage:                    "贴图与悬浮",
+		SettingsOutputPage:                  "输出与上传",
+		SettingsAIPage:                      "AI 模型与动作",
+		SettingsLanguagePage:                "语言工具",
 		SettingsGeneralPin:                  "贴图",
 		SettingsPinOpacityDesc:              "新创建贴图窗口的默认不透明度。",
 		SettingsPinFollowSpacesDesc:         "切换全屏或桌面空间时保持贴图可见。",
@@ -1808,6 +1835,13 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsLivePinCornerRadius:     "Pin Corner Radius",
 		SettingsLivePinAlwaysOnTop:      "Always on Top across All Spaces",
 		SettingsLivePinAutoHide:         "Auto-hide Hover Toolbar",
+		SettingsLivePinShowPill:         "Show LIVE Badge by Default",
+		SettingsLivePinPillHint:         "Applies to new pins. Pause, reconnect and source closure notices stay visible.",
+		SettingsLivePinArrangeCorner:    "Auto-arrange Corner",
+		SettingsLivePinTopLeft:          "Top Left",
+		SettingsLivePinTopRight:         "Top Right",
+		SettingsLivePinBottomLeft:       "Bottom Left",
+		SettingsLivePinBottomRight:      "Bottom Right",
 		SettingsLivePinAdaptiveScale:    "Adaptive Scale by Pin Size",
 		SettingsLivePinAdaptiveHint:     "Pins share one capture stream to lower GPU and battery use",
 		SettingsLivePinMaxConcurrent:    "Max Concurrent Pins",
@@ -1913,6 +1947,11 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsGroupCapture:                "Capture & Output",
 		SettingsGroupTools:                  "Smart Tools",
 		SettingsGroupOther:                  "Other",
+		SettingsBasicsTab:                   "Basics",
+		SettingsPinsPage:                    "Pins & Live Pins",
+		SettingsOutputPage:                  "Output & Upload",
+		SettingsAIPage:                      "AI Models & Actions",
+		SettingsLanguagePage:                "Language Tools",
 		SettingsGeneralPin:                  "Pin Windows",
 		SettingsPinOpacityDesc:              "Default opacity applied to newly created pin windows.",
 		SettingsPinFollowSpacesDesc:         "Keep pinned screenshots visible across all desktop Spaces.",

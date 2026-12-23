@@ -235,9 +235,13 @@ func (c *Coordinator) ApplyConfig(cfg Config) {
 	cfg = sanitizeConfig(cfg)
 	c.cfgMu.Lock()
 	projectionChanged := cfg.Output.AdaptiveClipboard != c.cfg.Output.AdaptiveClipboard
+	cornerChanged := cfg.LivePin.ArrangeCorner != c.cfg.LivePin.ArrangeCorner
 	c.cfg = cfg
 	c.translationSession = nil
 	c.cfgMu.Unlock()
+	if cornerChanged {
+		_ = bridge.LivePinSetArrangeCorner(cfg.LivePin.ArrangeCorner)
+	}
 	if projectionChanged {
 		dir := ""
 		if cfg.Output.AdaptiveClipboard {

@@ -160,18 +160,15 @@ func TestTogglePinsUnifiedStateAcrossStaticAndLive(t *testing.T) {
 	}
 }
 
-// P1 #7 regression: AutoHide config must reach the Swift create payload.
-func TestLivePinAutoHidePassesThroughToBridgeRequest(t *testing.T) {
+func TestLivePinDisplayDefaultsReachCreateRequest(t *testing.T) {
 	c := bareLivePinCoordinator()
-	c.cfg.LivePin.AutoHide = false
-	req := c.livePinCreateRequestForTest()
-	if req.AutoHide == nil || *req.AutoHide {
-		t.Fatalf("autoHide not passed through: %+v", req.AutoHide)
-	}
-	c.cfg.LivePin.AutoHide = true
-	req = c.livePinCreateRequestForTest()
-	if req.AutoHide == nil || !*req.AutoHide {
-		t.Fatalf("autoHide=true not passed through: %+v", req.AutoHide)
+	for _, show := range []bool{false, true} {
+		c.cfg.LivePin.AutoHide = !show
+		c.cfg.LivePin.ShowPill = show
+		req := c.livePinCreateRequest()
+		if req.AutoHide == nil || *req.AutoHide != !show || req.ShowPill == nil || *req.ShowPill != show {
+			t.Fatalf("expected autoHide=%t, showPill=%t in %+v", !show, show, req)
+		}
 	}
 }
 

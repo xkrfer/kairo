@@ -51,6 +51,9 @@ func LivePinResetClickThrough() error { return errLivePinUnavailable }
 // LivePinCloseAll is unavailable off darwin.
 func LivePinCloseAll() error { return errLivePinUnavailable }
 
+// LivePinSetArrangeCorner is unavailable off darwin.
+func LivePinSetArrangeCorner(corner string) error { return errLivePinUnavailable }
+
 // LivePinArrange is unavailable off darwin.
 func LivePinArrange() error { return errLivePinUnavailable }
 

@@ -221,17 +221,7 @@ func (c *Coordinator) startCaptureWithLivePin(mode capture.OverlayMode, sub capt
 // LivePinFromSelection creates a live pin from a completed overlay selection.
 // kind semantics follow capture.LivePinKindForSelection.
 func (c *Coordinator) LivePinFromSelection(sel capture.Selection, forceDisplayRegion bool) error {
-	cfg := c.Config()
-	req := bridge.LivePinCreateRequest{
-		FPS: cfg.LivePin.DefaultFPS, Opacity: cfg.LivePin.DefaultOpacity,
-		CornerRadius: cfg.LivePin.CornerRadius,
-		AlwaysOnTop:  &cfg.LivePin.AlwaysOnTop, FollowSpaces: &cfg.LivePin.FollowSpaces,
-		AdaptiveScale: &cfg.LivePin.AdaptiveScale, AutoHide: &cfg.LivePin.AutoHide,
-		MaxConcurrent: cfg.LivePin.MaxConcurrent,
-		Chinese:       boolPtr(c.bundle.Locale() == i18n.LocaleZhCN),
-		L2Space:       &cfg.LivePin.L2Space,
-		L2Occlusion:   &cfg.LivePin.L2Occlusion,
-	}
+	req := c.livePinCreateRequest()
 	scale := sel.ScaleFactor
 	if scale <= 0 {
 		scale = 1
@@ -271,20 +261,8 @@ func boolPtr(v bool) *bool { return &v }
 
 // LivePinCreateWindow creates a whole-window live pin.
 func (c *Coordinator) LivePinCreateWindow(win bridge.WindowInfo) error {
-	cfg := c.Config()
-	scale := 1.0
-	req := bridge.LivePinCreateRequest{
-		Kind: "window", WindowID: uint32(win.WindowID),
-		FPS: cfg.LivePin.DefaultFPS, Opacity: cfg.LivePin.DefaultOpacity,
-		CornerRadius: cfg.LivePin.CornerRadius,
-		AlwaysOnTop:  &cfg.LivePin.AlwaysOnTop, FollowSpaces: &cfg.LivePin.FollowSpaces,
-		AdaptiveScale: &cfg.LivePin.AdaptiveScale, AutoHide: &cfg.LivePin.AutoHide,
-		MaxConcurrent: cfg.LivePin.MaxConcurrent,
-		Chinese:       boolPtr(c.bundle.Locale() == i18n.LocaleZhCN),
-		L2Space:       &cfg.LivePin.L2Space,
-		L2Occlusion:   &cfg.LivePin.L2Occlusion,
-	}
-	_ = scale
+	req := c.livePinCreateRequest()
+	req.Kind, req.WindowID = "window", uint32(win.WindowID)
 	req.PinX, req.PinY = findLivePinSpot(c, win)
 	req.PinWidth = minFloat(640, maxFloat(280, win.W*0.6))
 	req.PinHeight = req.PinWidth * win.H / maxFloat(1, win.W)
@@ -293,18 +271,8 @@ func (c *Coordinator) LivePinCreateWindow(win bridge.WindowInfo) error {
 
 // LivePinCreateDisplay creates a whole-display mirror pin.
 func (c *Coordinator) LivePinCreateDisplay(displayID uint32, bounds capture.LogicalRect) error {
-	cfg := c.Config()
-	req := bridge.LivePinCreateRequest{
-		Kind: "display", DisplayID: displayID,
-		FPS: cfg.LivePin.DefaultFPS, Opacity: cfg.LivePin.DefaultOpacity,
-		CornerRadius: cfg.LivePin.CornerRadius,
-		AlwaysOnTop:  &cfg.LivePin.AlwaysOnTop, FollowSpaces: &cfg.LivePin.FollowSpaces,
-		AdaptiveScale: &cfg.LivePin.AdaptiveScale, AutoHide: &cfg.LivePin.AutoHide,
-		MaxConcurrent: cfg.LivePin.MaxConcurrent,
-		Chinese:       boolPtr(c.bundle.Locale() == i18n.LocaleZhCN),
-		L2Space:       &cfg.LivePin.L2Space,
-		L2Occlusion:   &cfg.LivePin.L2Occlusion,
-	}
+	req := c.livePinCreateRequest()
+	req.Kind, req.DisplayID = "display", displayID
 	req.PinWidth = minFloat(640, maxFloat(320, bounds.Width*0.5))
 	req.PinHeight = req.PinWidth * bounds.Height / maxFloat(1, bounds.Width)
 	req.PinX, req.PinY = findLivePinSpot(c, bridge.WindowInfo{X: bounds.X, Y: bounds.Y, W: bounds.Width, H: bounds.Height})
@@ -363,16 +331,15 @@ func clampFloat(v, lo, hi float64) float64 {
 	return v
 }
 
-// livePinCreateRequestForTest builds the base create request from config
-// (shared by the three create entry points so pass-through fields such as
-// AutoHide cannot drift between them).
-func (c *Coordinator) livePinCreateRequestForTest() bridge.LivePinCreateRequest {
+// livePinCreateRequest supplies the same defaults for every source kind.
+func (c *Coordinator) livePinCreateRequest() bridge.LivePinCreateRequest {
 	cfg := c.Config()
 	return bridge.LivePinCreateRequest{
 		FPS: cfg.LivePin.DefaultFPS, Opacity: cfg.LivePin.DefaultOpacity,
 		CornerRadius: cfg.LivePin.CornerRadius,
 		AlwaysOnTop:  &cfg.LivePin.AlwaysOnTop, FollowSpaces: &cfg.LivePin.FollowSpaces,
 		AdaptiveScale: &cfg.LivePin.AdaptiveScale, AutoHide: &cfg.LivePin.AutoHide,
+		ShowPill:      &cfg.LivePin.ShowPill,
 		MaxConcurrent: cfg.LivePin.MaxConcurrent,
 		Chinese:       boolPtr(c.bundle.Locale() == i18n.LocaleZhCN),
 		L2Space:       &cfg.LivePin.L2Space,
@@ -422,6 +389,10 @@ func (c *Coordinator) installLivePinCallbacks() error {
 	defer c.livePinCbMu.Unlock()
 	if c.livePinCallbacksInstalled {
 		return nil
+	}
+	// Initialize the shared layout preference before the first pin is shown.
+	if err := bridge.LivePinSetArrangeCorner(c.Config().LivePin.ArrangeCorner); err != nil {
+		return err
 	}
 	// Swift invokes callbacks from its own threads; keep handlers tiny and
 	// hop to the main thread for window work.

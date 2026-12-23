@@ -633,6 +633,16 @@ public func kairo_live_pin_close_all() {
     }
 }
 
+@_cdecl("kairo_live_pin_set_arrange_corner")
+public func kairo_live_pin_set_arrange_corner(_ value: UnsafePointer<CChar>?) {
+    let corner = value.flatMap { LivePinArrangeCorner(rawValue: String(cString: $0)) } ?? .topRight
+    livePinAsync {
+        MainActor.assumeIsolated {
+            LivePinManager.shared.arrangeCorner = corner
+        }
+    }
+}
+
 @_cdecl("kairo_live_pin_arrange")
 public func kairo_live_pin_arrange() {
     livePinAsync {

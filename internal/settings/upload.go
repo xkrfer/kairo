@@ -11,6 +11,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	"github.com/xkrfer/kairo/internal/i18n"
+	"github.com/xkrfer/kairo/internal/layout"
 	"github.com/xkrfer/kairo/internal/upload"
 )
 
@@ -165,7 +166,7 @@ func (w *Window) uploadEditor() {
 			w.smallButton(w.tr(i18n.SettingsUploadExample), func() { w.upload.script.Set(upload.ExampleScript) })
 			w.smallButton(w.tr(i18n.SettingsUploadCheck), check)
 		})
-		field.TextArea(w.upload.script, field.TextAreaProps{MinRows: 8, MaxRows: 18, Placeholder: upload.ExampleScript}).Label(w.tr(i18n.SettingsUploadScript)).Style(s.Width(s.Fill), s.Font("monospace"), s.FontSize(12))
+		layout.Configure(field.TextArea(w.upload.script, field.TextAreaProps{MinRows: 8, MaxRows: 18, Placeholder: upload.ExampleScript}), nil).Label(w.tr(i18n.SettingsUploadScript)).Style(s.Width(s.Fill), s.Font("monospace"), s.FontSize(12))
 		ui.Show(func() bool { return message.Get() != "" }, func() {
 			ui.Text(message).Style(s.FontSize(11.5), s.TextColor(func() s.Color {
 				if failed.Get() {
