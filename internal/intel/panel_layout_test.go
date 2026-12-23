@@ -28,7 +28,7 @@ func TestOCRTableActionsFitMinimumWindow(t *testing.T) {
 			p.SetCallbacks(ResultPanelCallbacks{OnCopy: func(text string) { copied = text }})
 			v := ui.NewTester(p.view, 420, 320)
 			defer v.Close()
-			for _, key := range []i18n.Key{i18n.PanelOCRResult, i18n.OCRCodeMode, i18n.OCRKeepLines, i18n.OCREditTranslate, i18n.CopyTable, i18n.CopyTSV} {
+			for _, key := range []i18n.Key{i18n.PanelOCRResult, i18n.OCRProse, i18n.OCRCodeMode, i18n.OCRKeepLines, i18n.OCREditTranslate, i18n.CopyTable, i18n.CopyTSV} {
 				label := p.textNow(key)
 				r, ok := v.Find(label)
 				if !ok || r.W <= 0 || r.H <= 0 || r.X < 16 || r.X+r.W > 420-16 || r.Y < 0 || r.Y+r.H > 320-12 {

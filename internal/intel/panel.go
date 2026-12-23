@@ -260,8 +260,8 @@ func newPanelState(b *i18n.Manager) *ResultPanel {
 		proofreading:    ui.NewSignal(false),
 		proofreadText:   ui.NewSignal(""),
 		qrMode:          ui.NewSignal(false),
-		ocrWidth:        500,
-		ocrHeight:       400,
+		ocrWidth:        520,
+		ocrHeight:       440,
 		resultScroll:    ui.NewScrollState(),
 		noText:          ui.NewSignal(false),
 		continuousOCR:   ui.NewSignal(false),
@@ -696,7 +696,7 @@ func (p *ResultPanel) emptyOCRCard(tk *theme.Tokens) {
 	})
 }
 
-func (p *ResultPanel) continuousOCRRow(tk *theme.Tokens) {
+func (p *ResultPanel) continuousOCRControl(tk *theme.Tokens) {
 	// Restore the user's pin choice when leaving continuous mode.
 	autoPinned := false
 	ui.Watch(p.continuousOCR.Get, func(enabled, previous bool) {
@@ -710,16 +710,64 @@ func (p *ResultPanel) continuousOCRRow(tk *theme.Tokens) {
 		}
 	})
 	label := func() string { return p.text(i18n.PanelContinuousOCR) }
-	ui.Row().Style(s.Width(s.Fill), s.Height(28), s.Align(s.Center), s.Gap(8)).Children(func() {
-		choice.Switch(p.continuousOCR, choice.SwitchProps{}).Label(label).Style(s.NoShrink(true))
-		ui.Text(label).Style(s.Grow(1), s.FontSize(12.5), s.FontWeight(500), s.TextColor(tk.Text))
-		ui.Text(func() string { return ocrStats(p.body.Get(), p.text(i18n.OCRStats)) }).Style(s.FontSize(11), s.TextColor(tk.TextTertiary), s.SingleLine(true))
+	ui.Row().Style(s.Height(26), s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
+		choice.Switch(p.continuousOCR, choice.SwitchProps{Size: theme.Small}).Label(label).Style(s.NoShrink(true))
+		ui.Text(label).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(tk.Text), s.SingleLine(true))
 		ui.Show(p.continuousOCR, func() {
-			p.iconTextButton(lucide.ScanText(), p.text(i18n.PanelContinueOCR), action.Default, func() {
+			ui.ButtonBase().Style(
+				s.Height(24), s.Padding(0, 8), s.Radius(6), s.Gap(4),
+				s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+				s.Cursor(s.CursorPointer), s.Background(appleAccent(tk).Alpha(0.12)), s.TextColor(appleAccent(tk)),
+				s.Hover(s.Background(appleAccent(tk).Alpha(0.18)), s.TextColor(appleAccentHover(tk))),
+				applePress(),
+			).Disabled(p.ocrBusy).OnClick(func() {
 				if next := p.callbacksSnapshot().OnContinueOCR; next != nil {
 					next()
 				}
-			}).Disabled(p.ocrBusy)
+			}).Children(func() {
+				ui.Icon(lucide.ScanText()).Style(s.FontSize(12), s.NoShrink(true))
+				ui.Text(p.text(i18n.PanelContinueOCR)).Style(s.FontSize(11.5), s.FontWeight(600), s.SingleLine(true))
+			})
+		})
+	})
+}
+
+func (p *ResultPanel) ocrActionsStrip(tk *theme.Tokens) {
+	ui.Row().Style(
+		s.Padding(2), s.Radius(8), s.Background(appleSegmentTrack(tk)),
+		s.Align(s.Center), s.Gap(2), s.Wrap(true),
+	).Children(func() {
+		ui.Dynamic(func() {
+			actionList := p.actions.Get()
+			if len(actionList) == 0 {
+				actionList = ai.DefaultActions()
+			}
+			for _, item := range actionList {
+				if !item.SupportsText {
+					continue
+				}
+				item := item
+				label := p.actionLabel(item)
+				ui.ButtonBase().Style(
+					s.Height(22), s.Padding(0, 8), s.Radius(6),
+					s.Align(s.Center), s.Gap(4), s.Cursor(s.CursorPointer),
+					s.TextColor(tk.TextSecondary),
+					s.Hover(s.Background(appleSegmentActive(tk)), s.TextColor(tk.Text)),
+					applePress(),
+				).OnClick(func() {
+					source := p.actionText.Peek()
+					if source == "" {
+						return
+					}
+					cb := p.callbacksSnapshot()
+					if cb.OnAction != nil {
+						cb.OnAction(item.ID, source)
+					}
+				}).Children(func() {
+					ui.Icon(actionIconFor(item.ID)).Style(s.FontSize(11.5), s.NoShrink(true))
+					ui.Text(label).Style(s.FontSize(11.5), s.FontWeight(500), s.SingleLine(true))
+				})
+			}
 		})
 	})
 }
@@ -841,7 +889,7 @@ func (p *ResultPanel) panelContents(tk *theme.Tokens) {
 			p.splitTranslationView(tk)
 		}, func() {
 			// Minimal draggable top bar: Pin on left, segmented action switcher (or clean title), Close on right.
-			ui.Row().DragWindow().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(8, 0, 0, 0), s.NoShrink(true)).Children(func() {
+			ui.Row().DragWindow().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(10, 0, 0, 0), s.NoShrink(true)).Children(func() {
 				ui.Show(p.pinned, func() {
 					action.ActionIcon(lucide.PinOff(), action.ActionIconProps{
 						Size:   theme.Small,
@@ -946,43 +994,14 @@ func (p *ResultPanel) panelContents(tk *theme.Tokens) {
 				})
 			})
 
-			ui.Show(p.ocrMode, func() { p.continuousOCRRow(tk) })
-
-			// Compact segmented actions strip for OCR results (where source is not separate).
-			ui.Show(func() bool { return p.actionText.Get() != "" && !p.showSource.Get() }, func() {
+			ui.Show(func() bool { return p.ocrMode.Get() || (p.actionText.Get() != "" && !p.showSource.Get()) }, func() {
 				ui.Row().Style(
-					s.Padding(4), s.Radius(8), s.Background(tk.FillQuaternary),
-					s.Align(s.Center), s.Gap(4), s.Wrap(true),
+					s.Width(s.Fill), s.Wrap(true), s.Justify(s.SpaceBetween),
+					s.Align(s.Center), s.Gap(6), s.NoShrink(true),
 				).Children(func() {
-					ui.Dynamic(func() {
-						actionList := p.actions.Get()
-						if len(actionList) == 0 {
-							actionList = ai.DefaultActions()
-						}
-						for _, item := range actionList {
-							if !item.SupportsText {
-								continue
-							}
-							item := item
-							label := p.actionLabel(item)
-							ui.ButtonBase().Style(
-								s.Height(24), s.Padding(0, 8), s.Radius(6),
-								s.Align(s.Center), s.Gap(4), s.Cursor(s.CursorPointer),
-								s.Hover(s.Background(tk.FillTertiary)),
-							).OnClick(func() {
-								source := p.actionText.Peek()
-								if source == "" {
-									return
-								}
-								cb := p.callbacksSnapshot()
-								if cb.OnAction != nil {
-									cb.OnAction(item.ID, source)
-								}
-							}).Children(func() {
-								ui.Icon(actionIconFor(item.ID)).Style(s.FontSize(12), s.TextColor(tk.TextSecondary), s.NoShrink(true))
-								ui.Text(label).Style(s.FontSize(12), s.TextColor(tk.Text), s.SingleLine(true))
-							})
-						}
+					ui.Show(p.ocrMode, func() { p.continuousOCRControl(tk) })
+					ui.Show(func() bool { return p.actionText.Get() != "" && !p.showSource.Get() }, func() {
+						p.ocrActionsStrip(tk)
 					})
 				})
 			})
@@ -1163,6 +1182,7 @@ func (p *ResultPanel) resultCard(tk *theme.Tokens) {
 		}
 		return body
 	}
+	copied := ui.NewSignal(false)
 	copyBody := func() {
 		body := preferredText()
 		if body == "" {
@@ -1173,6 +1193,8 @@ func (p *ResultPanel) resultCard(tk *theme.Tokens) {
 			cb.OnCopy(body)
 		}
 		p.status.Set(p.textNow(i18n.PanelCopied))
+		copied.Set(true)
+		ui.Current().After(1200*time.Millisecond, func() { copied.Set(false) })
 	}
 	toggleProofread := func() {
 		if p.proofreading.Peek() {
@@ -1192,11 +1214,16 @@ func (p *ResultPanel) resultCard(tk *theme.Tokens) {
 		s.BorderWidth(1), s.BorderColor(appleCardBorder(tk)),
 		appleCardShadow(tk),
 	).Children(func() {
-		// Card header row: "识别结果" on left + Proofread & crisp high-contrast Copy pill on right (in OCR mode).
+		// Card header row: "识别结果" + inline stats on left, Proofread & crisp high-contrast Copy pill on right (in OCR mode).
 		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
-			ui.Row().Style(s.Height(26), s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
+			ui.Row().Style(s.Height(26), s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
 				ui.Show(p.ocrMode, func() {
-					ui.Text(p.text(i18n.PanelOCRResult)).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(tk.Text), s.SingleLine(true))
+					ui.Text(p.text(i18n.PanelOCRResult)).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(tk.Text), s.SingleLine(true))
+					ui.Show(func() bool { return p.body.Get() != "" }, func() {
+						ui.Text(func() string { return ocrStats(p.body.Get(), p.text(i18n.OCRStats)) }).Style(
+							s.FontSize(11.5), s.TextColor(tk.TextTertiary), s.SingleLine(true),
+						)
+					})
 				}, func() {
 					ui.Icon(lucide.FileText()).Style(s.FontSize(15), s.TextColor(tk.TextTertiary), s.NoShrink(true))
 					ui.Text(p.text(i18n.PanelOCRResult)).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(tk.TextTertiary), s.SingleLine(true))
@@ -1212,21 +1239,31 @@ func (p *ResultPanel) resultCard(tk *theme.Tokens) {
 							lbl = p.text(i18n.OCRProofreadDone)
 							icon = lucide.Check()
 						}
-						btnBg := s.Transparent
+						btnBg := tk.FillQuaternary
+						btnHoverBg := tk.FillTertiary
+						btnBorder := appleCardBorder(tk)
 						btnFg := tk.TextSecondary
+						btnHoverFg := tk.Text
+						weight := 500
 						if editing {
 							btnBg = appleAccent(tk).Alpha(0.12)
+							btnHoverBg = appleAccent(tk).Alpha(0.18)
+							btnBorder = appleAccent(tk).Alpha(0.28)
 							btnFg = appleAccent(tk)
+							btnHoverFg = appleAccentHover(tk)
+							weight = 600
 						}
 						ui.ButtonBase().Label(lbl).Style(
 							s.Height(26), s.Padding(0, 9), s.Radius(7), s.Gap(4),
 							s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-							s.Background(btnBg), s.TextColor(btnFg), s.Cursor(s.CursorPointer),
-							s.Hover(s.Background(tk.FillTertiary), s.TextColor(tk.Text)),
+							s.Background(btnBg), s.TextColor(btnFg),
+							s.BorderWidth(1), s.BorderColor(btnBorder),
+							s.Cursor(s.CursorPointer),
+							s.Hover(s.Background(btnHoverBg), s.TextColor(btnHoverFg)),
 							applePress(),
 						).Disabled(p.ocrBusy).OnClick(toggleProofread).Children(func() {
-							ui.Icon(icon).Style(s.FontSize(12), s.NoShrink(true))
-							ui.Text(lbl).Style(s.FontSize(12), s.FontWeight(500), s.SingleLine(true))
+							ui.Icon(icon).Style(s.FontSize(11.5), s.NoShrink(true))
+							ui.Text(lbl).Style(s.FontSize(12), s.FontWeight(weight), s.SingleLine(true))
 						})
 					})
 					pillBg := s.Hex("#18181B")
@@ -1238,12 +1275,18 @@ func (p *ResultPanel) resultCard(tk *theme.Tokens) {
 						pillFg = s.Hex("#09090B")
 					}
 					ui.ButtonBase().Label(p.text(i18n.PanelCopy)).Style(
-						s.Height(26), s.Padding(0, 12), s.Radius(7), s.Gap(5),
+						s.Height(26), s.Padding(0, 11), s.Radius(7), s.Gap(5),
 						s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 						s.Background(pillBg), s.TextColor(pillFg), s.Cursor(s.CursorPointer),
 						s.Hover(s.Background(pillHover)), applePress(),
 					).Disabled(func() bool { return p.body.Get() == "" && !p.proofreading.Get() }).OnClick(copyBody).Children(func() {
-						ui.Icon(lucide.Copy()).Style(s.FontSize(12), s.NoShrink(true))
+						ui.Dynamic(func() {
+							icon := lucide.Copy()
+							if copied.Get() {
+								icon = lucide.Check()
+							}
+							ui.Icon(icon).Style(s.FontSize(12), s.NoShrink(true))
+						})
 						ui.Text(p.text(i18n.PanelCopy)).Style(s.FontSize(12), s.FontWeight(600), s.SingleLine(true))
 					})
 				})
@@ -1298,6 +1341,8 @@ func (p *ResultPanel) resultCard(tk *theme.Tokens) {
 				})
 			})
 		})
+		// Subtle divider separating scrollable text from grounded card footer.
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tk.Split), s.NoShrink(true))
 		// Grounded bottom action row inside the result card.
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4), s.Wrap(true), s.NoShrink(true)).Children(func() {
 			p.speechButton("body", preferredText)
@@ -1650,24 +1695,34 @@ func (p *ResultPanel) visionFormatControls(tk *theme.Tokens) {
 		if layout.Lines == "" {
 			return
 		}
-		ui.Row().Style(s.Height(28), s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
-			ui.Text(p.text(i18n.PanelFormat)).Style(s.FontSize(11.5), s.TextColor(tk.TextTertiary), s.SingleLine(true), s.NoShrink(true))
+		formatDisabled := func() bool { return p.ocrBusy() || p.proofreading.Get() }
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Wrap(true), s.NoShrink(true)).Children(func() {
 			if p.vision != nil {
 				selected := p.codeMode.Get()
 				track := ui.Row().Style(
-					s.Padding(3), s.Gap(3), s.Radius(8), s.Background(tk.BgLayout),
-					s.BorderWidth(1), s.BorderColor(tk.FillQuaternary), s.NoShrink(true),
+					s.Padding(2), s.Gap(2), s.Radius(7), s.Background(appleSegmentTrack(tk)),
+					s.Align(s.Center), s.NoShrink(true),
 				)
 				track.Children(func() {
 					formatOption := func(label string, on bool, click func()) {
-						button := ui.ButtonBase().Label(label).Style(
-							s.Height(24), s.Padding(0, 10), s.Radius(6), s.FontSize(12), s.FontWeight(500),
-							s.Cursor(s.CursorPointer), s.TextColor(tk.TextSecondary), s.Hover(s.TextColor(tk.Text)),
-						)
-						if on {
-							button.Style(s.Background(tk.BgElevated), s.TextColor(tk.Text), s.FontWeight(600))
+						attrs := []s.Attr{
+							s.Height(22), s.Padding(0, 10), s.Radius(5.5),
+							s.Align(s.Center), s.Justify(s.Center),
+							s.FontSize(11.5), s.FontWeight(500),
+							s.Cursor(s.CursorPointer), s.TextColor(tk.TextSecondary),
+							s.Hover(s.TextColor(tk.Text)), applePress(),
 						}
-						button.Disabled(p.ocrBusy).OnClick(click).Children(func() { ui.Text(label).Style(s.SingleLine(true)) })
+						if on {
+							attrs = append(attrs,
+								s.Background(appleSegmentActive(tk)),
+								appleSegmentShadow(tk),
+								s.TextColor(tk.Text),
+								s.FontWeight(600),
+							)
+						}
+						ui.ButtonBase().Label(label).Style(attrs...).Disabled(formatDisabled).OnClick(click).Children(func() {
+							ui.Text(label).Style(s.SingleLine(true))
+						})
 					}
 					formatOption(p.text(i18n.OCRProse), !selected, func() {
 						if selected {
@@ -1682,21 +1737,29 @@ func (p *ResultPanel) visionFormatControls(tk *theme.Tokens) {
 			}
 			selected := p.keepLines.Get()
 			attrs := []s.Attr{
-				s.Height(28), s.Padding(0, 8), s.Radius(7), s.Align(s.Center), s.Gap(4),
-				s.Cursor(s.CursorPointer), s.NoShrink(true), applePress(),
+				s.Height(26), s.Padding(0, 8), s.Radius(6.5), s.Align(s.Center), s.Gap(4),
+				s.BorderWidth(1), s.Cursor(s.CursorPointer), s.NoShrink(true), applePress(),
 			}
 			textColor := tk.TextSecondary
 			fontWeight := 500
 			if selected {
-				attrs = append(attrs, s.Background(tk.FillTertiary))
-				textColor = tk.Text
+				attrs = append(attrs,
+					s.Background(appleAccent(tk).Alpha(0.12)),
+					s.BorderColor(appleAccent(tk).Alpha(0.26)),
+					s.Hover(s.Background(appleAccent(tk).Alpha(0.18))),
+				)
+				textColor = appleAccent(tk)
 				fontWeight = 600
 			} else {
-				attrs = append(attrs, s.Background(s.Transparent), s.Hover(s.Background(tk.FillTertiary)))
+				attrs = append(attrs,
+					s.Background(s.Transparent),
+					s.BorderColor(s.Transparent),
+					s.Hover(s.Background(tk.FillTertiary), s.TextColor(tk.Text)),
+				)
 			}
-			ui.ButtonBase().Style(attrs...).OnClick(func() { p.keepLines.Set(!p.keepLines.Peek()); p.showVisionText() }).Children(func() {
-				ui.Icon(lucide.ScanText()).Style(s.FontSize(14), s.TextColor(textColor), s.NoShrink(true))
-				ui.Text(p.text(i18n.OCRKeepLines)).Style(s.FontSize(12), s.FontWeight(fontWeight), s.TextColor(textColor), s.SingleLine(true))
+			ui.ButtonBase().Style(attrs...).Disabled(formatDisabled).OnClick(func() { p.keepLines.Set(!p.keepLines.Peek()); p.showVisionText() }).Children(func() {
+				ui.Icon(lucide.WrapText()).Style(s.FontSize(12.5), s.TextColor(textColor), s.NoShrink(true))
+				ui.Text(p.text(i18n.OCRKeepLines)).Style(s.FontSize(11.5), s.FontWeight(fontWeight), s.TextColor(textColor), s.SingleLine(true))
 			})
 		})
 	})
