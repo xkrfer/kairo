@@ -46,6 +46,8 @@ github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWD
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 github.com/wujunwei928/edge-tts-go v0.0.3-0.20261104144930-df1e1524239b h1:obk2lvxQ9HaqP8ZfSDjWv9OPKDYq1UgcmqscmNjfoYw=
 github.com/wujunwei928/edge-tts-go v0.0.3-0.20261104144930-df1e1524239b/go.mod h1:4dpkYsGVS716Dz2bA9ZLqHvF8Fx5t5WKrHpeCEtf094=
+github.com/xkrfer/lobe-mygo v0.0.0-20261223023124-e8caf8a8d081 h1:4VPTFTFGbs0H6kLwdOc0UN2D4PiWKWSjoRMrmjjiQ0w=
+github.com/xkrfer/lobe-mygo v0.0.0-20261223023124-e8caf8a8d081/go.mod h1:oiJhe6XDrMFzX0djpYVzpIhYCHYm3ffSNC8noTqN4Lw=
 github.com/yuin/goldmark v1.4.13/go.mod h1:6yULJ656Px+3vBD8DxQVa3kxgyrAnzto9xy5taEt/CY=
 go.yaml.in/yaml/v3 v3.0.5 h1:N6y/pJk8buWs9NY5ERU2HSMfm+IuD/OtfdAnq6kESPw=
 go.yaml.in/yaml/v3 v3.0.5/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=

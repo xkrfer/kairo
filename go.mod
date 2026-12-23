@@ -36,4 +36,4 @@ require (
 	rsc.io/qr v0.2.0 // indirect
 )
 
-replace github.com/lobehub/lobe-mygo => /Users/pablo/Space/lobe-mygo
+replace github.com/lobehub/lobe-mygo => github.com/xkrfer/lobe-mygo v0.0.0-20261223023124-e8caf8a8d081
