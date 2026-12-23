@@ -45,10 +45,27 @@ func (f ColorFormat) Format(c color.NRGBA) string {
 	if f == RGB {
 		return FormatRGB(c)
 	}
+	hue, chroma, v := colorComponents(c)
+	h := int(math.Round(hue*360)) % 360
+	saturation := 0.0
+	if f == HSV {
+		if v > 0 {
+			saturation = chroma / v
+		}
+		return fmt.Sprintf("HSV(%d, %.0f%%, %.0f%%)", h, saturation*100, v*100)
+	}
+	light := v - chroma/2
+	if chroma > 0 {
+		saturation = chroma / (1 - math.Abs(2*light-1))
+	}
+	return fmt.Sprintf("HSL(%d, %.0f%%, %.0f%%)", h, saturation*100, light*100)
+}
+
+// colorComponents returns hue in turns, chroma and value, all in [0, 1].
+func colorComponents(c color.NRGBA) (hue, chroma, v float64) {
 	r, g, b := float64(c.R)/255, float64(c.G)/255, float64(c.B)/255
 	v, lo := max(r, g, b), min(r, g, b)
-	chroma := v - lo
-	hue, saturation, light := 0.0, 0.0, (v+lo)/2
+	chroma = v - lo
 	if chroma > 0 {
 		switch v {
 		case r:
@@ -58,16 +75,11 @@ func (f ColorFormat) Format(c color.NRGBA) string {
 		case b:
 			hue = 4 + (r-g)/chroma
 		}
-		saturation = chroma / (1 - math.Abs(2*light-1))
-	}
-	h := int(math.Round(hue*60)+360) % 360
-	if f == HSV {
-		if v > 0 {
-			saturation = chroma / v
+		if hue < 0 {
+			hue += 6
 		}
-		return fmt.Sprintf("HSV(%d, %.0f%%, %.0f%%)", h, saturation*100, v*100)
 	}
-	return fmt.Sprintf("HSL(%d, %.0f%%, %.0f%%)", h, saturation*100, light*100)
+	return hue / 6, chroma, v
 }
 
 // SampleNeighborhood samples a square grid centered at (centerX, centerY) with

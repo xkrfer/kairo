@@ -2,6 +2,7 @@ package capture
 
 import (
 	"image"
+	"image/color"
 	"slices"
 	"sync"
 )
@@ -29,6 +30,24 @@ type History struct {
 	disabled bool
 	budget   int
 	shelf    []*image.NRGBA // explicit, finished images; never used by Older/Newer
+	colors   []color.NRGBA  // confirmed annotation colors, newest first
+}
+
+func (h *History) recentColors() []color.NRGBA {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.colors)
+}
+
+func (h *History) rememberColor(c color.NRGBA) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	c.A = 255 // Opacity is a separate tool setting.
+	if i := slices.Index(h.colors, c); i >= 0 {
+		h.colors = slices.Delete(h.colors, i, i+1)
+	}
+	h.colors = slices.Insert(h.colors, 0, c)
+	h.colors = h.colors[:min(5, len(h.colors))]
 }
 
 // NewHistory creates a bounded history queue. max values <= 0 default to 10 and

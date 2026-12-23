@@ -2,7 +2,6 @@ package capture
 
 import (
 	"fmt"
-	"image/color"
 	"math"
 	"strconv"
 
@@ -41,7 +40,6 @@ type pixpinTheme struct {
 	PillActiveBg    s.Color
 	SegmentTrackBg  s.Color
 	SegmentActiveBg s.Color
-	WhiteSwatchRim  s.Color
 }
 
 func pixpinPalette(dark bool) pixpinTheme {
@@ -78,7 +76,6 @@ func pixpinPalette(dark bool) pixpinTheme {
 			PillActiveBg:    s.RGBA(43, 124, 255, 0.24),
 			SegmentTrackBg:  s.RGBA(255, 255, 255, 0.06),
 			SegmentActiveBg: s.Hex("#2C3342"),
-			WhiteSwatchRim:  s.RGBA(255, 255, 255, 0.32),
 		}
 	}
 	return pixpinTheme{
@@ -113,20 +110,7 @@ func pixpinPalette(dark bool) pixpinTheme {
 		PillActiveBg:    s.Hex("#EEF5FF"),
 		SegmentTrackBg:  s.Hex("#F1F5F9"),
 		SegmentActiveBg: s.RGB(255, 255, 255),
-		WhiteSwatchRim:  s.Hex("#CBD5E1"),
 	}
-}
-
-// pixpinColorPresets provides 7 curated high-contrast annotation colors that fit
-// cleanly in a compact single-row sub-bar.
-var pixpinColorPresets = []color.NRGBA{
-	{R: 239, G: 68, B: 68, A: 255},  // Coral Red (PixPin default)
-	{R: 245, G: 158, B: 11, A: 255}, // Amber Orange
-	{R: 250, G: 204, B: 21, A: 255}, // Bright Yellow
-	{R: 16, G: 185, B: 129, A: 255}, // Emerald Green
-	{R: 43, G: 124, B: 255, A: 255}, // PixPin Blue
-	{R: 24, G: 24, B: 27, A: 255},   // Ink Black
-	{R: 255, G: 255, B: 255, A: 255},
 }
 
 // pixpinChip renders a crisp compact toggle pill inside the secondary property bar.

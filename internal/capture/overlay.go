@@ -436,6 +436,11 @@ func (o *Overlay) view(initial Point) {
 	stackRev := ui.NewSignal(0)
 	activeTool := ui.NewSignal("")
 	sub := newPixPinSubBarState(o.bundle == nil || o.bundle.Locale() == i18n.LocaleZhCN)
+	picker := sub.picker
+	colorHistory := o.history
+	if colorHistory == nil {
+		colorHistory = &History{}
+	}
 	textEditing := ui.NewSignal(false)
 	textDraft := ui.NewSignal("")
 
@@ -603,7 +608,7 @@ func (o *Overlay) view(initial Point) {
 		var shape s.CursorShape
 		x, y := float32(cursorLocal.X), float32(cursorLocal.Y)
 		switch {
-		case !cursorKnown:
+		case !cursorKnown || picker.open.Peek():
 			shape = s.CursorDefault
 		case draggingSel:
 			shape = dragHit.cursor()
@@ -877,7 +882,9 @@ func (o *Overlay) view(initial Point) {
 	}
 	drawMagnifier := func(p *ui.Painter, label ui.Rect) {
 		x, y := float32(cursorLocal.X), float32(cursorLocal.Y)
-		if !cursorKnown || textEditing.Peek() || moreMenuOpen.Peek() || overToolbar(x, y) || (!draggingSel && (activeTool.Peek() != "" || draggingAnnotation || resizingAnnotation)) {
+		sampling := picker.sampling.Peek()
+		busy := !draggingSel && (activeTool.Peek() != "" || draggingAnnotation || resizingAnnotation)
+		if !cursorKnown || (!sampling && (busy || picker.open.Peek() || textEditing.Peek() || moreMenuOpen.Peek() || overToolbar(x, y))) {
 			return
 		}
 		frame, _ := o.currentFrame()
@@ -944,7 +951,11 @@ func (o *Overlay) view(initial Point) {
 			p.Text(colorLayout, rowX+18, fy+21, s.RGB(255, 255, 255))
 
 			if o.opts.ShowHints {
-				hint := p.ShapeText(o.textNow(i18n.ToolCopyColorHint), s.FontSize(10), 0)
+				text := o.textNow(i18n.ToolCopyColorHint)
+				if sampling {
+					text = sub.tr("点击吸色 · Esc 取消", "Click to pick · Esc to cancel")
+				}
+				hint := p.ShapeText(text, s.FontSize(10), 0)
 				p.Text(hint, gx+(boxW-hint.Width)/2, fy+44, s.RGBA(148, 163, 184, 0.95))
 			}
 		})
@@ -1118,7 +1129,9 @@ func (o *Overlay) view(initial Point) {
 			return
 		}
 		if (redo && stack.Redo()) || (!redo && stack.Undo()) {
-			if _, ok := stack.Get(selectedID.Peek()); !ok {
+			if ann, ok := stack.Get(selectedID.Peek()); ok {
+				sub.syncSelected(ann, averageScale)
+			} else {
 				selectedID.Set("")
 			}
 			bumpStack()
@@ -1380,7 +1393,7 @@ func (o *Overlay) view(initial Point) {
 			dy = -min(dy, max(0, r.Y))
 		}
 		a = annotate.Translate(a, dx, dy)
-		selectedID.Set(stack.Add(a))
+		setSelected(stack.Add(a))
 		bumpStack()
 		root.Repaint()
 	}
@@ -1647,6 +1660,16 @@ func (o *Overlay) view(initial Point) {
 		p.Fill(ui.Rect{X: sel.X + sel.W, Y: sel.Y, W: maxF(0, logicalW-sel.X-sel.W), H: sel.H}, dim, 0)
 
 		items := stack.Items()
+		// Preview on the draw copy only. Dragging through the palette must
+		// neither create undo entries nor discard the redo stack.
+		if picker.open.Peek() && !polylineActive && selectedID.Peek() != "" {
+			for i := range items {
+				if items[i].ID == selectedID.Peek() {
+					items[i].Style.Color = picker.withAlpha(items[i].Style.Color.A)
+					break
+				}
+			}
+		}
 		if dragHit&(leftEdge|topEdge) != 0 {
 			for i := range items {
 				items[i] = annotate.Translate(items[i], float64(original.X-adjusted.X), float64(original.Y-adjusted.Y))
@@ -1711,9 +1734,13 @@ func (o *Overlay) view(initial Point) {
 			))
 		}
 		if drawing {
-			if polylineActive && cursorKnown {
+			if polylineActive {
 				live := draft
-				live.Points = append(append([]annotate.Point(nil), draft.Points...), physicalPoint(sel, float32(cursorLocal.X), float32(cursorLocal.Y)))
+				if picker.open.Peek() {
+					live.Style.Color = picker.withAlpha(live.Style.Color.A)
+				} else if cursorKnown {
+					live.Points = append(append([]annotate.Point(nil), draft.Points...), physicalPoint(sel, float32(cursorLocal.X), float32(cursorLocal.Y)))
+				}
 				previewItems = append(previewItems, live)
 			} else {
 				previewItems = append(previewItems, draft)
@@ -2530,6 +2557,28 @@ func (o *Overlay) view(initial Point) {
 				})
 			})
 		})
+		ui.Show(picker.open, func() {
+			sub.showColorPicker(toolbarBounds.Get(), logicalW, logicalH, colorHistory, func() {
+				if polylineActive {
+					draft.Style.Color = picker.withAlpha(draft.Style.Color.A)
+					return
+				}
+				mutateSelected(func(a *annotate.Annotation) {
+					a.Style.Color = picker.withAlpha(a.Style.Color.A)
+				})
+			}, func(x, y float32) {
+				cursorKnown = true
+				cursorLocal = Point{X: float64(x), Y: float64(y)}
+				root.Repaint()
+			}, func(at ui.Point) (color.NRGBA, bool) {
+				frame, _ := o.currentFrame()
+				x, y, ok := o.mapper.CursorPixel(Point{X: float64(at.X), Y: float64(at.Y)})
+				if !ok {
+					return color.NRGBA{}, false
+				}
+				return PixelAt(frame.Image, x, y)
+			})
+		})
 		ui.Show(textEditing, func() {
 			pos := pendingTextPos
 			sel := selRect.Peek()
@@ -2557,7 +2606,7 @@ func (o *Overlay) view(initial Point) {
 					if fs > 64 {
 						fs = 64
 					}
-					c := pixpinColorPresets[clampInt(sub.colorIndex.Get(), 0, len(pixpinColorPresets)-1)]
+					c := picker.color.Get()
 					txtColor := s.RGBA(c.R, c.G, c.B, float32(sub.opacity.Get())/100)
 					if ann, ok := stack.Get(editingID); ok {
 						fs = float32(ann.FontSize() / averageScale)
@@ -2592,6 +2641,12 @@ func (o *Overlay) view(initial Point) {
 	})
 	ui.Effect(func() {
 		selRect.Get()
+		picker.open.Get()
+		picker.sampling.Get()
+		picker.color.Get()
+		if ann, ok := stack.Get(selectedID.Get()); ok && ann.Kind == annotate.KindMagnifier {
+			previewDirty = true
+		}
 		activeTool.Get()
 		moreMenuOpen.Get()
 		textEditing.Get()

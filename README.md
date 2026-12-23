@@ -104,6 +104,8 @@ Press **⌥ 1** and drag over a region. Choose **OCR** to extract text, locally 
 
 **Paste in Finder or terminals:** Enable **Adapt Paste for Finder and terminals** in Output preferences. Newly copied screenshots paste as files in Finder, as paths in Terminal, iTerm2, Ghostty and other supported terminals, and as images elsewhere. A temporary PNG is created only on a file or path request. Copying something else ends adaptation. Temporary PNGs and copied video or GIF exports live in a private temporary folder. Kairo removes copies older than 24 hours at startup.
 
+**Annotation colors:** Click the color dot in the capture toolbar. Drag in the picker, enter a hex value, or use the eyedropper to sample the original screenshot. Click outside the panel or press Return to apply. Press Esc to cancel. Kairo remembers the last five confirmed colors until you quit.
+
 Use **More Tools** to hide the watermark for this capture or spotlight multiple areas. Duplicate a selected annotation with ⌘ D or copy and paste it inside the canvas with ⌘ C / ⌘ V. In a capture, editor or pin, ⌘ S opens Save As. Hold ⌥ to drag a PNG from a pin's upper-right corner. Enable the quick action card in Output preferences to edit, pin or reveal a saved file in Finder.
 
 **Image upload:** In **Preferences → Image Upload**, enable uploads, configure S3 or a custom JavaScript uploader, and save. Leave the endpoint blank for AWS S3, or enter the S3 API endpoint for R2, B2 or MinIO. Set the bucket, optional prefix, region (`auto` for R2), access key and secret. Choose **Copy and Upload** in the capture toolbar. Copy alone never uploads.

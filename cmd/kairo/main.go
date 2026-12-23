@@ -362,7 +362,6 @@ func buildTrayMenu(coord *app.Coordinator, settingsWin *settings.Window, bundle 
 	items = append(items,
 		mygo.Separator(),
 		item("preferences", i18n.TrayPreferences, "Cmd+,", func() { settingsWin.Show(0) }),
-		item("notifications", i18n.Notifications, "Cmd+I", settingsWin.ShowNotifications),
 		mygo.Separator(),
 		item("quit", i18n.TrayQuit, "Cmd+Q", mygo.App.Quit),
 	)

@@ -25,7 +25,7 @@ type pixpinSubBarState struct {
 	textTool    *ui.Signal[annotate.Kind]
 	mosaicTool  *ui.Signal[annotate.Kind]
 
-	colorIndex        *ui.Signal[int]
+	picker            *annotationColorPicker
 	opacity           *ui.Signal[int]
 	lineWidth         *ui.Signal[float64]
 	textFontSize      *ui.Signal[float64]
@@ -71,7 +71,7 @@ func newPixPinSubBarState(isZh bool) *pixpinSubBarState {
 		brushTool:        ui.NewSignal(annotate.KindBrush),
 		textTool:         ui.NewSignal(annotate.KindText),
 		mosaicTool:       ui.NewSignal(annotate.KindMosaic),
-		colorIndex:        ui.NewSignal(0),
+		picker:            newAnnotationColorPicker(),
 		opacity:           ui.NewSignal(100),
 		lineWidth:         ui.NewSignal(float64(3)),
 		textFontSize:      ui.NewSignal(float64(18)),
@@ -133,11 +133,6 @@ func (st *pixpinSubBarState) tr(zh, en string) string {
 	return en
 }
 
-func (st *pixpinSubBarState) activeColor() color.NRGBA {
-	idx := clampInt(st.colorIndex.Peek(), 0, len(pixpinColorPresets)-1)
-	return pixpinColorPresets[idx]
-}
-
 func (st *pixpinSubBarState) styleColorFor(kind annotate.Kind, c color.NRGBA) color.NRGBA {
 	if c.A == 0 {
 		return c
@@ -179,6 +174,10 @@ func (st *pixpinSubBarState) fontSizeFor(kind annotate.Kind) float64 {
 }
 
 func (st *pixpinSubBarState) syncSelected(ann annotate.Annotation, scale float64) {
+	if c := ann.Style.Color; c.A != 0 {
+		c.A = 255
+		st.picker.color.Set(c)
+	}
 	if scale <= 0 {
 		scale = 1
 	}
@@ -200,7 +199,7 @@ func (st *pixpinSubBarState) currentStyle(kind annotate.Kind, scale float64) ann
 		scale = 1
 	}
 	return annotate.Style{
-		Color:     st.styleColorFor(kind, st.activeColor()),
+		Color:     st.styleColorFor(kind, st.picker.color.Peek()),
 		LineWidth: st.lineWidthFor(kind, st.lineWidth.Peek(), scale),
 		FontSize:  st.fontSizeFor(kind) * scale,
 	}
@@ -311,38 +310,7 @@ func (st *pixpinSubBarState) render(kind annotate.Kind, cb subBarCallbacks) {
 
 	renderColors := func(withOpacity bool) {
 		ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
-			ui.Dynamic(func() {
-				selected := st.colorIndex.Get()
-				for i, c := range pixpinColorPresets {
-					i, c := i, c
-					isWhite := c.R > 240 && c.G > 240 && c.B > 240
-					ringBorder := s.Transparent
-					if i == selected {
-						ringBorder = pt.SelectionBlue
-					}
-					dotBorder := s.Transparent
-					if isWhite {
-						dotBorder = pt.WhiteSwatchRim
-					}
-					ui.ButtonBase().Style(
-						s.Width(18), s.Height(18), s.Radius(9),
-						s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-						s.BorderWidth(1.5), s.BorderColor(ringBorder),
-						s.Cursor(s.CursorPointer),
-					).OnClick(func() {
-						st.colorIndex.Set(i)
-						cb.mutateSelected(func(a *annotate.Annotation) {
-							a.Style.Color = st.styleColorFor(a.Kind, c)
-						})
-					}).Children(func() {
-						ui.Box().Style(
-							s.Width(12), s.Height(12), s.Radius(6),
-							s.Background(s.RGBA(c.R, c.G, c.B, 1)),
-							s.BorderWidth(1), s.BorderColor(dotBorder),
-						)
-					})
-				}
-			})
+			st.colorButton(pt)
 			if withOpacity {
 				ui.ButtonBase().Style(
 					s.Width(38), s.Height(22), s.Radius(6),
@@ -358,7 +326,7 @@ func (st *pixpinSubBarState) render(kind annotate.Kind, cb subBarCallbacks) {
 						next = 100
 					}
 					st.opacity.Set(next)
-					c := st.activeColor()
+					c := st.picker.color.Peek()
 					cb.mutateSelected(func(a *annotate.Annotation) {
 						a.Style.Color = st.styleColorFor(a.Kind, c)
 					})

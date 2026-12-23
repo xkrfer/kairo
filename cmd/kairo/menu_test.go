@@ -51,8 +51,8 @@ func TestTrayMenuSlimNineItems(t *testing.T) {
 	if liveMenu.Accelerator != cfg.Shortcuts.LivePin {
 		t.Fatalf("live-pin accelerator = %q, want %q", liveMenu.Accelerator, cfg.Shortcuts.LivePin)
 	}
-	// Mode sub-entries must not appear in the tray; selection bar chooses mode.
-	for _, forbidden := range []string{"live-pin-region", "live-pin-window", "live-pin-display"} {
+	// Live-pin modes belong in the selection bar, notifications in preferences.
+	for _, forbidden := range []string{"live-pin-region", "live-pin-window", "live-pin-display", "notifications"} {
 		if slices.Contains(ids, forbidden) {
 			t.Fatalf("unexpected tray entry %q in %v", forbidden, ids)
 		}
@@ -61,7 +61,7 @@ func TestTrayMenuSlimNineItems(t *testing.T) {
 		t.Fatalf("record-area label = %q, want 录屏", got)
 	}
 	// Core entries keep their order.
-	core := []string{"capture", "pin-clipboard", "ocr", "record-area", "clipboard-history", "shelf", "live-pin", "preferences", "notifications", "quit"}
+	core := []string{"capture", "pin-clipboard", "ocr", "record-area", "clipboard-history", "shelf", "live-pin", "preferences", "quit"}
 	idx := 0
 	for _, id := range ids {
 		if idx < len(core) && id == core[idx] {
