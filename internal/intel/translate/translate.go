@@ -30,6 +30,9 @@ const (
 	LanguageIT   Language = "it"
 )
 
+// IsAuto also treats a new request's zero value as automatic detection.
+func (l Language) IsAuto() bool { return l == "" || l == LanguageAuto }
+
 // ErrEmptyText is returned when there is no source text to translate.
 var ErrEmptyText = errors.New("translate: empty text")
 
@@ -121,7 +124,14 @@ func DetectLanguage(text string) Language {
 // In auto mode Chinese translates to English and all other languages translate
 // to Chinese.
 func ResolveTarget(text string, requested Language) (source, target Language) {
-	source = DetectLanguage(text)
+	return ResolveLanguages(text, LanguageAuto, requested)
+}
+
+// ResolveLanguages applies a manual source before resolving an automatic target.
+func ResolveLanguages(text string, source, requested Language) (Language, Language) {
+	if source.IsAuto() {
+		source = DetectLanguage(text)
+	}
 	requested = NormalizeTarget(string(requested))
 	if requested != LanguageAuto {
 		return source, requested
@@ -135,6 +145,7 @@ func ResolveTarget(text string, requested Language) (source, target Language) {
 // LLMProvider translates through the shared OpenAI / Responses streaming LLM client.
 type LLMProvider struct {
 	Client *ai.Client
+	Source Language
 }
 
 // NewLLMProvider constructs a streaming translation provider using httpClient.
@@ -185,12 +196,16 @@ func (p *LLMProvider) Translate(ctx context.Context, text string, target Languag
 	if p == nil || p.Client == nil {
 		return Result{}, errors.New("translate: provider unavailable")
 	}
-	source, resolvedTarget := ResolveTarget(text, target)
+	source, resolvedTarget := ResolveLanguages(text, p.Source, target)
 	result := Result{Source: source, Target: resolvedTarget}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	system := fmt.Sprintf("You are a translation engine. Translate the user's text into %s (%s). Detect the source language automatically. Output only the translation, with no explanations or extra commentary.", languageName(resolvedTarget), resolvedTarget)
+	instruction := "Detect the source language automatically."
+	if !p.Source.IsAuto() {
+		instruction = fmt.Sprintf("Treat the source text as %s (%s).", languageName(source), source)
+	}
+	system := fmt.Sprintf("You are a translation engine. Translate the user's text into %s (%s). %s Output only the translation, with no explanations or extra commentary.", languageName(resolvedTarget), resolvedTarget, instruction)
 	messages := []ai.Message{
 		{Role: "system", Content: system},
 		{Role: "user", Content: text},

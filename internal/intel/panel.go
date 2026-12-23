@@ -67,9 +67,16 @@ type TranslationModel struct {
 	Name     string
 }
 
+// TranslationRequest keeps the source override local to the current text.
+type TranslationRequest struct {
+	Text, Target, ModelRef string
+	SourceLang             translate.Language
+}
+
 // TranslationCard describes the single result shown next to the source.
 type TranslationCard struct {
 	TranslationModel
+	SourceLang  translate.Language
 	Options     []TranslationModel
 	MissingPack bool
 	Replace     func(string) bool
@@ -89,8 +96,8 @@ type ResultPanelCallbacks struct {
 	OnPinImage            func(*image.NRGBA)
 	OnCopy                func(text string)
 	OnAction              func(actionID string, source string)
-	OnRetranslate         func(source, target, modelRef string)
-	OnSwitchModel         func(source, target, modelRef string)
+	OnChangeTarget        func(TranslationRequest)
+	OnRefreshTranslation  func(TranslationRequest)
 	OnSpeak               func(text string, playback func(bridge.PlaybackState))
 	OnStopSpeak           func()
 	OnOpenURL             func(url string)
@@ -156,6 +163,7 @@ type ResultPanel struct {
 	loaderState              *ui.Signal[loader.State]
 	statusIsError            *ui.Signal[bool]
 	elapsedText              *ui.Signal[string]
+	sourceMenuOpen           *ui.Signal[bool]
 	targetMenuOpen           *ui.Signal[bool]
 	modelMenuOpen            *ui.Signal[bool]
 	actionsMenuOpen          *ui.Signal[bool]
@@ -266,6 +274,7 @@ func newPanelState(b *i18n.Manager) *ResultPanel {
 		loaderState:     ui.NewSignal(loader.StateIdle),
 		statusIsError:   ui.NewSignal(false),
 		elapsedText:     ui.NewSignal(""),
+		sourceMenuOpen:  ui.NewSignal(false),
 		targetMenuOpen:  ui.NewSignal(false),
 		modelMenuOpen:   ui.NewSignal(false),
 		actionsMenuOpen: ui.NewSignal(false),
@@ -512,12 +521,12 @@ func (p *ResultPanel) stopElapsedTimerLocked() {
 	}
 }
 
-type targetLangOption struct {
+type panelLangOption struct {
 	value string
 	key   i18n.Key
 }
 
-var panelTargetOptions = []targetLangOption{
+var panelLanguageOptions = []panelLangOption{
 	{"auto", i18n.PanelTargetAuto},
 	{"zh-CN", i18n.SettingsTargetZhCN},
 	{"zh-TW", i18n.SettingsTargetZhTW},
@@ -533,7 +542,7 @@ var panelTargetOptions = []targetLangOption{
 }
 
 func (p *ResultPanel) targetDisplayLabel(code string) string {
-	for _, opt := range panelTargetOptions {
+	for _, opt := range panelLanguageOptions {
 		if opt.value == code {
 			return p.text(opt.key)
 		}
@@ -541,15 +550,30 @@ func (p *ResultPanel) targetDisplayLabel(code string) string {
 	return p.text(i18n.PanelTargetAuto)
 }
 
-func (p *ResultPanel) detectSourceLangTag(text string) string {
-	if text == "" {
-		return ""
-	}
-	locale := i18n.LocaleEN
+func (p *ResultPanel) locale() i18n.Locale {
 	if p.bundle != nil {
-		locale = p.bundle.Current().Get()
+		return p.bundle.Current().Get()
 	}
-	return locale.LanguageName(string(translate.DetectLanguage(text)))
+	return i18n.LocaleEN
+}
+
+func (p *ResultPanel) sourceLanguageName(code string) string {
+	locale := p.locale()
+	if locale == i18n.LocaleZhCN && (code == "zh-CN" || code == "zh-TW") {
+		return p.targetDisplayLabel(code)
+	}
+	if name := locale.LanguageName(code); name != "" {
+		return name
+	}
+	return code
+}
+
+func (p *ResultPanel) sourceDisplayLabel() string {
+	lang := p.translation.Get().SourceLang
+	if lang.IsAuto() {
+		lang = translate.DetectLanguage(p.source.Get())
+	}
+	return p.sourceLanguageName(string(lang))
 }
 
 func (p *ResultPanel) splitTranslationView(tk *theme.Tokens) {
@@ -584,6 +608,7 @@ func (p *ResultPanel) splitTranslationView(tk *theme.Tokens) {
 				Size:  theme.Small,
 				Title: p.textNow(i18n.PanelTitleAI),
 			}).OnClick(func() {
+				p.sourceMenuOpen.Set(false)
 				p.targetMenuOpen.Set(false)
 				p.actionsMenuOpen.Set(!p.actionsMenuOpen.Peek())
 			})
@@ -1440,6 +1465,7 @@ func (p *ResultPanel) start(ctx context.Context, title, source, actionText, init
 		p.loaderState.Set(loader.StateIdle)
 		p.statusIsError.Set(false)
 		p.elapsedText.Set("")
+		p.sourceMenuOpen.Set(false)
 		p.targetMenuOpen.Set(false)
 		p.modelMenuOpen.Set(false)
 		p.actionsMenuOpen.Set(false)
@@ -1493,6 +1519,7 @@ func (p *ResultPanel) ShowNotice(ctx context.Context, opts NoticeOptions) {
 		p.noticeHint.Set(opts.Hint)
 		p.noticeWarning.Set(opts.IsWarning)
 		p.noticeActionLbl.Set(opts.ActionLabel)
+		p.sourceMenuOpen.Set(false)
 		p.targetMenuOpen.Set(false)
 		p.modelMenuOpen.Set(false)
 		p.actionsMenuOpen.Set(false)

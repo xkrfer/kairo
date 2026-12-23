@@ -14,6 +14,7 @@ import (
 	"github.com/xkrfer/kairo/internal/bridge"
 	"github.com/xkrfer/kairo/internal/i18n"
 	"github.com/xkrfer/kairo/internal/intel/ocr"
+	"github.com/xkrfer/kairo/internal/intel/translate"
 	"github.com/xkrfer/kairo/internal/loader"
 )
 
@@ -415,7 +416,7 @@ func TestTranslationCardLayoutAndRetry(t *testing.T) {
 		t.Fatalf("wrong card actions: %q %q", spoken, copied)
 	}
 	var retry string
-	p.SetCallbacks(ResultPanelCallbacks{OnSwitchModel: func(_, _, ref string) { retry = ref }})
+	p.SetCallbacks(ResultPanelCallbacks{OnRefreshTranslation: func(req TranslationRequest) { retry = req.ModelRef }})
 	card.Failed, card.Status = true, "翻译失败"
 	p.translation.Set(card)
 	v.Frame()
@@ -504,6 +505,70 @@ func TestSpeechFollowsCurrentResultButton(t *testing.T) {
 	}
 }
 
+func TestTranslationSourceLanguageMenu(t *testing.T) {
+	p := newPanelState(i18n.NewManager("zh-CN", nil))
+	p.showTranslation.Set(true)
+	p.target.Set("zh-CN")
+	card := TranslationCard{TranslationModel: TranslationModel{ID: "test", Name: "Test"}, Done: true}
+	var refresh, target []TranslationRequest
+	p.SetCallbacks(ResultPanelCallbacks{
+		OnRefreshTranslation: func(req TranslationRequest) {
+			refresh = append(refresh, req)
+			card.SourceLang = req.SourceLang
+			p.translation.Set(card)
+		},
+		OnChangeTarget: func(req TranslationRequest) { target = append(target, req) },
+	})
+	v := ui.NewTester(p.view, 600, 300)
+	defer v.Close()
+	if _, ok := v.Find("切换原文语言"); ok {
+		t.Fatal("empty OCR source should not offer a menu")
+	}
+	p.source.Set("Gift")
+	p.translation.Set(card)
+	v.Frame()
+	click := func(label string) {
+		t.Helper()
+		if err := v.Click(label); err != nil {
+			t.Fatalf("%v: %v", err, v.Texts())
+		}
+		v.Advance(250 * time.Millisecond)
+	}
+	if !v.HasText("（自动识别）") || !v.HasText("英语 → 简体中文") {
+		t.Fatal(v.Texts())
+	}
+	click("英语")
+	click("自动识别")
+	if len(refresh) != 0 || p.sourceMenuOpen.Peek() {
+		t.Fatal("reselecting auto should only close the menu")
+	}
+	click("切换原文语言")
+	// At the minimum window height the lower languages require scrolling.
+	row, _ := v.Find("日语")
+	v.Scroll(ui.Point{X: row.X + 8, Y: row.Y + row.H/2}, 0, 100)
+	click("德语")
+	want := TranslationRequest{Text: "Gift", Target: "zh-CN", ModelRef: "test", SourceLang: translate.LanguageDE}
+	if len(refresh) != 1 || refresh[0] != want || len(target) != 0 || v.HasText("（自动识别）") || !v.HasText("德语 → 简体中文") {
+		t.Fatalf("source change: %v %v %v", refresh, target, v.Texts())
+	}
+	click("德语 → 简体中文")
+	click("日本語")
+	want.Target = "ja"
+	if len(target) != 1 || target[0] != want {
+		t.Fatalf("lost source override on target change: %v", target)
+	}
+	p.switchModel("other")
+	want.ModelRef = "other"
+	if len(refresh) != 2 || refresh[1] != want {
+		t.Fatalf("lost source override on model change: %v", refresh)
+	}
+	click("切换原文语言")
+	click("自动识别")
+	if len(refresh) != 3 || refresh[2].SourceLang != translate.LanguageAuto || !v.HasText("（自动识别）") || !v.HasText("英语 → 日本語") {
+		t.Fatalf("restore auto: %v %v", refresh, v.Texts())
+	}
+}
+
 func TestTranslationModelSwitch(t *testing.T) {
 	p := newPanelState(i18n.NewManager("zh-CN", nil))
 	p.showTranslation.Set(true)
@@ -514,11 +579,11 @@ func TestTranslationModelSwitch(t *testing.T) {
 	b := TranslationModel{ID: "b/model", Provider: "Second", Name: "Model"}
 	card := TranslationCard{TranslationModel: a, Options: []TranslationModel{a}, Done: true}
 	var calls []string
-	p.SetCallbacks(ResultPanelCallbacks{OnSwitchModel: func(source, target, id string) {
-		if source != "An example sentence." || target != "ja" {
-			t.Fatalf("lost translation context: %q %q", source, target)
+	p.SetCallbacks(ResultPanelCallbacks{OnRefreshTranslation: func(req TranslationRequest) {
+		if req.Text != "An example sentence." || req.Target != "ja" {
+			t.Fatalf("lost translation context: %+v", req)
 		}
-		calls = append(calls, id)
+		calls = append(calls, req.ModelRef)
 		card.TranslationModel, card.Done = b, false
 		p.output.reset("")
 		p.translation.Set(card)
@@ -564,7 +629,7 @@ func TestTranslationModelSwitch(t *testing.T) {
 	v.Advance(250 * time.Millisecond)
 	click("Second / Model")
 	var selected, language string
-	p.SetCallbacks(ResultPanelCallbacks{OnRetranslate: func(_, target, id string) { selected, language = id, target }})
+	p.SetCallbacks(ResultPanelCallbacks{OnChangeTarget: func(req TranslationRequest) { selected, language = req.ModelRef, req.Target }})
 	click("英语 → 日本語")
 	click("简体中文")
 	if selected != b.ID || language != "zh-CN" {

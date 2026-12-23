@@ -9,9 +9,11 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
+	"github.com/lobehub/lobe-mygo/pkg/motion"
 	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	"github.com/xkrfer/kairo/internal/i18n"
+	"github.com/xkrfer/kairo/internal/intel/translate"
 	"github.com/xkrfer/kairo/internal/layout"
 	"github.com/xkrfer/kairo/internal/loader"
 	"github.com/xkrfer/kairo/internal/spacing"
@@ -46,14 +48,22 @@ func (p *ResultPanel) translationCard(tk *theme.Tokens, card TranslationCard, so
 			header = ui.Row()
 		}
 		header.Style(s.Width(s.Fill), s.Height(20), s.NoShrink(true), s.Gap(4), s.Align(s.Center)).Children(func() {
+			if source {
+				ui.Text(p.text(i18n.PanelOriginal)).Style(s.FontSize(12), s.TextColor(tk.TextSecondary), s.NoShrink(true))
+				ui.Dynamic(func() {
+					if p.source.Get() != "" {
+						ui.Text("/").Style(s.FontSize(12), s.TextColor(tk.TextTertiary))
+						p.sourceLanguageSelector(tk)
+					}
+				})
+				return
+			}
 			if switchable {
 				ui.Icon(lucide.ChevronDown()).Style(s.FontSize(13), s.TextColor(tk.TextSecondary), s.NoShrink(true))
 			}
 			ui.Dynamic(func() {
 				label, name := card.Provider, card.Name
-				if source {
-					label, name = p.text(i18n.PanelOriginal), p.detectSourceLangTag(p.source.Get())
-				} else if card.ID == "" {
+				if card.ID == "" {
 					label = p.text(i18n.PanelTranslation)
 				}
 				ui.Text(label).Style(s.MaxWidth(120), s.SingleLine(true), s.FontSize(12), s.TextColor(tk.TextSecondary))
@@ -135,6 +145,29 @@ func (p *ResultPanel) translationCard(tk *theme.Tokens, card TranslationCard, so
 	})
 }
 
+func (p *ResultPanel) sourceLanguageSelector(tk *theme.Tokens) {
+	trigger := ui.ButtonBase().Label(p.text(i18n.PanelSwitchSource)).Style(
+		s.Height(20), s.MinWidth(0), s.Padding(0, 4), s.Radius(6), s.Align(s.Center), s.Gap(3),
+		s.Cursor(s.CursorPointer), s.Hover(s.Background(tk.FillTertiary)), s.Pressed(s.Background(tk.FillSecondary)),
+	).Children(func() {
+		ui.Text(p.sourceDisplayLabel).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(tk.Text), s.SingleLine(true))
+		ui.Dynamic(func() {
+			if p.translation.Get().SourceLang.IsAuto() {
+				ui.Text(p.text(i18n.PanelSourceDetected)).Style(s.FontSize(11.5), s.TextColor(tk.TextSecondary), s.SingleLine(true))
+			}
+		})
+		ui.Icon(lucide.ChevronDown()).Style(s.FontSize(10), s.TextColor(tk.TextTertiary), s.NoShrink(true))
+	})
+	// Align to the start of the label so short words remain visible beside the menu.
+	open := p.sourceMenuOpen
+	trigger.OnClick(func() { open.Set(!open.Peek()) })
+	ui.PopoverBase(trigger, open, func(panel ui.Element) {
+		panel.Style(s.Radius(tk.BorderRadius), s.Background(tk.BgElevated), motion.Popup(motion.Bottom))
+		tk.Elevate(panel, theme.BoxShadowSecondary)
+		panel.Children(func() { p.languageMenu(tk, true) })
+	}, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 6})
+}
+
 // targetLanguageSelector keeps the target choice beside the translation status,
 // where the user can see which language pair produced the current result.
 func (p *ResultPanel) targetLanguageSelector(tk *theme.Tokens) {
@@ -144,54 +177,92 @@ func (p *ResultPanel) targetLanguageSelector(tk *theme.Tokens) {
 		s.Cursor(s.CursorPointer), s.NoShrink(true),
 		s.Hover(s.Background(tk.FillTertiary)),
 		s.Pressed(s.Background(tk.FillSecondary)),
-	).Disabled(func() bool { return p.source.Get() == "" }).OnClick(func() {
-		p.modelMenuOpen.Set(false)
-		p.actionsMenuOpen.Set(false)
-		p.targetMenuOpen.Set(!p.targetMenuOpen.Peek())
-	}).Children(func() {
+	).Disabled(func() bool { return p.source.Get() == "" }).Children(func() {
 		ui.Text(func() string {
-			return p.detectSourceLangTag(p.source.Get()) + " → " + p.targetDisplayLabel(p.target.Get())
+			return p.sourceDisplayLabel() + " → " + p.targetDisplayLabel(p.target.Get())
 		}).Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(tk.TextSecondary), s.SingleLine(true))
 		ui.Icon(lucide.ChevronDown()).Style(s.FontSize(10), s.TextColor(tk.TextTertiary), s.NoShrink(true))
 	})
 	overlay.Popover(trigger, p.targetMenuOpen, overlay.PopoverProps{Placement: overlay.Top, Style: s.Padding(0)}, func() {
-		layout.Configure(ui.ScrollView().Style(s.Width(164), s.MaxHeight(240)), tk).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Padding(4), s.Gap(4)).Children(func() {
-				ui.Dynamic(func() {
-					current := p.target.Get()
-					for _, opt := range panelTargetOptions {
-						opt := opt
-						selected := current == opt.value
-						rowBg := tk.BgElevated
-						if selected {
-							rowBg = tk.FillQuaternary
-						}
-						ui.ButtonBase().Style(
-							s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Radius(6),
-							s.Background(rowBg), s.Align(s.Center), s.Gap(4), s.Cursor(s.CursorPointer),
-							s.Hover(s.Background(tk.FillQuaternary)),
-						).OnClick(func() {
-							p.targetMenuOpen.Set(false)
-							if p.target.Peek() == opt.value {
-								return
-							}
-							p.target.Set(opt.value)
-							source := p.source.Peek()
-							cb := p.callbacksSnapshot()
-							if source != "" && cb.OnRetranslate != nil {
-								cb.OnRetranslate(source, opt.value, p.translation.Peek().ID)
-							}
-						}).Children(func() {
-							ui.Text(p.text(opt.key)).Style(s.FontSize(12), s.TextColor(tk.Text), s.Grow(1), s.SingleLine(true))
-							if selected {
-								ui.Icon(lucide.Check()).Style(s.FontSize(12), s.TextColor(appleAccent(tk)), s.NoShrink(true))
-							}
-						})
+		p.languageMenu(tk, false)
+	})
+}
+
+func (p *ResultPanel) languageMenu(tk *theme.Tokens, source bool) {
+	width, height, gap := 164, 240, 4
+	if source {
+		height, gap = 246, 2
+		if p.locale() == i18n.LocaleEN {
+			width = 220
+		}
+	}
+	layout.Configure(ui.ScrollView().Style(s.Width(width), s.MaxHeight(height)), tk).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(4), s.Gap(gap)).Children(func() {
+			ui.Dynamic(func() {
+				open, current := p.targetMenuOpen, p.target.Get()
+				if source {
+					open, current = p.sourceMenuOpen, string(p.translation.Get().SourceLang)
+					if current == "" {
+						current = "auto"
 					}
-				})
+				}
+				for _, opt := range panelLanguageOptions {
+					selected := current == opt.value
+					rowBg := tk.BgElevated
+					if selected {
+						rowBg = tk.FillQuaternary
+					}
+					ui.ButtonBase().Style(
+						s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Radius(6),
+						s.Background(rowBg), s.Align(s.Center), s.Gap(4), s.Cursor(s.CursorPointer),
+						s.Hover(s.Background(tk.FillQuaternary)),
+					).OnClick(func() {
+						open.Set(false)
+						if !selected {
+							p.changeLanguage(source, opt.value)
+						}
+					}).Children(func() {
+						label := p.text(opt.key)
+						if source && opt.value == "auto" {
+							label = p.text(i18n.PanelSourceAuto)
+						} else if source {
+							label = p.sourceLanguageName(opt.value)
+						}
+						ui.Text(label).Style(s.FontSize(12), s.TextColor(tk.Text), s.SingleLine(true))
+						if source && opt.value == "auto" {
+							detected := p.sourceLanguageName(string(translate.DetectLanguage(p.source.Get())))
+							ui.Text(detected).Style(s.MinWidth(0), s.SingleLine(true), s.FontSize(11), s.TextColor(tk.TextSecondary))
+						}
+						ui.Box().Style(s.Grow(1))
+						if selected {
+							ui.Icon(lucide.Check()).Style(s.FontSize(12), s.TextColor(appleAccent(tk)), s.NoShrink(true))
+						}
+					})
+				}
 			})
 		})
 	})
+}
+
+func (p *ResultPanel) translationRequest() TranslationRequest {
+	card := p.translation.Peek()
+	return TranslationRequest{Text: p.source.Peek(), Target: p.target.Peek(), SourceLang: card.SourceLang, ModelRef: card.ID}
+}
+
+func (p *ResultPanel) changeLanguage(source bool, value string) {
+	req := p.translationRequest()
+	cb := p.callbacksSnapshot()
+	run := cb.OnChangeTarget
+	if source {
+		req.SourceLang = translate.Language(value)
+		run = cb.OnRefreshTranslation
+	} else {
+		req.Target = value
+		p.target.Set(value)
+	}
+	if req.Text != "" && run != nil {
+		run(req)
+	}
 }
 
 func (card TranslationModel) modelLabel() string {
@@ -233,8 +304,10 @@ func (p *ResultPanel) translationModelMenu(tk *theme.Tokens, trigger ui.Element,
 }
 
 func (p *ResultPanel) switchModel(ref string) {
-	if run := p.callbacksSnapshot().OnSwitchModel; run != nil && p.source.Peek() != "" {
-		run(p.source.Peek(), p.target.Peek(), ref)
+	req := p.translationRequest()
+	req.ModelRef = ref
+	if run := p.callbacksSnapshot().OnRefreshTranslation; run != nil && req.Text != "" {
+		run(req)
 	}
 }
 

@@ -10,6 +10,8 @@ import (
 	"github.com/xkrfer/kairo/internal/intel/ai"
 )
 
+var ErrDictionaryLanguage = errors.New("dictionary: English source required")
+
 // DictionaryEntry is the structured result of a single-word dictionary lookup.
 type DictionaryEntry struct {
 	Word         string   `json:"word"`

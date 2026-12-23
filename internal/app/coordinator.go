@@ -169,9 +169,9 @@ func NewCoordinator(cfg Config, bundles ...*i18n.Manager) *Coordinator {
 		OnAction: func(actionID string, source string) {
 			c.RunActionByID(actionID, source)
 		},
-		OnRetranslate: c.retranslate,
-		OnSwitchModel: func(source, target, modelRef string) {
-			c.translateSession(source, target, 0, 0, modelRef, true)
+		OnChangeTarget: c.changeTranslationTarget,
+		OnRefreshTranslation: func(req intel.TranslationRequest) {
+			c.translateSession(req, 0, 0, true)
 		},
 		OnSpeak:     c.speakText,
 		OnStopSpeak: c.StopSpeaking,
@@ -1189,7 +1189,7 @@ func (c *Coordinator) TranslateSelection() {
 		case strings.TrimSpace(res.Text) == "":
 			c.ManualTranslation()
 		default:
-			c.translateSession(res.Text, "", display, res.SelectionID, "", false)
+			c.translateSession(intel.TranslationRequest{Text: res.Text}, display, res.SelectionID, false)
 		}
 	})
 }
@@ -1245,67 +1245,81 @@ func (c *Coordinator) TranslateText(text, target string) {
 }
 
 func (c *Coordinator) startTranslation(text, target string, display int64) {
-	c.translateSession(text, target, display, 0, "", false)
+	c.translateSession(intel.TranslationRequest{Text: text, Target: target}, display, 0, false)
 }
 
-func (c *Coordinator) translateSession(text, target string, display int64, selectionID uint64, modelRef string, refresh bool) {
+func (c *Coordinator) translateSession(req intel.TranslationRequest, display int64, selectionID uint64, refresh bool) {
 	c.selectionGen.Add(1)
-	original := text
-	text = strings.TrimSpace(text)
-	if text == "" {
+	original := req.Text
+	req.Text = strings.TrimSpace(req.Text)
+	if req.Text == "" {
 		c.showStatusKey(i18n.PanelTitleTranslate, i18n.ErrorTranslateEmpty)
 		return
 	}
 	c.cfgMu.Lock()
-	if modelRef != "" && strings.TrimSpace(c.translationSource) == text {
+	if req.ModelRef != "" && strings.TrimSpace(c.translationSource) == req.Text {
 		selectionID, original = c.translationSelection, c.translationSource
 	} else {
 		c.translationSession = nil
 	}
-	if c.translationSession == nil {
-		c.translationSession = &translate.Session{}
+	if c.translationSession == nil || c.translationSession.Source != req.SourceLang {
+		c.translationSession = &translate.Session{Source: req.SourceLang}
 	}
 	c.translationSource, c.translationSelection = original, selectionID
 	session, cfg := c.translationSession, c.cfg
 	c.cfgMu.Unlock()
-	if strings.TrimSpace(target) == "" {
-		target = cfg.TranslateTarget
+	if strings.TrimSpace(req.Target) == "" {
+		req.Target = cfg.TranslateTarget
 	}
-	requested := translate.NormalizeTarget(target)
+	requested := translate.NormalizeTarget(req.Target)
 	title := c.bundle.TNow(i18n.PanelTitleTranslate)
-	provider, card := c.translationPlan(cfg, text, modelRef)
+	provider, card := c.translationPlan(cfg, req)
 	if provider == nil {
 		message := i18n.PanelNoModels
-		if modelRef != "" {
+		if req.ModelRef != "" {
 			message = i18n.TranslateMissing
 		}
 		c.panel.ShowNotice(c.ctx, intel.NoticeOptions{Title: title, Message: c.bundle.TNow(message), ActionLabel: c.bundle.TNow(i18n.PanelOpenTranslation), OnAction: c.OpenTranslationSettings, DisplayID: display})
 		return
 	}
 	// A full dictionary entry is not replacement text.
-	dictionaryEntry := card.ID == SystemDictionary || (card.ModelID != "" && translate.IsSingleEnglishWord(text))
+	dictionaryEntry := card.ID == SystemDictionary || (card.ModelID != "" && useEnglishDictionary(req))
 	if selectionID != 0 && !dictionaryEntry {
 		card.Replace = func(value string) bool { return bridge.ReplaceSelection(selectionID, original, value) }
 	}
-	ctx, gen := c.panel.StartTranslation(c.ctx, title, text, string(requested), display, card)
+	ctx, gen := c.panel.StartTranslation(c.ctx, title, req.Text, string(requested), display, card)
 	if refresh {
-		session.Forget(text, card.ID, requested)
+		session.Forget(req.Text, card.ID, requested)
 	}
-	go c.runTranslation(ctx, gen, text, requested, card.ID, session.Wrap(card.ID, provider))
+	go c.runTranslation(ctx, gen, req.Text, requested, card.ID, session.Wrap(card.ID, provider))
+}
+
+func useEnglishDictionary(req intel.TranslationRequest) bool {
+	return (req.SourceLang.IsAuto() || req.SourceLang == translate.LanguageEN) && translate.IsSingleEnglishWord(req.Text)
 }
 
 // List eligible models in preference order, but create only the selected provider.
 // A stale explicit choice must not silently send text to a different service.
-func (c *Coordinator) translationPlan(cfg Config, text, modelRef string) (translate.TranslateProvider, intel.TranslationCard) {
+func (c *Coordinator) translationPlan(cfg Config, req intel.TranslationRequest) (translate.TranslateProvider, intel.TranslationCard) {
 	var provider translate.TranslateProvider
-	var card intel.TranslationCard
-	dictionary := translate.IsSingleEnglishWord(text)
+	card := intel.TranslationCard{SourceLang: req.SourceLang}
+	dictionary := useEnglishDictionary(req)
+	// A corrected non-English word can use an enabled offline translator.
+	// Never send a dictionary query to an online model without a user choice.
+	if req.ModelRef == SystemDictionary && !dictionary {
+		for _, row := range cfg.TranslationModels {
+			if row.Enabled && row.ModelRef == AppleTranslation {
+				req.ModelRef = AppleTranslation
+				break
+			}
+		}
+	}
 	for _, row := range cfg.TranslationModels {
-		if !row.Enabled || (row.ModelRef == SystemDictionary && !dictionary) {
+		if !row.Enabled || (row.ModelRef == SystemDictionary && !dictionary && req.ModelRef != SystemDictionary) {
 			continue
 		}
 		option := intel.TranslationModel{ID: row.ModelRef}
-		selected := provider == nil && (modelRef == "" || modelRef == row.ModelRef)
+		selected := provider == nil && (req.ModelRef == "" || req.ModelRef == row.ModelRef)
 		switch row.ModelRef {
 		case AppleTranslation, SystemDictionary:
 			option.Provider, option.Name = "Apple", c.bundle.TNow(i18n.SettingsTranslateSystem)
@@ -1313,7 +1327,7 @@ func (c *Coordinator) translationPlan(cfg Config, text, modelRef string) (transl
 				option.Name = c.bundle.TNow(i18n.SystemDictionary)
 			}
 			if selected {
-				provider = translate.AppleProvider{Dictionary: row.ModelRef == SystemDictionary}
+				provider = translate.AppleProvider{Dictionary: row.ModelRef == SystemDictionary, Source: req.SourceLang}
 			}
 		default:
 			p, m, ok := cfg.translationModel(row.ModelRef)
@@ -1323,6 +1337,7 @@ func (c *Coordinator) translationPlan(cfg Config, text, modelRef string) (transl
 			option.Provider, option.Name, option.ModelID = p.Name, m.Label(), m.ID
 			if selected {
 				llm := translate.NewLLMProviderWithKey(p.BaseURL, p.Type, m.ID, p.APIKey, c.aiHTTP)
+				llm.Source = req.SourceLang
 				provider = llm
 				if dictionary {
 					provider = translate.DictionaryProvider{Client: llm.Client}
@@ -1391,13 +1406,15 @@ func translationError(err error) i18n.Key {
 		return i18n.UnsupportedPair
 	case errors.Is(err, translate.ErrNoDefinition):
 		return i18n.NoDefinition
+	case errors.Is(err, translate.ErrDictionaryLanguage):
+		return i18n.DictionaryEnglish
 	default:
 		return i18n.PanelEngineFailed
 	}
 }
 
-func (c *Coordinator) retranslate(source, target, modelRef string) {
-	normalized := normalizeTranslateTarget(target)
+func (c *Coordinator) changeTranslationTarget(req intel.TranslationRequest) {
+	normalized := normalizeTranslateTarget(req.Target)
 	c.cfgMu.Lock()
 	c.cfg.TranslateTarget = normalized
 	cfg := c.cfg
@@ -1406,7 +1423,7 @@ func (c *Coordinator) retranslate(source, target, modelRef string) {
 	if persist != nil {
 		go func() { _ = persist(cfg) }()
 	}
-	c.translateSession(source, target, 0, 0, modelRef, false)
+	c.translateSession(req, 0, 0, false)
 }
 
 func (c *Coordinator) silentOCR(img *image.NRGBA, displayID uint32) {

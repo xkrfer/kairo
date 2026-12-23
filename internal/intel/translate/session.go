@@ -9,6 +9,7 @@ import (
 // Session is scoped to a single source and configuration. Only completed
 // answers are reused when switching targets.
 type Session struct {
+	Source  Language // Fixed for the lifetime of this cache, including auto mode.
 	mu      sync.Mutex
 	results map[sessionEntry]Result
 }

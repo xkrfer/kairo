@@ -11,7 +11,10 @@ import (
 var ErrNoDefinition = errors.New("dictionary: no local definition")
 
 // AppleProvider never falls back to an online service.
-type AppleProvider struct{ Dictionary bool }
+type AppleProvider struct {
+	Dictionary bool
+	Source     Language
+}
 
 func (p AppleProvider) Translate(ctx context.Context, text string, target Language, onDelta func(string) error) (Result, error) {
 	text = strings.TrimSpace(text)
@@ -21,10 +24,13 @@ func (p AppleProvider) Translate(ctx context.Context, text string, target Langua
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
-	src, dst := ResolveTarget(text, target)
+	src, dst := ResolveLanguages(text, p.Source, target)
 	var out string
 	var err error
 	if p.Dictionary {
+		if src != LanguageEN {
+			return Result{}, ErrDictionaryLanguage
+		}
 		out, err = bridge.DictionaryLookup(text)
 		if err == nil && out == "" {
 			err = ErrNoDefinition

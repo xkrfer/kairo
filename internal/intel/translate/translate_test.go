@@ -13,6 +13,12 @@ import (
 )
 
 func TestLanguageDetectionAndTargetResolution(t *testing.T) {
+	if src, dst := ResolveLanguages("漢字", LanguageJA, LanguageAuto); src != LanguageJA || dst != LanguageZhCN {
+		t.Fatalf("corrected Japanese auto: %s -> %s", src, dst)
+	}
+	if src, dst := ResolveLanguages("Gift", LanguageDE, LanguageFR); src != LanguageDE || dst != LanguageFR {
+		t.Fatalf("manual language pair: %s -> %s", src, dst)
+	}
 	if src, dst := ResolveTarget("東京都立大学の研究所", LanguageAuto); src != LanguageJA || dst != LanguageZhCN {
 		t.Fatalf("Japanese auto: %s -> %s", src, dst)
 	}

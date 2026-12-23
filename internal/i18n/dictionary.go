@@ -188,6 +188,7 @@ const (
 	MergeLines          Key = "ocr.mergeLines"
 	SystemDictionary    Key = "translate.dictionary"
 	NoDefinition        Key = "translate.noDefinition"
+	DictionaryEnglish   Key = "translate.dictionaryEnglishOnly"
 	MissingPack         Key = "translate.missingPack"
 	TranslationOS       Key = "translate.requiresOS"
 	UnsupportedPair     Key = "translate.unsupportedPair"
@@ -244,6 +245,9 @@ const (
 	PanelOriginal          Key = "panel.original"
 	PanelTranslation       Key = "panel.translation"
 	PanelTargetAuto        Key = "panel.targetAuto"
+	PanelSourceAuto        Key = "panel.sourceAuto"
+	PanelSourceDetected    Key = "panel.sourceDetected"
+	PanelSwitchSource      Key = "panel.switchSource"
 	PanelTargetChinese     Key = "panel.targetChinese"
 	PanelTargetEnglish     Key = "panel.targetEnglish"
 	PanelFormat            Key = "panel.format"
@@ -660,7 +664,7 @@ var allKeys = []Key{
 	ScrollAmbiguous, RawHistory, RawHistoryHint, ImageBudget, ClearHistory, ExtraCapture, DelayCapture, QuickCapture, QuickSave, EditImage, AddShelf, Shelf, ShelfFull, ShelfHint, JoinDown, JoinAcross, Watermark, WatermarkHint, WatermarkPlaceholder, MoreGroupAnnotate, MoreGroupCapture,
 	ReplaceSelection, ReplaceFailed,
 	CopyTable, CopyTSV, OriginalLines, MergeLines,
-	SystemDictionary, NoDefinition, MissingPack, TranslationOS, UnsupportedPair,
+	SystemDictionary, NoDefinition, DictionaryEnglish, MissingPack, TranslationOS, UnsupportedPair,
 	TrayCapture, TrayRecord, TrayTranslationGroup, TrayRecognitionGroup, TrayScreenshotTranslate, TraySilentOCR, TrayGrabTranslate, TrayScreenshotAI,
 	TrayPreferences, TrayPermissions, TrayResetPinClickThrough, TrayClosePins, TrayQuit,
 	ToastOCRCopied, TrayStatusNoText, TrayStatusImageCopied, TrayStatusImageSaved, TrayStatusActionFailed,
@@ -685,6 +689,7 @@ var allKeys = []Key{
 	PinCompare, PinFit,
 	PanelPin, PanelUnpin, PanelClose, PanelCopy, PanelCopyAll, PanelCopied, PanelExplain, PanelSummarize, PanelPolish, PanelCode,
 	PanelOriginal, PanelTranslation, PanelTargetAuto, PanelTargetChinese, PanelTargetEnglish,
+	PanelSourceAuto, PanelSourceDetected, PanelSwitchSource,
 	PanelFormat, PanelOCRResult, PanelTitleOCR, PanelTitleTranslate, PanelTitleAI, PanelTitleSelection, PanelTitlePermissions,
 	PanelStreaming, PanelThinking, PanelTranslating, PanelRecognizing, PanelGenerating, PanelDone, PanelOCRFailed, PanelNoText, PanelCaptureFailed, PanelNoDisplay, PanelEncodeFailed,
 	PanelModelFailed, PanelTranslateFailed, PanelNoSelection, PanelSaved, PanelNativeMissing,
@@ -918,6 +923,7 @@ var dictionaries = map[Locale]map[Key]string{
 		MergeLines:          "合并段落",
 		SystemDictionary:    "系统词典（英语单词）",
 		NoDefinition:        "本机词典未收录，可在翻译设置添加模型",
+		DictionaryEnglish:   "本机词典仅支持英语单词，请切换翻译服务。",
 		MissingPack:         "请在系统设置 → 语言与地区 → 翻译语言中下载语言包",
 		TranslationOS:       "需要 macOS 26 或更高版本",
 		UnsupportedPair:     "不支持该语言组合，请调整目标语言",
@@ -1001,6 +1007,9 @@ var dictionaries = map[Locale]map[Key]string{
 		PanelOriginal:          "原文",
 		PanelTranslation:       "译文",
 		PanelTargetAuto:        "自动",
+		PanelSourceAuto:        "自动识别",
+		PanelSourceDetected:    "（自动识别）",
+		PanelSwitchSource:      "切换原文语言",
 		PanelTargetChinese:     "中文",
 		PanelTargetEnglish:     "English",
 		PanelFormat:            "格式",
@@ -1546,6 +1555,7 @@ var dictionaries = map[Locale]map[Key]string{
 		MergeLines:          "Merge lines",
 		SystemDictionary:    "Dictionary (English words)",
 		NoDefinition:        "No local definition. Add a model in Translation settings.",
+		DictionaryEnglish:   "The local dictionary only supports English words. Choose another translation service.",
 		MissingPack:         "Download languages in System Settings → Language & Region → Translation Languages",
 		TranslationOS:       "Requires macOS 26 or later",
 		UnsupportedPair:     "Unsupported language pair. Change the target language.",
@@ -1629,6 +1639,9 @@ var dictionaries = map[Locale]map[Key]string{
 		PanelOriginal:          "Original",
 		PanelTranslation:       "Translation",
 		PanelTargetAuto:        "Auto",
+		PanelSourceAuto:        "Auto-detect",
+		PanelSourceDetected:    "(Auto-detected)",
+		PanelSwitchSource:      "Change source language",
 		PanelTargetChinese:     "Chinese",
 		PanelTargetEnglish:     "English",
 		PanelFormat:            "Format",
