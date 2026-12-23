@@ -71,10 +71,14 @@ func SetWindowLevel(handle uintptr, level int) {
 }
 
 // SetIgnoresMouseEvents toggles mouse click-through on the NSWindow.
+// Clear movable and background-drag flags while ignoring mouse events so
+// WindowServer's drag region cannot still capture clicks on macOS.
 func SetIgnoresMouseEvents(handle uintptr, ignore bool) {
 	if handle == 0 {
 		return
 	}
+	objc.ID(handle).Send(selectors().setMovable, !ignore)
+	objc.ID(handle).Send(selectors().setMovableByWindowBackground, !ignore)
 	objc.ID(handle).Send(selectors().setIgnoresMouseEvents, ignore)
 }
 

@@ -172,6 +172,12 @@ func (p *Pin) scheduleHideToolbar() {
 
 func (p *Pin) setPinHovered(inside bool) {
 	p.mu.Lock()
+	if p.clickThrough {
+		p.pinHovered = false
+		p.cancelHideToolbarLocked()
+		p.mu.Unlock()
+		return
+	}
 	p.pinHovered = inside
 	if inside {
 		p.cancelHideToolbarLocked()
@@ -260,7 +266,7 @@ func (p *Pin) syncToolbar() {
 		return
 	}
 	p.mu.Lock()
-	closed := p.closed || p.hidden || p.collapsed || p.win == nil
+	closed := p.closed || p.hidden || p.collapsed || p.clickThrough || p.win == nil
 	wantHover := p.pinHovered || p.barHovered || p.toolbarPinned
 	bw := p.barWin
 	p.mu.Unlock()
@@ -306,7 +312,7 @@ func (p *Pin) repositionToolbarIfVisible() {
 	}
 	p.mu.Lock()
 	bw := p.barWin
-	closed := p.closed || p.hidden || p.collapsed || p.win == nil
+	closed := p.closed || p.hidden || p.collapsed || p.clickThrough || p.win == nil
 	p.mu.Unlock()
 	if closed || bw == nil || !bw.IsVisible() {
 		return

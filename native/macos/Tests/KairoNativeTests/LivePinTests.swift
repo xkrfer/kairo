@@ -520,10 +520,40 @@ func makeQuadrantPixelBuffer(width: Int, height: Int) -> CVPixelBuffer {
         #expect(!tips.contains("跳转并激活源窗口"))
         panel.setClickThrough(true)
         #expect(panel.ignoresMouseEvents)
+        #expect(!panel.isMovable)
+        #expect(!panel.isMovableByWindowBackground)
+        #expect(!panel.styleMask.contains(.resizable))
+        #expect(!panel.pinToolbar.isVisible)
+        #expect(panel.canvas.trackingAreas.isEmpty)
         manager.resetClickThrough()
         #expect(!panel.ignoresMouseEvents)
+        #expect(panel.isMovable)
+        #expect(panel.isMovableByWindowBackground)
+        #expect(panel.styleMask.contains(.resizable))
+        #expect(!panel.canvas.trackingAreas.isEmpty)
         manager.closePin(panel.pinID)
     }
+}
+
+@MainActor @Test func livePinClickThroughPreservesLockState() {
+    let manager = LivePinManager()
+    defer { manager.closeAll() }
+    let panel = manager.makePanel(request: LivePinCreateRequest(kind: "window", windowID: 904), sourceKey: .window(904))
+
+    // Locking then toggling click-through must keep the panel locked on exit.
+    panel.setLocked(true)
+    panel.setClickThrough(true)
+    #expect(panel.ignoresMouseEvents && !panel.isMovable && !panel.isMovableByWindowBackground && !panel.styleMask.contains(.resizable))
+    panel.setClickThrough(false)
+    #expect(!panel.ignoresMouseEvents)
+    #expect(!panel.isMovable && !panel.isMovableByWindowBackground && !panel.styleMask.contains(.resizable))
+
+    // Unlocking while click-through is active must not restore drag/resize until click-through exits.
+    panel.setClickThrough(true)
+    panel.setLocked(false)
+    #expect(panel.ignoresMouseEvents && !panel.isMovable && !panel.isMovableByWindowBackground && !panel.styleMask.contains(.resizable))
+    panel.setClickThrough(false)
+    #expect(!panel.ignoresMouseEvents && panel.isMovable && panel.isMovableByWindowBackground && panel.styleMask.contains(.resizable))
 }
 
 @MainActor @Test func livePinToolbarTooltipsAndPillToggle() throws {

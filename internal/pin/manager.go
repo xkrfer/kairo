@@ -1284,7 +1284,8 @@ func (p *Pin) ClickThrough() bool {
 	return p.clickThrough
 }
 
-// SetClickThrough toggles ignoresMouseEvents through purego/objc.
+// SetClickThrough toggles mouse click-through, disabling background dragging
+// and hiding the detached toolbar while click-through is active.
 func (p *Pin) SetClickThrough(v bool) {
 	p.mu.Lock()
 	if p.clickThrough == v {
@@ -1292,10 +1293,23 @@ func (p *Pin) SetClickThrough(v bool) {
 		return
 	}
 	p.clickThrough = v
+	if v {
+		p.pinHovered = false
+		p.barHovered = false
+		p.toolbarPinned = false
+		p.cancelHideToolbarLocked()
+	}
 	win := p.win
 	p.mu.Unlock()
 	if win != nil {
-		bridge.SetIgnoresMouseEvents(win.NativeHandle(), v)
+		if v {
+			p.runOnPinWindow(p.clearTextSelection)
+			p.hideToolbarNow()
+		}
+		mygo.RunOnMain(func() {
+			bridge.SetIgnoresMouseEvents(win.NativeHandle(), v)
+		})
+		win.SetIgnoreMouseEvents(v)
 	}
 	if p.manager != nil {
 		p.manager.notifyChange()
