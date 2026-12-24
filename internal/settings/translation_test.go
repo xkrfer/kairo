@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -57,5 +58,103 @@ func TestTranslationPreferenceList(t *testing.T) {
 	v.Frame()
 	if !v.HasText("不可用") || w.nextProviderID() == "provider-1" {
 		t.Fatal("dangling model should stay unavailable")
+	}
+}
+
+func TestTranslationPreferenceDragReorder(t *testing.T) {
+	cfg := app.DefaultConfig()
+	cfg.Language = "zh-CN"
+	cfg.Providers = []app.AIProvider{{
+		ID:   "magpie",
+		Name: "Magpie",
+		Models: []app.ProviderModel{
+			{ID: "DeepSeek V4.1 Flash"},
+			{ID: "Muse Ember 1.1"},
+			{ID: "Qwen3 Max"},
+		},
+	}}
+	cfg.TranslationModels = []app.TranslationModel{
+		{ModelRef: "magpie/DeepSeek V4.1 Flash", Enabled: true},
+		{ModelRef: "magpie/Muse Ember 1.1", Enabled: false},
+		{ModelRef: "magpie/Qwen3 Max", Enabled: true},
+	}
+	w := newWindowState(cfg, Callbacks{})
+	defer w.Close()
+	w.navigate(sectionTranslate)
+	v := ui.NewTester(func() { applyAppearance(w.appearance.Peek()); w.contentPane() }, 688, 600)
+	defer v.Close()
+	v.Frame()
+
+	rowRect := func(name string) ui.Rect {
+		t.Helper()
+		r, ok := v.Find(name)
+		if !ok {
+			t.Fatalf("missing row %q in %v", name, v.Texts())
+		}
+		return r
+	}
+
+	// Drag first row ("DeepSeek V4.1 Flash") below the last row ("Qwen3 Max").
+	rFirst := rowRect("DeepSeek V4.1 Flash")
+	rLast := rowRect("Qwen3 Max")
+	v.Drag(rFirst.Center(), ui.Point{X: rLast.Center().X, Y: rLast.Y + rLast.H + 4})
+	v.Advance(350 * time.Millisecond)
+
+	want := []app.TranslationModel{
+		{ModelRef: "magpie/Muse Ember 1.1", Enabled: false},
+		{ModelRef: "magpie/Qwen3 Max", Enabled: true},
+		{ModelRef: "magpie/DeepSeek V4.1 Flash", Enabled: true},
+	}
+	if got := w.selectedTranslationModels(); !slices.Equal(got, want) {
+		t.Fatalf("after drag down = %+v, want %+v", got, want)
+	}
+
+	// Drag the now-last row ("DeepSeek V4.1 Flash") back above the first row ("Muse Ember 1.1").
+	rDeep := rowRect("DeepSeek V4.1 Flash")
+	rMuse := rowRect("Muse Ember 1.1")
+	v.Drag(rDeep.Center(), ui.Point{X: rMuse.Center().X, Y: rMuse.Y - 4})
+	v.Advance(350 * time.Millisecond)
+
+	wantBack := []app.TranslationModel{
+		{ModelRef: "magpie/DeepSeek V4.1 Flash", Enabled: true},
+		{ModelRef: "magpie/Muse Ember 1.1", Enabled: false},
+		{ModelRef: "magpie/Qwen3 Max", Enabled: true},
+	}
+	if got := w.selectedTranslationModels(); !slices.Equal(got, wantBack) {
+		t.Fatalf("after drag up = %+v, want %+v", got, wantBack)
+	}
+
+	// Dropping a row on itself is a no-op.
+	rMuse = rowRect("Muse Ember 1.1")
+	v.Drag(rMuse.Center(), ui.Point{X: rMuse.Center().X, Y: rMuse.Center().Y + 2})
+	v.Advance(100 * time.Millisecond)
+	if got := w.selectedTranslationModels(); !slices.Equal(got, wantBack) {
+		t.Fatalf("self-drop changed order: %+v", got)
+	}
+
+	// Toggling switch after reorder updates the right item.
+	if err := v.Click("Magpie / Muse Ember 1.1"); err != nil {
+		t.Fatal(err)
+	}
+	v.Advance(100 * time.Millisecond)
+	if got := w.selectedTranslationModels(); !got[1].Enabled {
+		t.Fatalf("switch toggle after reorder missed item: %+v", got)
+	}
+
+	// Drag second row ("Muse Ember 1.1") to top, then remove first row and verify right item is removed.
+	rMuse = rowRect("Muse Ember 1.1")
+	rDeep = rowRect("DeepSeek V4.1 Flash")
+	v.Drag(rMuse.Center(), ui.Point{X: rDeep.Center().X, Y: rDeep.Y - 4})
+	v.Advance(350 * time.Millisecond)
+	if err := v.Click("从翻译列表移除"); err != nil {
+		t.Fatal(err)
+	}
+	v.Advance(100 * time.Millisecond)
+	wantAfterRemove := []app.TranslationModel{
+		{ModelRef: "magpie/DeepSeek V4.1 Flash", Enabled: true},
+		{ModelRef: "magpie/Qwen3 Max", Enabled: true},
+	}
+	if got := w.selectedTranslationModels(); !slices.Equal(got, wantAfterRemove) {
+		t.Fatalf("after reorder + remove = %+v, want %+v", got, wantAfterRemove)
 	}
 }

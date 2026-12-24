@@ -293,6 +293,7 @@ const (
 	PanelUseScreenshot   Key = "panel.useScreenshot"
 	TranslateAdd         Key = "settings.translate.add"
 	TranslateRemove      Key = "settings.translate.remove"
+	TranslateReorder     Key = "settings.translate.reorder"
 	TranslateAdded       Key = "settings.translate.added"
 	TranslateAllAdded    Key = "settings.translate.allAdded"
 	TranslateMissing     Key = "settings.translate.missing"
@@ -711,7 +712,7 @@ var allKeys = []Key{
 	PanelBarcodes, PanelOpenInBrowser, PanelSpeak, PanelStop, PanelSpeakFailed, PanelSpeechFallback,
 	PanelContinuousOCR, PanelContinueOCR, PanelNoTextHint, PanelEngineFailed,
 	PanelRetry, PanelSwitchService, PanelNoModels, PanelOpenTranslation, PanelSelectionHint, PanelUseScreenshot,
-	TranslateAdd, TranslateRemove, TranslateAdded, TranslateAllAdded, TranslateMissing, TranslateDuplicates, TranslateCount, TranslateOne,
+	TranslateAdd, TranslateRemove, TranslateReorder, TranslateAdded, TranslateAllAdded, TranslateMissing, TranslateDuplicates, TranslateCount, TranslateOne,
 
 	SettingsTitle, SettingsGeneral, SettingsModel, SettingsShortcuts, SettingsPermissions,
 	SettingsLanguage, SettingsLanguageAuto, SettingsLanguageZhCN, SettingsLanguageEnglish, SettingsPinOpacity,
@@ -1073,6 +1074,7 @@ var dictionaries = map[Locale]map[Key]string{
 		PanelUseScreenshot:   "改用截图翻译",
 		TranslateAdd:         "添加翻译服务",
 		TranslateRemove:      "从翻译列表移除",
+		TranslateReorder:     "拖动调整顺序",
 		TranslateAdded:       "已添加",
 		TranslateAllAdded:    "所有服务均已添加，可在 AI 模型中配置更多模型",
 		TranslateMissing:     "不可用",
@@ -1719,6 +1721,7 @@ var dictionaries = map[Locale]map[Key]string{
 		PanelUseScreenshot:   "Translate a Screenshot",
 		TranslateAdd:         "Add translation service",
 		TranslateRemove:      "Remove from translation list",
+		TranslateReorder:     "Drag to reorder",
 		TranslateAdded:       "Added",
 		TranslateAllAdded:    "All services added. Configure more in AI Models.",
 		TranslateMissing:     "Unavailable",

@@ -49,40 +49,68 @@ func (w *Window) addTranslationModel(ref string) {
 	w.translationModels.Set(append(slices.Clone(rows), translationDraft{ref, ui.NewSignal(true)}))
 }
 
+func (w *Window) removeTranslationModel(ref string) {
+	rows := w.translationModels.Peek()
+	next := slices.DeleteFunc(slices.Clone(rows), func(d translationDraft) bool { return d.ref == ref })
+	if len(next) == len(rows) {
+		return
+	}
+	w.translationModels.Set(next)
+}
+
+func (w *Window) moveTranslationModels(moved []int, to int) {
+	rows := w.translationModels.Peek()
+	if len(moved) == 0 || len(rows) < 2 {
+		return
+	}
+	next := ui.MoveItems(rows, moved, to)
+	if slices.EqualFunc(rows, next, func(a, b translationDraft) bool { return a.ref == b.ref }) {
+		return
+	}
+	w.translationModels.Set(next)
+}
+
 type translationOption struct{ ref, provider, model, id string }
+
+func (w *Window) translationOptions(added map[string]bool) ([]translationOption, map[string]translationOption) {
+	_ = w.providersRev.Get()
+	options := []translationOption{
+		{app.AppleTranslation, "Apple", w.tr(i18n.SettingsTranslateSystem), w.tr(i18n.SettingsTranslateSystem)},
+		{app.SystemDictionary, "Apple", w.tr(i18n.SystemDictionary), w.tr(i18n.SystemDictionary)},
+	}
+	for _, p := range w.providerDrafts {
+		_ = p.modelsRev.Get()
+		name := strings.TrimSpace(p.name.Get())
+		if name == "" {
+			name = p.id
+		}
+		for _, m := range p.models {
+			options = append(options, translationOption{app.ModelRef(p.id, m.ID), name, m.Label(), m.ID})
+		}
+	}
+	for _, e := range w.translationEngines {
+		if added == nil || added[e.LegacyRef()] {
+			options = append(options, translationOption{e.LegacyRef(), e.Name, e.Model, e.Model})
+		}
+	}
+	available := make(map[string]translationOption, len(options))
+	for _, opt := range options {
+		available[opt.ref] = opt
+	}
+	return options, available
+}
 
 func (w *Window) translationList() {
 	ui.Dynamic(func() {
 		tk := theme.TokensOf()
-		_ = w.providersRev.Get()
 		rows := w.translationModels.Get()
 		added := make(map[string]bool, len(rows))
 		for _, row := range rows {
 			added[row.ref] = true
 		}
-		options := []translationOption{
-			{app.AppleTranslation, "Apple", w.tr(i18n.SettingsTranslateSystem), w.tr(i18n.SettingsTranslateSystem)},
-			{app.SystemDictionary, "Apple", w.tr(i18n.SystemDictionary), w.tr(i18n.SystemDictionary)},
-		}
-		for _, p := range w.providerDrafts {
-			_ = p.modelsRev.Get()
-			name := strings.TrimSpace(p.name.Get())
-			if name == "" {
-				name = p.id
-			}
-			for _, m := range p.models {
-				options = append(options, translationOption{app.ModelRef(p.id, m.ID), name, m.Label(), m.ID})
-			}
-		}
-		for _, e := range w.translationEngines {
-			if added[e.LegacyRef()] {
-				options = append(options, translationOption{e.LegacyRef(), e.Name, e.Model, e.Model})
-			}
-		}
-		available := make(map[string]translationOption, len(options))
+		options, available := w.translationOptions(added)
 		canAdd := false
 		for _, opt := range options {
-			available[opt.ref] = opt
 			canAdd = canAdd || !added[opt.ref]
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(12), s.Align(s.Center)).Children(func() {
@@ -139,27 +167,71 @@ func (w *Window) translationList() {
 				})
 			}
 		})
-		for i, row := range rows {
-			w.cardDivider()
+	})
+	ui.List(w.translationModels, func(d translationDraft) string { return d.ref }, func(row translationDraft, r ui.ListRow) {
+		dragging := ui.NewSignal(false)
+		hovered := ui.NewSignal(false)
+		r.Element().OnDragging(func(on bool) { dragging.Set(on) })
+		ui.Dynamic(func() {
+			tk := theme.TokensOf()
+			_, available := w.translationOptions(nil)
 			opt, ok := available[row.ref]
 			if !ok {
 				opt = translationOption{row.ref, w.tr(i18n.TranslateMissing), row.ref, row.ref}
 			}
-			ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(12), s.Align(s.Center)).Children(func() {
-				ui.Text(opt.provider).Style(s.FontSize(12.5), s.MaxWidth(146), s.SingleLine(true), s.TextColor(tk.TextSecondary))
-				ui.Text("/").Style(s.TextColor(tk.TextTertiary))
-				label := ui.Text(opt.model).Style(s.Grow(1), s.MinWidth(0), s.FontSize(13), s.FontWeight(500), s.SingleLine(true), s.TextColor(func() s.Color {
-					if ok && row.enabled.Get() {
-						return tk.Text
-					}
-					return tk.TextSecondary
-				}))
-				overlay.Tooltip(label, opt.provider+" / "+opt.id, overlay.TooltipProps{})
-				choice.Switch(row.enabled, choice.SwitchProps{Size: theme.Small}).Label(opt.provider + " / " + opt.model).Disabled(!ok)
-				action.ActionIcon(lucide.CircleMinus(), action.ActionIconProps{Size: theme.Small, Title: w.tr(i18n.TranslateRemove)}).OnClick(func() {
-					w.translationModels.Set(slices.Delete(slices.Clone(rows), i, i+1))
+			ui.Column().Style(s.Width(s.Fill)).Children(func() {
+				w.cardDivider()
+				ui.Row().Style(
+					s.Width(s.Fill),
+					s.Padding(tcCardPadY, tcCardPadX),
+					s.Gap(10),
+					s.Align(s.Center),
+					s.Dynamic(func() s.Attr {
+						if dragging.Get() {
+							return s.Of(s.Opacity(0.42), s.Cursor(s.CursorGrabbing))
+						}
+						if len(w.translationModels.Get()) > 1 {
+							if hovered.Get() {
+								return s.Of(s.Background(tk.FillQuaternary), s.Cursor(s.CursorGrab))
+							}
+							return s.Cursor(s.CursorGrab)
+						}
+						return s.Of()
+					}),
+				).OnHover(func(on bool) { hovered.Set(on) }).Children(func() {
+					ui.Show(func() bool { return len(w.translationModels.Get()) > 1 }, func() {
+						grip := ui.Box().Style(
+							s.Width(16), s.Height(20),
+							s.Align(s.Center), s.Justify(s.Center),
+							s.NoShrink(true),
+							s.Dynamic(func() s.Attr {
+								if hovered.Get() || dragging.Get() {
+									return s.TextColor(tk.TextSecondary)
+								}
+								return s.TextColor(tk.TextTertiary)
+							}),
+						).Children(func() {
+							ui.Icon(lucide.GripVertical()).Style(s.FontSize(14))
+						})
+						overlay.Tooltip(grip, w.tr(i18n.TranslateReorder), overlay.TooltipProps{})
+					})
+					ui.Text(opt.provider).Style(s.FontSize(12.5), s.MaxWidth(146), s.SingleLine(true), s.TextColor(tk.TextSecondary))
+					ui.Text("/").Style(s.TextColor(tk.TextTertiary))
+					label := ui.Text(opt.model).Style(s.Grow(1), s.MinWidth(0), s.FontSize(13), s.FontWeight(500), s.SingleLine(true), s.TextColor(func() s.Color {
+						if ok && row.enabled.Get() {
+							return tk.Text
+						}
+						return tk.TextSecondary
+					}))
+					overlay.Tooltip(label, opt.provider+" / "+opt.id, overlay.TooltipProps{})
+					choice.Switch(row.enabled, choice.SwitchProps{Size: theme.Small}).Label(opt.provider + " / " + opt.model).Disabled(!ok)
+					action.ActionIcon(lucide.CircleMinus(), action.ActionIconProps{Size: theme.Small, Title: w.tr(i18n.TranslateRemove)}).OnClick(func() {
+						w.removeTranslationModel(row.ref)
+					})
 				})
 			})
-		}
+		})
+	}).Style(s.Width(s.Fill)).RowStyle(s.Radius(0)).MoveAnimation(ui.Smooth).Reorder(func(moved []int, to int) {
+		w.moveTranslationModels(moved, to)
 	})
 }
