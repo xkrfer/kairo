@@ -108,13 +108,17 @@ const (
 	StepArrow
 )
 
-// MosaicStyle selects pixelation, Gaussian blur, or faceted low-poly mosaic.
+// MosaicStyle selects pixelation, Gaussian blur, faceted low-poly, or clean
+// irreversible privacy redaction styles.
 type MosaicStyle uint8
 
 const (
 	MosaicPixel MosaicStyle = iota
 	MosaicBlur
 	MosaicLowPoly
+	MosaicBarcode
+	MosaicAvatar
+	MosaicSolid
 )
 
 // Point is a physical-pixel coordinate relative to the cropped selection.
@@ -187,9 +191,12 @@ type Annotation struct {
 	// Step enhancements
 	StepStyle StepStyle
 
-	// Mosaic enhancements
-	MosaicStyle  MosaicStyle
-	AutoCategory string
+	// Mosaic and smart privacy enhancements
+	MosaicStyle    MosaicStyle
+	AutoCategory   string
+	AutoUnmasked   bool
+	AutoConfidence uint8
+	AutoBgColor    color.NRGBA
 }
 
 // EffectiveSpotlightDim returns the dim alpha (0..255) for spotlight overlays.

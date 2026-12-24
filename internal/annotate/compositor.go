@@ -32,6 +32,9 @@ func CompositeWithCache(src *image.NRGBA, annotations []Annotation, cache *Regio
 	for _, a := range annotations {
 		switch a.Kind {
 		case KindMosaic, KindBlur:
+			if a.AutoUnmasked {
+				continue
+			}
 			renderFilter(dst, a, cache, cacheKey)
 		case KindErase:
 			applyErase(dst, a)
@@ -52,6 +55,9 @@ func CompositeWithCache(src *image.NRGBA, annotations []Annotation, cache *Regio
 		for _, a := range annotations {
 			switch a.Kind {
 			case KindMosaic, KindBlur:
+				if a.AutoUnmasked {
+					continue
+				}
 				renderFilter(cleanSample, a, cache, cacheKey)
 			case KindErase:
 				applyErase(cleanSample, a)

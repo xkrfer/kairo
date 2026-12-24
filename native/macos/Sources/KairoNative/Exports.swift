@@ -86,6 +86,55 @@ public func kairo_ocr_code(
     runOCR(rgba, width, height, outJSON, outError, correctLanguage: false)
 }
 
+@_cdecl("kairo_privacy_scan")
+public func kairo_privacy_scan(
+    _ rgba: UnsafeRawPointer?,
+    _ width: Int32,
+    _ height: Int32,
+    _ outJSON: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,
+    _ outError: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
+) -> Int32 {
+    outJSON?.pointee = nil
+    outError?.pointee = nil
+    guard let rgba = rgba else {
+        writeError(outError, "privacy: empty image buffer")
+        return -1
+    }
+    do {
+        let data = try scanPrivacyImage(rgba: rgba, width: width, height: height)
+        guard let string = String(data: data, encoding: .utf8) else {
+            writeError(outError, "privacy: invalid JSON encoding")
+            return -1
+        }
+        outJSON?.pointee = strdup(string)
+        return 0
+    } catch {
+        writeError(outError, sanitizedMessage(error))
+        return -1
+    }
+}
+
+@_cdecl("kairo_privacy_semantic")
+public func kairo_privacy_semantic(
+    _ linesJSON: UnsafePointer<CChar>?,
+    _ outJSON: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,
+    _ outError: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
+) -> Int32 {
+    outJSON?.pointee = nil
+    outError?.pointee = nil
+    guard let linesJSON = linesJSON else {
+        writeError(outError, "privacy semantic: empty input")
+        return -1
+    }
+    let data = scanPrivacySemantic(linesJSON: String(cString: linesJSON))
+    guard let string = String(data: data, encoding: .utf8) else {
+        writeError(outError, "privacy semantic: invalid JSON encoding")
+        return -1
+    }
+    outJSON?.pointee = strdup(string)
+    return 0
+}
+
 private func runOCR(
     _ rgba: UnsafeRawPointer?, _ width: Int32, _ height: Int32,
     _ outJSON: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,

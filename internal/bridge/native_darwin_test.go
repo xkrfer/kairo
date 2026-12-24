@@ -124,6 +124,23 @@ func TestOCRBridgeOnBlankImage(t *testing.T) {
 	}
 }
 
+func TestPrivacyScanBridgeOnBlankImage(t *testing.T) {
+	if _, err := loadNativeLibrary(); err != nil {
+		t.Skipf("native library not built: %v", err)
+	}
+	img := image.NewNRGBA(image.Rect(0, 0, 64, 64))
+	for i := range img.Pix {
+		img.Pix[i] = 255
+	}
+	res, err := ScanPrivacy(context.Background(), img)
+	if err != nil {
+		t.Fatalf("privacy scan bridge: %v", err)
+	}
+	if len(res.Lines) != 0 || len(res.VisualHits) != 0 {
+		t.Fatalf("blank image unexpectedly detected items: %+v", res)
+	}
+}
+
 func TestNativeLibraryLoadsAndPermissionStatus(t *testing.T) {
 	lib, err := loadNativeLibrary()
 	if err != nil {

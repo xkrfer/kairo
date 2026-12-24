@@ -620,6 +620,12 @@ func (o *Overlay) view(initial Point) {
 			} else {
 				shape = s.CursorText
 			}
+		case activeTool.Peek() == string(annotate.KindAutoMosaic) && pointInRect(selRect.Peek(), x, y):
+			if hit, ok := annotate.HitTest(stack.Items(), physicalPoint(selRect.Peek(), x, y), 6*averageScale); ok && hit.Kind == annotate.KindMosaic && hit.AutoCategory != "" {
+				shape = s.CursorPointer
+			} else {
+				shape = s.CursorDefault
+			}
 		default:
 			shape = selectionAt(x, y).cursor()
 		}
@@ -632,10 +638,22 @@ func (o *Overlay) view(initial Point) {
 		}
 	}
 
+	syncAutoPrivacySummary := func() {
+		stats, masked, total := summarizeAutoCategories(stack.Items())
+		sub.setAutoSummary(stats)
+		if total > 0 {
+			if masked == total {
+				sub.autoStatus.Set(fmt.Sprintf(sub.tr("已打码 %d 处", "Masked %d"), total))
+			} else {
+				sub.autoStatus.Set(fmt.Sprintf(sub.tr("已打码 %d/%d", "Masked %d/%d"), masked, total))
+			}
+		}
+	}
 	bumpStack := func() {
 		colorStatus.Set("")
 		stackRev.Set(stackRev.Peek() + 1)
 		previewDirty = true
+		syncAutoPrivacySummary()
 		root.Repaint()
 	}
 	resetStack := func() {
@@ -643,6 +661,8 @@ func (o *Overlay) view(initial Point) {
 		colorStatus.Set("")
 		stack = annotate.NewCommandStack()
 		o.setStack(stack)
+		sub.setAutoSummary(nil)
+		sub.autoStatus.Set("")
 	}
 
 	currentStyle := func(kind annotate.Kind) annotate.Style {
@@ -695,6 +715,52 @@ func (o *Overlay) view(initial Point) {
 		selectedID.Set(newID)
 		bumpStack()
 	}
+	var autoScanGen uint64
+	toggleAutoCategory := func(group string) {
+		items := stack.Items()
+		anyMasked := false
+		for _, a := range items {
+			if a.Kind != annotate.KindMosaic || a.AutoCategory == "" {
+				continue
+			}
+			g, _, _ := autoCategoryGroup(a.AutoCategory)
+			if g == group && !a.AutoUnmasked {
+				anyMasked = true
+				break
+			}
+		}
+		targetUnmasked := anyMasked
+		var updates []annotate.Annotation
+		for _, a := range items {
+			if a.Kind != annotate.KindMosaic || a.AutoCategory == "" {
+				continue
+			}
+			g, _, _ := autoCategoryGroup(a.AutoCategory)
+			if g == group && a.AutoUnmasked != targetUnmasked {
+				a.AutoUnmasked = targetUnmasked
+				updates = append(updates, a)
+			}
+		}
+		if len(updates) > 0 && stack.UpdateBatch(updates) {
+			bumpStack()
+		}
+	}
+	changeAutoStyle := func(style annotate.MosaicStyle) {
+		items := stack.Items()
+		var updates []annotate.Annotation
+		for _, a := range items {
+			if a.Kind != annotate.KindMosaic || a.AutoCategory == "" || a.AutoCategory == "avatar" || a.AutoCategory == "face" {
+				continue
+			}
+			if a.MosaicStyle != style {
+				a.MosaicStyle = style
+				updates = append(updates, a)
+			}
+		}
+		if len(updates) > 0 && stack.UpdateBatch(updates) {
+			bumpStack()
+		}
+	}
 	runAutoMosaicScan := func() {
 		if sub.autoScanning.Peek() {
 			return
@@ -712,35 +778,71 @@ func (o *Overlay) view(initial Point) {
 			return
 		}
 		opts := sub.autoMosaicOptions(averageScale)
+		existingItems := stack.Items()
+		autoScanGen++
+		gen := autoScanGen
 		sub.autoScanning.Set(true)
 		sub.autoStatus.Set("")
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 			defer cancel()
-			res, ocrErr := bridge.RecognizeImage(ctx, crop)
+			scan, scanErr := bridge.ScanPrivacy(ctx, crop)
 			var masks []annotate.Annotation
-			if ocrErr == nil {
-				masks = annotate.DetectSensitiveRegions(res, crop.Rect.Dx(), crop.Rect.Dy(), opts)
+			if scanErr == nil {
+				masks = annotate.DetectPrivacyRegions(scan, crop, opts)
+				// Filter out regions already covered by existing masks on re-scan.
+				if len(existingItems) > 0 && len(masks) > 0 {
+					masks = filterNewAutoMasks(masks, existingItems)
+				}
 			}
 			mygo.RunOnMain(func() {
 				o.mu.Lock()
 				closed := o.closed
 				o.mu.Unlock()
-				if closed {
+				if closed || gen != autoScanGen {
 					return
 				}
 				sub.autoScanning.Set(false)
-				if ocrErr != nil {
+				if scanErr != nil {
 					sub.autoStatus.Set(sub.tr("扫描失败", "Scan failed"))
 					return
 				}
-				if len(masks) == 0 {
-					sub.autoStatus.Set(sub.tr("未检测到敏感信息", "No sensitive items found"))
+				if len(masks) > 0 {
+					stack.AddBatch(masks)
+					bumpStack()
+				} else {
+					syncAutoPrivacySummary()
+					if _, _, total := summarizeAutoCategories(stack.Items()); total == 0 {
+						sub.autoStatus.Set(sub.tr("未检测到敏感信息", "No sensitive items found"))
+					}
+				}
+			})
+			// Pass 2: Asynchronous on-device macOS 26 FoundationModels semantic enhancement.
+			if scanErr != nil || !scan.SemanticAvailable || !opts.Person || len(scan.Lines) == 0 {
+				return
+			}
+			semInput := make([]bridge.PrivacySemanticLineInput, 0, len(scan.Lines))
+			for idx, l := range scan.Lines {
+				semInput = append(semInput, bridge.PrivacySemanticLineInput{LineIdx: idx, Text: l.Text})
+			}
+			semCtx, semCancel := context.WithTimeout(context.Background(), 6*time.Second)
+			defer semCancel()
+			semRes, semErr := bridge.ScanPrivacySemantic(semCtx, semInput)
+			if semErr != nil || !semRes.Available || len(semRes.SpanHits) == 0 {
+				return
+			}
+			mygo.RunOnMain(func() {
+				o.mu.Lock()
+				closed := o.closed
+				o.mu.Unlock()
+				if closed || gen != autoScanGen {
 					return
 				}
-				stack.AddBatch(masks)
-				sub.autoStatus.Set(fmt.Sprintf(sub.tr("已打码 %d 处", "Masked %d items"), len(masks)))
-				bumpStack()
+				extra := annotate.BuildSemanticPrivacyAnnotations(scan.Lines, semRes.SpanHits, stack.Items(), crop, opts)
+				if len(extra) > 0 {
+					stack.AddBatch(extra)
+					bumpStack()
+				}
 			})
 		}()
 	}
@@ -1892,6 +1994,15 @@ func (o *Overlay) view(initial Point) {
 				phys := physicalPoint(sel, ev.X, ev.Y)
 				toolNow := activeTool.Peek()
 				if hit, ok := annotate.HitTest(stack.Items(), phys, 8*averageScale); ok {
+					// In Auto-Mosaic mode, clicking any detected privacy box toggles its mask
+					// between redacted and green-outline revealed state.
+					if toolNow == string(annotate.KindAutoMosaic) && hit.Kind == annotate.KindMosaic && hit.AutoCategory != "" {
+						hit.AutoUnmasked = !hit.AutoUnmasked
+						if stack.Update(hit.ID, hit) {
+							bumpStack()
+						}
+						return
+					}
 					canDrag := toolNow == "" ||
 						(toolNow == string(annotate.KindText) && hit.Kind == annotate.KindText) ||
 						hit.ID == selectedID.Peek()
@@ -1917,7 +2028,9 @@ func (o *Overlay) view(initial Point) {
 					return
 				}
 				if kind == annotate.KindAutoMosaic {
-					runAutoMosaicScan()
+					if _, _, total := summarizeAutoCategories(stack.Items()); total == 0 {
+						runAutoMosaicScan()
+					}
 					return
 				}
 				if kind == annotate.KindPolyline {
@@ -2569,9 +2682,11 @@ func (o *Overlay) view(initial Point) {
 										return stack.Get(selectedID.Peek())
 									},
 									selectedID:   selectedID,
-									onSwitchTool: switchTool,
-									onApplyWM:    applyWatermarkLayer,
-									onAutoMosaic: runAutoMosaicScan,
+									onSwitchTool:      switchTool,
+									onApplyWM:         applyWatermarkLayer,
+									onAutoMosaic:      runAutoMosaicScan,
+									onToggleAutoCat:   toggleAutoCategory,
+									onChangeAutoStyle: changeAutoStyle,
 									onRotate: func(delta float64) {
 										mutateSelected(func(a *annotate.Annotation) {
 											a.Rotation = math.Mod(a.Rotation+delta, 360)

@@ -15,6 +15,98 @@ import (
 	"github.com/xkrfer/kairo/internal/i18n"
 )
 
+type autoCategoryStat struct {
+	Group   string
+	LabelZh string
+	LabelEn string
+	Total   int
+	Masked  int
+}
+
+func autoCategoryGroup(cat string) (group, zh, en string) {
+	switch cat {
+	case "avatar":
+		return "avatar", "头像", "Avatar"
+	case "nickname", "person", "address", "org":
+		return "person", "人名", "Name"
+	case "phone", "email", "ip", "url":
+		return "contact", "联系", "Contact"
+	case "id", "secret":
+		return "secret", "证件/密钥", "ID/Key"
+	case "qr":
+		return "qr", "二维码", "QR"
+	case "face":
+		return "face", "人脸", "Face"
+	default:
+		return "other", "其他", "Other"
+	}
+}
+
+func summarizeAutoCategories(items []annotate.Annotation) (stats []autoCategoryStat, maskedCount, totalCount int) {
+	order := []string{"avatar", "person", "contact", "secret", "qr", "face", "other"}
+	byGroup := map[string]*autoCategoryStat{}
+	for _, a := range items {
+		if a.Kind != annotate.KindMosaic || a.AutoCategory == "" {
+			continue
+		}
+		g, zh, en := autoCategoryGroup(a.AutoCategory)
+		st := byGroup[g]
+		if st == nil {
+			st = &autoCategoryStat{Group: g, LabelZh: zh, LabelEn: en}
+			byGroup[g] = st
+		}
+		st.Total++
+		totalCount++
+		if !a.AutoUnmasked {
+			st.Masked++
+			maskedCount++
+		}
+	}
+	for _, g := range order {
+		if st := byGroup[g]; st != nil {
+			stats = append(stats, *st)
+		}
+	}
+	return stats, maskedCount, totalCount
+}
+
+func filterNewAutoMasks(candidates, existing []annotate.Annotation) []annotate.Annotation {
+	if len(candidates) == 0 || len(existing) == 0 {
+		return candidates
+	}
+	var out []annotate.Annotation
+	for _, cand := range candidates {
+		cb := cand.Bounds()
+		if cb.Empty() {
+			continue
+		}
+		dup := false
+		for _, ex := range existing {
+			if ex.Kind != annotate.KindMosaic && ex.Kind != annotate.KindBlur {
+				continue
+			}
+			eb := ex.Bounds()
+			x1 := math.Max(cb.X, eb.X)
+			y1 := math.Max(cb.Y, eb.Y)
+			x2 := math.Min(cb.X+cb.W, eb.X+eb.W)
+			y2 := math.Min(cb.Y+cb.H, eb.Y+eb.H)
+			if x2 <= x1 || y2 <= y1 {
+				continue
+			}
+			inter := (x2 - x1) * (y2 - y1)
+			minArea := math.Min(cb.W*cb.H, eb.W*eb.H)
+			if minArea > 0 && inter/minArea >= 0.55 {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			out = append(out, cand)
+		}
+	}
+	return out
+}
+
 type pixpinSubBarState struct {
 	isZh bool
 
@@ -59,6 +151,14 @@ type pixpinSubBarState struct {
 	autoURL          *ui.Signal[bool]
 	autoID           *ui.Signal[bool]
 	autoQR           *ui.Signal[bool]
+	autoSecret       *ui.Signal[bool]
+	autoPerson       *ui.Signal[bool]
+	autoAvatar       *ui.Signal[bool]
+	autoFace         *ui.Signal[bool]
+	autoStrict       *ui.Signal[bool]
+	autoStyle        *ui.Signal[annotate.MosaicStyle]
+	autoSummary      []autoCategoryStat
+	autoSummaryRev   *ui.Signal[int]
 	autoScanning     *ui.Signal[bool]
 	autoStatus       *ui.Signal[string]
 }
@@ -105,6 +205,13 @@ func newPixPinSubBarState(isZh bool) *pixpinSubBarState {
 		autoURL:          ui.NewSignal(true),
 		autoID:           ui.NewSignal(true),
 		autoQR:           ui.NewSignal(true),
+		autoSecret:       ui.NewSignal(true),
+		autoPerson:       ui.NewSignal(true),
+		autoAvatar:       ui.NewSignal(true),
+		autoFace:         ui.NewSignal(true),
+		autoStrict:       ui.NewSignal(false),
+		autoStyle:        ui.NewSignal(annotate.MosaicBarcode),
+		autoSummaryRev:   ui.NewSignal(0),
 		autoScanning:     ui.NewSignal(false),
 		autoStatus:       ui.NewSignal(""),
 	}
@@ -250,33 +357,46 @@ func (st *pixpinSubBarState) applyToolProps(ann *annotate.Annotation, scale floa
 	}
 }
 
+func (st *pixpinSubBarState) setAutoSummary(stats []autoCategoryStat) {
+	st.autoSummary = stats
+	st.autoSummaryRev.Set(st.autoSummaryRev.Peek() + 1)
+}
+
 func (st *pixpinSubBarState) autoMosaicOptions(scale float64) annotate.AutoMosaicOptions {
 	if scale <= 0 {
 		scale = 1
 	}
 	strength := maxInt(8, st.mosaicStrength.Peek())
 	return annotate.AutoMosaicOptions{
-		Phone:      st.autoPhone.Peek(),
-		Email:      st.autoEmail.Peek(),
-		IP:         st.autoIP.Peek(),
-		URL:        st.autoURL.Peek(),
-		IDCard:     st.autoID.Peek(),
-		QR:         st.autoQR.Peek(),
-		Style:      st.mosaicStyle.Peek(),
-		BlockSize:  int(math.Round(float64(strength) * scale)),
-		BlurRadius: int(math.Round(float64(strength) * 0.65 * scale)),
+		Phone:       st.autoPhone.Peek(),
+		Email:       st.autoEmail.Peek(),
+		IP:          st.autoIP.Peek(),
+		URL:         st.autoURL.Peek(),
+		IDCard:      st.autoID.Peek(),
+		QR:          st.autoQR.Peek(),
+		Secret:      st.autoSecret.Peek(),
+		Person:      st.autoPerson.Peek(),
+		Avatar:      st.autoAvatar.Peek(),
+		Face:        st.autoFace.Peek(),
+		Strict:      st.autoStrict.Peek(),
+		Style:       st.autoStyle.Peek(),
+		AvatarStyle: annotate.MosaicAvatar,
+		BlockSize:   int(math.Round(float64(strength) * scale)),
+		BlurRadius:  int(math.Round(float64(strength) * 0.65 * scale)),
 	}
 }
 
 type subBarCallbacks struct {
-	averageScale   float64
-	mutateSelected func(func(*annotate.Annotation)) bool
-	selectedAnn    func() (annotate.Annotation, bool)
-	selectedID     *ui.Signal[string]
-	onSwitchTool   func(annotate.Kind)
-	onApplyWM      func()
-	onAutoMosaic   func()
-	onRotate       func(delta float64)
+	averageScale      float64
+	mutateSelected    func(func(*annotate.Annotation)) bool
+	selectedAnn       func() (annotate.Annotation, bool)
+	selectedID        *ui.Signal[string]
+	onSwitchTool      func(annotate.Kind)
+	onApplyWM         func()
+	onAutoMosaic      func()
+	onToggleAutoCat   func(group string)
+	onChangeAutoStyle func(style annotate.MosaicStyle)
+	onRotate          func(delta float64)
 }
 
 func (st *pixpinSubBarState) render(kind annotate.Kind, cb subBarCallbacks) {
@@ -790,6 +910,14 @@ func (st *pixpinSubBarState) render(kind annotate.Kind, cb subBarCallbacks) {
 					st.mosaicStyle.Set(annotate.MosaicLowPoly)
 					cb.mutateSelected(func(a *annotate.Annotation) { a.MosaicStyle = annotate.MosaicLowPoly })
 				})
+				pixpinChip(st.tr("条码", "Barcode"), ms == annotate.MosaicBarcode, func() {
+					st.mosaicStyle.Set(annotate.MosaicBarcode)
+					cb.mutateSelected(func(a *annotate.Annotation) { a.MosaicStyle = annotate.MosaicBarcode })
+				})
+				pixpinChip(st.tr("纯色", "Solid"), ms == annotate.MosaicSolid, func() {
+					st.mosaicStyle.Set(annotate.MosaicSolid)
+					cb.mutateSelected(func(a *annotate.Annotation) { a.MosaicStyle = annotate.MosaicSolid })
+				})
 			})
 			divider()
 			action.ActionIcon(lucide.Minus(), action.ActionIconProps{BlockSize: 20, GlyphSize: 12}).OnClick(func() {
@@ -820,17 +948,52 @@ func (st *pixpinSubBarState) render(kind annotate.Kind, cb subBarCallbacks) {
 				{annotate.KindErase, st.tr("抹除", "Erase")},
 			})
 			ui.Dynamic(func() {
+				cur := st.autoStyle.Get()
+				pickStyle := func(label string, style annotate.MosaicStyle) {
+					pixpinChip(label, cur == style, func() {
+						st.autoStyle.Set(style)
+						if cb.onChangeAutoStyle != nil {
+							cb.onChangeAutoStyle(style)
+						}
+					})
+				}
+				pickStyle(st.tr("条码", "Barcode"), annotate.MosaicBarcode)
+				pickStyle(st.tr("纯色", "Solid"), annotate.MosaicSolid)
+				pickStyle(st.tr("像素", "Pixel"), annotate.MosaicPixel)
+				pickStyle(st.tr("模糊", "Blur"), annotate.MosaicBlur)
+			})
+			divider()
+			ui.Dynamic(func() {
+				_ = st.autoSummaryRev.Get()
+				summary := st.autoSummary
+				if len(summary) > 0 && cb.onToggleAutoCat != nil {
+					for _, item := range summary {
+						item := item
+						lbl := fmt.Sprintf("%s %d", st.tr(item.LabelZh, item.LabelEn), item.Total)
+						pixpinChip(lbl, item.Masked > 0, func() {
+							cb.onToggleAutoCat(item.Group)
+						})
+					}
+					return
+				}
 				toggle := func(label string, sig *ui.Signal[bool]) {
 					v := sig.Get()
 					pixpinChip(label, v, func() { sig.Set(!v) })
 				}
+				toggle(st.tr("头像", "Avatar"), st.autoAvatar)
+				toggle(st.tr("人名", "Name"), st.autoPerson)
 				toggle(st.tr("手机", "Phone"), st.autoPhone)
-				toggle(st.tr("邮箱", "Email"), st.autoEmail)
-				toggle("IP", st.autoIP)
-				toggle("URL", st.autoURL)
+				toggle(st.tr("密钥", "Key"), st.autoSecret)
 				toggle("QR", st.autoQR)
+				toggle(st.tr("人脸", "Face"), st.autoFace)
 			})
 			divider()
+			ui.Dynamic(func() {
+				strict := st.autoStrict.Get()
+				pixpinChip(st.tr("严格", "Strict"), strict, func() {
+					st.autoStrict.Set(!strict)
+				})
+			})
 			if cb.onAutoMosaic != nil {
 				ui.Dynamic(func() {
 					scanning := st.autoScanning.Get()

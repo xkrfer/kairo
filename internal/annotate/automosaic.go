@@ -10,29 +10,41 @@ import (
 
 // AutoMosaicOptions configures which sensitive entities Auto-Mosaic masks.
 type AutoMosaicOptions struct {
-	Phone      bool
-	Email      bool
-	IP         bool
-	URL        bool
-	IDCard     bool
-	QR         bool
-	Style      MosaicStyle
-	BlockSize  int
-	BlurRadius int
+	Phone       bool
+	Email       bool
+	IP          bool
+	URL         bool
+	IDCard      bool
+	QR          bool
+	Secret      bool
+	Person      bool
+	Avatar      bool
+	Face        bool
+	Strict      bool
+	Style       MosaicStyle
+	AvatarStyle MosaicStyle
+	BlockSize   int
+	BlurRadius  int
 }
 
 // DefaultAutoMosaicOptions enables common privacy categories out of the box.
 func DefaultAutoMosaicOptions() AutoMosaicOptions {
 	return AutoMosaicOptions{
-		Phone:      true,
-		Email:      true,
-		IP:         true,
-		URL:        true,
-		IDCard:     true,
-		QR:         true,
-		Style:      MosaicPixel,
-		BlockSize:  12,
-		BlurRadius: 10,
+		Phone:       true,
+		Email:       true,
+		IP:          true,
+		URL:         true,
+		IDCard:      true,
+		QR:          true,
+		Secret:      true,
+		Person:      true,
+		Avatar:      true,
+		Face:        true,
+		Strict:      false,
+		Style:       MosaicBarcode,
+		AvatarStyle: MosaicAvatar,
+		BlockSize:   12,
+		BlurRadius:  10,
 	}
 }
 
