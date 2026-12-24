@@ -756,3 +756,174 @@ func makeQuadrantPixelBuffer(width: Int, height: Int) -> CVPixelBuffer {
     let ptr = try #require(out.buffer).assumingMemoryBound(to: UInt8.self)
     #expect(ptr[0] == 12 && ptr[1] == 180 && ptr[2] == 240 && ptr[3] == 255)
 }
+
+// MARK: - Space-aware capture strategy, SLSHW cap & visibility/system suspension
+
+@Test func livePinSpaceStrategyPrefersSCStreamOnSpaceAndCapsOffSpaceSLSHW() {
+    // On source Space: prefer single-window SCStream, then display SCStream (never SLSHW when display fits).
+    #expect(LivePinSpaceStrategy.desiredMode(
+        isOnSourceSpace: true, coveringWindowID: 42, displayID: 1, currentMode: nil) == .windowStream(42))
+    #expect(LivePinSpaceStrategy.desiredMode(
+        isOnSourceSpace: true, coveringWindowID: nil, displayID: 1, currentMode: .windowStream(42)) == .displayStream(1))
+    // Returning to source Space from off-Space SLSHW upgrades back to SCStream.
+    #expect(LivePinSpaceStrategy.desiredMode(
+        isOnSourceSpace: true, coveringWindowID: nil, displayID: 1, currentMode: .offSpaceSLSHW) == .displayStream(1))
+    #expect(LivePinSpaceStrategy.desiredMode(
+        isOnSourceSpace: true, coveringWindowID: 99, displayID: 1, currentMode: .offSpaceSLSHW) == .windowStream(99))
+    // Region spanning displays (no single hosting display) falls back cleanly.
+    #expect(LivePinSpaceStrategy.desiredMode(
+        isOnSourceSpace: true, coveringWindowID: nil, displayID: nil, currentMode: nil) == .offSpaceSLSHW)
+
+    // Off source Space: preserve single-window SCStream; switch display SCStream to off-Space SLSHW.
+    #expect(LivePinSpaceStrategy.desiredMode(
+        isOnSourceSpace: false, coveringWindowID: nil, displayID: nil, currentMode: .windowStream(42)) == .windowStream(42))
+    #expect(LivePinSpaceStrategy.desiredMode(
+        isOnSourceSpace: false, coveringWindowID: nil, displayID: nil, currentMode: .displayStream(1)) == .offSpaceSLSHW)
+    #expect(LivePinSpaceStrategy.desiredMode(
+        isOnSourceSpace: false, coveringWindowID: nil, displayID: nil, currentMode: nil) == .offSpaceSLSHW)
+
+    // Off-Space SLSHW FPS must be hard-capped to prevent replayd/tccd permission storms.
+    #expect(LivePinSpaceStrategy.effectiveSLSHWFPS(requested: .fps1) == 1)
+    #expect(LivePinSpaceStrategy.effectiveSLSHWFPS(requested: .fps5) == 5)
+    #expect(LivePinSpaceStrategy.effectiveSLSHWFPS(requested: .fps15) == LivePinSpaceStrategy.maxOffSpaceSLSHWFPS)
+    #expect(LivePinSpaceStrategy.effectiveSLSHWFPS(requested: .fps30) == LivePinSpaceStrategy.maxOffSpaceSLSHWFPS)
+    #expect(LivePinSpaceStrategy.effectiveSLSHWFPS(requested: .fps60) == LivePinSpaceStrategy.maxOffSpaceSLSHWFPS)
+    #expect(LivePinSpaceStrategy.maxOffSpaceSLSHWFPS <= 10)
+}
+
+@Test func livePinSpaceDisplayLocalSourceRectHandlesSecondaryAndCrossDisplay() {
+    let primary = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    #expect(LivePinSpaceStrategy.displayLocalSourceRect(
+        globalRect: CGRect(x: 100, y: 120, width: 400, height: 300),
+        displayBounds: primary) == CGRect(x: 100, y: 120, width: 400, height: 300))
+
+    // Secondary display at positive X and negative Y offset.
+    let rightDisplay = CGRect(x: 1440, y: -180, width: 1920, height: 1080)
+    #expect(LivePinSpaceStrategy.displayLocalSourceRect(
+        globalRect: CGRect(x: 1640, y: 20, width: 500, height: 400),
+        displayBounds: rightDisplay) == CGRect(x: 200, y: 200, width: 500, height: 400))
+
+    // Secondary display at negative X origin.
+    let leftDisplay = CGRect(x: -1920, y: 0, width: 1920, height: 1080)
+    #expect(LivePinSpaceStrategy.displayLocalSourceRect(
+        globalRect: CGRect(x: -1800, y: 100, width: 300, height: 200),
+        displayBounds: leftDisplay) == CGRect(x: 120, y: 100, width: 300, height: 200))
+
+    // 1pt rounding overshoot at display border clips cleanly inside display bounds.
+    #expect(LivePinSpaceStrategy.displayLocalSourceRect(
+        globalRect: CGRect(x: 0, y: 0, width: 1441, height: 900),
+        displayBounds: primary) == CGRect(x: 0, y: 0, width: 1440, height: 900))
+
+    // Region straddling two displays must return nil so caller does not clip it.
+    #expect(LivePinSpaceStrategy.displayLocalSourceRect(
+        globalRect: CGRect(x: 1300, y: 100, width: 400, height: 300),
+        displayBounds: primary) == nil)
+}
+
+@MainActor @Test func livePinHiddenAndSystemSuspensionStopStreamsPreservingManualPause() throws {
+    // Pure core check: hidden and systemSuspended stop demand without altering paused.
+    var core = LivePinPoolCore()
+    let c1 = LivePinConsumer(id: 1, normalizedRect: .full, fps: .fps15)
+    let c2 = LivePinConsumer(id: 2, normalizedRect: .full, fps: .fps30, paused: true)
+    core.add(c1)
+    core.add(c2)
+    #expect(core.shouldRunStream)
+    #expect(core.effectiveFPS == .fps15)
+
+    c1.hidden = true
+    #expect(!core.shouldRunStream)
+    #expect(core.effectiveFPS == nil)
+
+    c1.hidden = false
+    #expect(core.shouldRunStream)
+    #expect(c2.paused)
+
+    core.systemSuspended = true
+    #expect(!core.shouldRunStream)
+    core.systemSuspended = false
+    #expect(core.shouldRunStream)
+    #expect(c2.paused)
+
+    // Manager integration: setAllHidden(true) stops pool demand; setAllHidden(false) & locate() restore it.
+    let manager = LivePinManager()
+    manager.pool = LivePinPool()
+    let key = LivePinSourceKey.window(555001)
+    var req = LivePinCreateRequest(kind: "window", windowID: 555001)
+    req.pinWidth = 320; req.pinHeight = 200
+    let p1 = manager.makePanel(request: req, sourceKey: key)
+    let p2 = manager.makePanel(request: req, sourceKey: key)
+    defer { manager.closeAll() }
+
+    manager.pool.addConsumer(LivePinConsumer(id: p1.pinID, normalizedRect: .full, fps: .fps15), key: key)
+    manager.pool.addConsumer(LivePinConsumer(id: p2.pinID, normalizedRect: .full, fps: .fps30), key: key)
+    p2.setPaused(true)
+
+    let group = try #require(manager.pool.group(for: key))
+    #expect(group.core.shouldRunStream)
+
+    manager.setAllHidden(true)
+    #expect(p1.hiddenByToggle && !p1.acceptsFrames)
+    #expect(p1.lifecycle == .live)
+    #expect(p2.lifecycle == .paused)
+    #expect(!group.core.shouldRunStream)
+
+    manager.setAllHidden(false)
+    #expect(!p1.hiddenByToggle && p1.acceptsFrames)
+    #expect(group.core.shouldRunStream)
+    #expect(group.core.consumer(id: p2.pinID)?.paused == true)
+
+    // locate() on a single hidden pin unhides its consumer too.
+    manager.setAllHidden(true)
+    #expect(!group.core.shouldRunStream)
+    p1.locate()
+    #expect(!p1.hiddenByToggle)
+    #expect(group.core.consumer(id: p1.pinID)?.hidden == false)
+    #expect(group.core.shouldRunStream)
+}
+
+@MainActor @Test func livePinPoolSuspensionReasonsComposeCleanly() throws {
+    let pool = LivePinPool()
+    let key = LivePinSourceKey.window(555002)
+    pool.addConsumer(LivePinConsumer(id: 1, normalizedRect: .full, fps: .fps15), key: key)
+    let group = try #require(pool.group(for: key))
+    #expect(!pool.isSystemSuspended)
+    #expect(group.core.shouldRunStream)
+
+    pool.setSuspensionReason(.screensSleep, active: true)
+    pool.setSuspensionReason(.screenLocked, active: true)
+    #expect(pool.isSystemSuspended)
+    #expect(!group.core.shouldRunStream)
+
+    // Screen wakes while still locked: must stay suspended.
+    pool.setSuspensionReason(.screensSleep, active: false)
+    #expect(pool.isSystemSuspended)
+    #expect(!group.core.shouldRunStream)
+
+    // Consumer added while suspended inherits suspension immediately.
+    let key2 = LivePinSourceKey.window(555003)
+    pool.addConsumer(LivePinConsumer(id: 2, normalizedRect: .full, fps: .fps30), key: key2)
+    let group2 = try #require(pool.group(for: key2))
+    #expect(group2.core.systemSuspended)
+    #expect(!group2.core.shouldRunStream)
+
+    // Unlock clears the final reason -> both groups resume.
+    pool.setSuspensionReason(.screenLocked, active: false)
+    #expect(!pool.isSystemSuspended)
+    #expect(group.core.shouldRunStream)
+    #expect(group2.core.shouldRunStream)
+}
+
+@Test func livePinStreamGroupThrottlesSpaceOcclusionProbeAndDisplaySourceFrame() {
+    let group = LivePinStreamGroup(key: .space(spaceID: 1, x: 10, y: 20, w: 300, h: 200))
+    let t0 = ContinuousClock.now
+    #expect(group.shouldProbeSpaceOcclusion(now: t0, interval: .milliseconds(500)))
+    #expect(!group.shouldProbeSpaceOcclusion(now: t0.advanced(by: .milliseconds(100)), interval: .milliseconds(500)))
+    #expect(!group.shouldProbeSpaceOcclusion(now: t0.advanced(by: .milliseconds(499)), interval: .milliseconds(500)))
+    #expect(group.shouldProbeSpaceOcclusion(now: t0.advanced(by: .milliseconds(500)), interval: .milliseconds(500)))
+
+    let rect = CGRect(x: 10, y: 20, width: 300, height: 200)
+    group.reportedWindowFrame = rect
+    group.lastActualLogicalSize = CGSize(width: 310, height: 210)
+    group.spaceBackingMode = .displayStream(1)
+    #expect(group.actualWindowFrame == rect)
+}

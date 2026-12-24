@@ -453,6 +453,7 @@ enum LivePinLifecycle: Equatable {
         guard !stopped else { return }
         if hiddenByToggle {
             hiddenByToggle = false
+            manager?.pool.setHidden(false, id: pinID, key: sourceKey)
             orderFrontRegardless()
         }
         orderFrontRegardless()
@@ -485,7 +486,7 @@ enum LivePinLifecycle: Equatable {
     }
 
     var acceptsFrames: Bool {
-        if stopped { return false }
+        if stopped || hiddenByToggle { return false }
         switch lifecycle {
         case .live, .reconnecting: return true
         case .paused, .sourceLost: return false
@@ -816,6 +817,7 @@ public typealias LivePinFreezePin = @convention(c) (
         let consumer = LivePinConsumer(
             id: id, normalizedRect: effectiveRequest.normalizedRect,
             fps: LivePinFPS.valid(effectiveRequest.fps ?? 15) ? LivePinFPS(rawValue: effectiveRequest.fps ?? 15)! : .fps15,
+            hidden: allHidden,
             displayPhysicalSize: CGSize(
                 width: max(160, effectiveRequest.pinWidth ?? 480) * backing,
                 height: max(120, effectiveRequest.pinHeight ?? 300) * backing))
@@ -879,6 +881,7 @@ public typealias LivePinFreezePin = @convention(c) (
             } else {
                 panel.orderFrontRegardless()
             }
+            pool.setHidden(hidden, id: panel.pinID, key: panel.sourceKey)
         }
         notifyStateChange()
     }
