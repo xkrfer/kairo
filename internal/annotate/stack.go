@@ -10,18 +10,15 @@ const (
 	commandUpdate
 	commandDelete
 	commandBatch
-	commandBatchUpdate
 )
 
 type stackCommand struct {
-	kind        commandKind
-	annotation  Annotation
-	before      Annotation
-	after       Annotation
-	index       int
-	items       []Annotation
-	beforeItems []Annotation
-	afterItems  []Annotation
+	kind       commandKind
+	annotation Annotation
+	before     Annotation
+	after      Annotation
+	index      int
+	items      []Annotation
 }
 
 // CommandStack stores applied annotations with undo/redo history.
@@ -63,9 +60,6 @@ func (s *CommandStack) Rebase(dx, dy float64) {
 				move(&cmd.after)
 			case commandClear, commandBatch:
 				shift(cmd.items)
-			case commandBatchUpdate:
-				shift(cmd.beforeItems)
-				shift(cmd.afterItems)
 			}
 		}
 	}
@@ -145,36 +139,6 @@ func (s *CommandStack) Update(id string, next Annotation) bool {
 		return true
 	}
 	return false
-}
-
-// UpdateBatch updates multiple existing annotations as a single undoable step.
-func (s *CommandStack) UpdateBatch(nexts []Annotation) bool {
-	if s == nil || len(nexts) == 0 {
-		return false
-	}
-	var beforeItems, afterItems []Annotation
-	for _, next := range nexts {
-		for i := range s.applied {
-			if s.applied[i].ID != next.ID {
-				continue
-			}
-			beforeItems = append(beforeItems, cloneAnnotation(s.applied[i]))
-			after := cloneAnnotation(next)
-			s.applied[i] = after
-			afterItems = append(afterItems, cloneAnnotation(after))
-			break
-		}
-	}
-	if len(afterItems) == 0 {
-		return false
-	}
-	s.undoStack = append(s.undoStack, stackCommand{
-		kind:        commandBatchUpdate,
-		beforeItems: beforeItems,
-		afterItems:  afterItems,
-	})
-	s.redoStack = s.redoStack[:0]
-	return true
 }
 
 // Delete removes an annotation by ID as one undoable command.
@@ -288,10 +252,6 @@ func (s *CommandStack) Undo() bool {
 		}
 	case commandUpdate:
 		s.replaceID(cmd.before.ID, cmd.before)
-	case commandBatchUpdate:
-		for _, item := range cmd.beforeItems {
-			s.replaceID(item.ID, item)
-		}
 	case commandDelete:
 		s.insertAt(cmd.index, cmd.annotation)
 	}
@@ -317,10 +277,6 @@ func (s *CommandStack) Redo() bool {
 		s.applied = nil
 	case commandUpdate:
 		s.replaceID(cmd.after.ID, cmd.after)
-	case commandBatchUpdate:
-		for _, item := range cmd.afterItems {
-			s.replaceID(item.ID, item)
-		}
 	case commandDelete:
 		s.removeID(cmd.annotation.ID)
 	}

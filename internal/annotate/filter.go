@@ -85,29 +85,13 @@ func pixelBounds(r Rect, dstRect image.Rectangle) image.Rectangle {
 }
 
 func (a Annotation) filterKey(r image.Rectangle) string {
-	return fmt.Sprintf("%s|%s|%d|%d,%d,%d,%d|%d|%d|%d|%d,%d,%d,%d", a.ID, a.Kind, a.MosaicStyle, r.Min.X, r.Min.Y, r.Dx(), r.Dy(), a.BlockSize, a.BlurRadius, len(a.Points), a.AutoBgColor.R, a.AutoBgColor.G, a.AutoBgColor.B, a.AutoBgColor.A)
+	return fmt.Sprintf("%s|%s|%d|%d,%d,%d,%d|%d|%d|%d", a.ID, a.Kind, a.MosaicStyle, r.Min.X, r.Min.Y, r.Dx(), r.Dy(), a.BlockSize, a.BlurRadius, len(a.Points))
 }
 
 func renderFilter(dst *image.NRGBA, a Annotation, cache *RegionCache, cacheKey string) {
-	if a.AutoUnmasked {
-		return
-	}
 	r := pixelBounds(a.Bounds(), dst.Rect)
 	if r.Empty() {
 		return
-	}
-	if a.Kind == KindMosaic && len(a.Points) == 0 {
-		switch a.MosaicStyle {
-		case MosaicBarcode:
-			renderBarcodeRedaction(dst, r, a)
-			return
-		case MosaicAvatar:
-			renderAvatarRedaction(dst, r, a)
-			return
-		case MosaicSolid:
-			renderSolidRedaction(dst, r, a)
-			return
-		}
 	}
 	compute := func() *image.NRGBA {
 		region := cloneRegion(dst, r)

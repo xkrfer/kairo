@@ -31,7 +31,9 @@ enum VisionFailure: Error {
     }
 }
 
-func makeCGImage(rgba: UnsafeRawPointer, width: Int32, height: Int32) throws -> CGImage {
+/// Runs Apple Vision offline text and barcode recognition over a top-down RGBA buffer.
+/// The image data is copied into a CGImage and never leaves the process or the network.
+func recognizeImage(rgba: UnsafeRawPointer, width: Int32, height: Int32, correctLanguage: Bool = true) throws -> Data {
     let w = Int(width)
     let h = Int(height)
     guard w > 0, h > 0 else {
@@ -61,10 +63,7 @@ func makeCGImage(rgba: UnsafeRawPointer, width: Int32, height: Int32) throws -> 
     ) else {
         throw VisionFailure.imageCreationFailed
     }
-    return cgImage
-}
 
-func makeTextRecognitionRequest(correctLanguage: Bool = true) -> VNRecognizeTextRequest {
     let textRequest = VNRecognizeTextRequest()
     textRequest.recognitionLevel = .accurate
     textRequest.usesLanguageCorrection = correctLanguage
@@ -79,14 +78,7 @@ func makeTextRecognitionRequest(correctLanguage: Bool = true) -> VNRecognizeText
         }
         if !languages.isEmpty { textRequest.recognitionLanguages = languages }
     }
-    return textRequest
-}
 
-/// Runs Apple Vision offline text and barcode recognition over a top-down RGBA buffer.
-/// The image data is copied into a CGImage and never leaves the process or the network.
-func recognizeImage(rgba: UnsafeRawPointer, width: Int32, height: Int32, correctLanguage: Bool = true) throws -> Data {
-    let cgImage = try makeCGImage(rgba: rgba, width: width, height: height)
-    let textRequest = makeTextRecognitionRequest(correctLanguage: correctLanguage)
     let barcodeRequest = VNDetectBarcodesRequest()
 
     let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])

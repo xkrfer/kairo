@@ -438,15 +438,6 @@ func drawPixPinAnnotationPreview(p *ui.Painter, ann annotate.Annotation, sel ui.
 		x2, y2 := toLogical(ann.End)
 		r := ui.Rect{X: minFloat(x1, x2), Y: minFloat(y1, y2), W: float32(math.Abs(float64(x2 - x1))), H: float32(math.Abs(float64(y2 - y1)))}
 		if r.W > 0 && r.H > 0 {
-			if ann.AutoCategory != "" {
-				// Revealed (unmasked) auto-detected region shows a clean green outline box.
-				// Masked auto regions are already cleanly composited into previewBitmap.
-				if ann.AutoUnmasked {
-					p.Fill(r, s.RGBA(52, 199, 89, 0.06), 4)
-					p.Border(r, s.RGBA(52, 199, 89, 0.95), 1.5, 4)
-				}
-				return
-			}
 			p.Border(r, s.RGBA(99, 102, 241, 0.9), 1.5, 2)
 		}
 

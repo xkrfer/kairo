@@ -70,8 +70,6 @@ type nativeLibrary struct {
 	freeString             nativeFreeStringFunc
 	ocrRecognize           nativeOCRRecognizeFunc
 	ocrCode                nativeOCRRecognizeFunc
-	privacyScan            nativePrivacyScanFunc
-	privacySemantic        nativePrivacySemanticFunc
 	copySelectedText       nativeCopySelectedTextFunc
 	replaceSelection       func(uint64, unsafe.Pointer, unsafe.Pointer) int32
 	permissionStatus       nativePermissionStatusFunc
@@ -160,8 +158,6 @@ func bindNativeSymbols(lib *nativeLibrary, handle uintptr) (err error) {
 	purego.RegisterLibFunc(&lib.freeString, handle, "kairo_free_string")
 	purego.RegisterLibFunc(&lib.ocrRecognize, handle, "kairo_ocr_recognize")
 	purego.RegisterLibFunc(&lib.ocrCode, handle, "kairo_ocr_code")
-	purego.RegisterLibFunc(&lib.privacyScan, handle, "kairo_privacy_scan")
-	purego.RegisterLibFunc(&lib.privacySemantic, handle, "kairo_privacy_semantic")
 	purego.RegisterLibFunc(&lib.copySelectedText, handle, "kairo_read_selection")
 	purego.RegisterLibFunc(&lib.replaceSelection, handle, "kairo_replace_selection")
 	purego.RegisterLibFunc(&lib.permissionStatus, handle, "kairo_permission_status")

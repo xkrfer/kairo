@@ -33,7 +33,6 @@ let package = Package(
                 .linkedFramework("CoreGraphics"),
                 .linkedFramework("ScreenCaptureKit"),
                 .linkedFramework("Vision"),
-                .linkedFramework("NaturalLanguage"),
                 .linkedFramework("AVFoundation"),
                 .linkedFramework("Security"),
                 .linkedFramework("ServiceManagement"),
