@@ -91,33 +91,3 @@ func TestTrayLivePinBindingsRegistered(t *testing.T) {
 		t.Fatal("optional live pin variants not bound")
 	}
 }
-
-// P0 #5 regression: with ONLY a click-through live pin (no static pins),
-// the tray must offer "Restore Mouse Interaction".
-func TestTrayShowsRestoreMouseWhenOnlyLivePinClickThrough(t *testing.T) {
-	coord := &app.Coordinator{}
-	coord.ApplyConfig(app.DefaultConfig())
-	bundle := i18n.NewManager("zh-CN", nil)
-	coord.SeedLivePinMenuForTest(app.LivePinMenuState{
-		HasPins: true, Count: 1, SharedStreams: 1,
-		Items:        []app.LivePinMenuItem{{ID: 7, Kind: "window_region", FPS: 15, ClickThrough: true}},
-		ClickThrough: true,
-	})
-	menu := buildTrayMenu(coord, nil, bundle)
-	item := menu.ItemByID("reset-click-through")
-	if item == nil {
-		t.Fatal("restore-mouse item missing when only live pin is click-through")
-	}
-	if item.Label != "恢复鼠标交互" {
-		t.Fatalf("restore label = %q, want 恢复鼠标交互", item.Label)
-	}
-	if item.Click == nil {
-		t.Fatal("restore-mouse item has no handler")
-	}
-	// And it disappears once nothing is click-through.
-	coord.SeedLivePinMenuForTest(app.LivePinMenuState{HasPins: true, Count: 1})
-	menu = buildTrayMenu(coord, nil, bundle)
-	if menu.ItemByID("reset-click-through") != nil {
-		t.Fatal("restore-mouse item shown with no click-through pins")
-	}
-}

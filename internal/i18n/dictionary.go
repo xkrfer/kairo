@@ -78,7 +78,6 @@ const (
 	TrayScreenshotAI         Key = "tray.screenshotAI"
 	TrayPreferences          Key = "tray.preferences"
 	TrayPermissions          Key = "tray.permissions"
-	TrayResetPinClickThrough Key = "tray.resetPinClickThrough"
 	TrayClosePins            Key = "tray.closePins"
 	TrayPinClipboard         Key = "tray.pinClipboard"
 	TrayHidePins             Key = "tray.hidePins"
@@ -214,7 +213,6 @@ const (
 	PinFit          Key = "pin.fit"
 	PinOpacityUp    Key = "pin.opacityUp"
 	PinOpacityDown  Key = "pin.opacityDown"
-	PinClickThrough Key = "pin.clickThrough"
 	PinRotateCW     Key = "pin.rotateCW"
 	PinRotateCCW    Key = "pin.rotateCCW"
 	PinFlipH        Key = "pin.flipH"
@@ -388,7 +386,6 @@ const (
 	LivePinResume                   Key = "livepin.resume"
 	LivePinFreeze                   Key = "livepin.freeze"
 	LivePinOpacity                  Key = "livepin.opacity"
-	LivePinClickThrough             Key = "livepin.clickThrough"
 	LivePinFollowSpaces             Key = "livepin.followSpaces"
 	LivePinJumpToSource             Key = "livepin.jumpToSource"
 	LivePinClose                    Key = "livepin.close"
@@ -408,7 +405,6 @@ const (
 	LivePinCloseAll                 Key = "livepin.closeAll"
 	LivePinLocate                   Key = "livepin.locate"
 	LivePinFPSItem                  Key = "livepin.fpsItem"
-	LivePinThroughBadge             Key = "livepin.throughBadge"
 	SettingsLivePin                 Key = "settings.livepin"
 	SettingsLivePinFPS              Key = "settings.livepin.fps"
 	SettingsLivePinOpacity          Key = "settings.livepin.opacity"
@@ -684,7 +680,7 @@ var allKeys = []Key{
 	CopyTable, CopyTSV, OriginalLines, MergeLines,
 	SystemDictionary, NoDefinition, DictionaryEnglish, MissingPack, TranslationOS, UnsupportedPair,
 	TrayCapture, TrayRecord, TrayTranslationGroup, TrayRecognitionGroup, TrayScreenshotTranslate, TraySilentOCR, TrayGrabTranslate, TrayScreenshotAI,
-	TrayPreferences, TrayPermissions, TrayResetPinClickThrough, TrayClosePins, TrayQuit,
+	TrayPreferences, TrayPermissions, TrayClosePins, TrayQuit,
 	ToastOCRCopied, TrayStatusNoText, TrayStatusImageCopied, TrayStatusImageSaved, TrayStatusActionFailed,
 	ToastImageUploaded, ToastUploadFailed, ToastUploadTimeout, ToastUploadOnly, ToastCopyUploadFailed, ToastCopyUploadTimeout, ActionUpload,
 	SettingsUpload, SettingsUploadEnable, SettingsUploadDesc, SettingsUploadScript, SettingsUploadExample, SettingsUploadCheck, SettingsUploadHint,
@@ -700,7 +696,7 @@ var allKeys = []Key{
 	TrayPinClipboard, TrayHidePins, TrayShowPins, TrayStatusClipboardEmpty,
 	Notifications, NotificationsEmpty, NotificationClearAll, NotificationClose, NotificationTitle, NotificationRetry, NotificationOpenShelf, NotificationOpenSettings,
 
-	PinOCR, PinTranslate, PinAI, PinZoomIn, PinZoomOut, PinZoomReset, PinOpacityUp, PinOpacityDown, PinClickThrough,
+	PinOCR, PinTranslate, PinAI, PinZoomIn, PinZoomOut, PinZoomReset, PinOpacityUp, PinOpacityDown,
 	PinRotateCW, PinRotateCCW, PinFlipH, PinFlipV, PinThumbnail,
 	PinCopyText, PinCopyAllText, PinSelectAllText, PinMarkHighlight, PinMarkWavy, PinMarkUnderline, PinMarkStrike, PinClearMarks, PinTextReady,
 	PinClose,
@@ -733,11 +729,11 @@ var allKeys = []Key{
 	SettingsShortcutPinFromClipboard, SettingsShortcutTogglePins, SettingsShortcutClipboardHistory,
 	LivePin, LivePinWindow, LivePinRegion, LivePinDisplay, LivePinWindowRegionHint, LivePinDisplayRegionHint,
 	LivePinWholeWindow, LivePinWholeDisplay, LivePinGuideRegion, LivePinGuideWindow, LivePinGuideDisplay, LivePinSelectionTooSmall, LivePinNoWindowHere,
-	LivePinPause, LivePinResume, LivePinFreeze, LivePinOpacity, LivePinClickThrough, LivePinFollowSpaces,
+	LivePinPause, LivePinResume, LivePinFreeze, LivePinOpacity, LivePinFollowSpaces,
 	LivePinJumpToSource, LivePinClose, LivePinFPS, LivePinPaused, LivePinLive, LivePinReconnecting,
 	LivePinSourceLost, LivePinSourceLostHint, LivePinLimitReached, LivePinPermissionDenied,
 	LivePinProtectedHint, LivePinActiveCount, LivePinSharedStreams, LivePinPauseAll, LivePinArrange, LivePinCloseAll,
-	LivePinLocate, LivePinFPSItem, LivePinThroughBadge,
+	LivePinLocate, LivePinFPSItem,
 	SettingsLivePin, SettingsLivePinFPS, SettingsLivePinOpacity, SettingsLivePinCornerRadius,
 	SettingsLivePinAlwaysOnTop, SettingsLivePinAutoHide, SettingsLivePinAdaptiveScale,
 	SettingsLivePinShowPill, SettingsLivePinPillHint, SettingsLivePinArrangeCorner,
@@ -864,7 +860,6 @@ var dictionaries = map[Locale]map[Key]string{
 		TrayScreenshotAI:           "截图 AI",
 		TrayPreferences:            "偏好设置…",
 		TrayPermissions:            "权限…",
-		TrayResetPinClickThrough:   "恢复鼠标交互",
 		TrayClosePins:              "关闭全部贴图",
 		TrayPinClipboard:           "贴图",
 		TrayHidePins:               "隐藏全部贴图",
@@ -999,7 +994,6 @@ var dictionaries = map[Locale]map[Key]string{
 		PinFit:          "适应屏幕（F）",
 		PinOpacityUp:    "透明度 +10%",
 		PinOpacityDown:  "透明度 -10%",
-		PinClickThrough: "鼠标穿透",
 		PinRotateCW:     "顺时针旋转 90°",
 		PinRotateCCW:    "逆时针旋转 90°",
 		PinFlipH:        "水平翻转",
@@ -1171,7 +1165,6 @@ var dictionaries = map[Locale]map[Key]string{
 		LivePinResume:                   "恢复",
 		LivePinFreeze:                   "定格贴图",
 		LivePinOpacity:                  "画面不透明度",
-		LivePinClickThrough:             "鼠标穿透",
 		LivePinFollowSpaces:             "跨桌面",
 		LivePinJumpToSource:             "跳转源窗口",
 		LivePinClose:                    "关闭",
@@ -1191,7 +1184,6 @@ var dictionaries = map[Locale]map[Key]string{
 		LivePinArrange:                  "自动排版浮窗",
 		LivePinCloseAll:                 "关闭全部实时浮窗",
 		LivePinLocate:                   "定位",
-		LivePinThroughBadge:             "已穿透",
 		SettingsLivePin:                 "实时悬浮",
 		SettingsLivePinFPS:              "默认帧率",
 		SettingsLivePinOpacity:          "默认画面不透明度",
@@ -1514,7 +1506,6 @@ var dictionaries = map[Locale]map[Key]string{
 		TrayScreenshotAI:           "Screenshot AI",
 		TrayPreferences:            "Preferences…",
 		TrayPermissions:            "Permissions…",
-		TrayResetPinClickThrough:   "Restore Mouse Interaction",
 		TrayClosePins:              "Close All Pins",
 		TrayPinClipboard:           "Pin",
 		TrayHidePins:               "Hide All Pins",
@@ -1649,7 +1640,6 @@ var dictionaries = map[Locale]map[Key]string{
 		PinFit:          "Fit to Screen (F)",
 		PinOpacityUp:    "Opacity +10%",
 		PinOpacityDown:  "Opacity -10%",
-		PinClickThrough: "Click-through",
 		PinRotateCW:     "Rotate 90° Clockwise",
 		PinRotateCCW:    "Rotate 90° Counter-clockwise",
 		PinFlipH:        "Flip Horizontally",
@@ -1821,7 +1811,6 @@ var dictionaries = map[Locale]map[Key]string{
 		LivePinResume:                   "Resume",
 		LivePinFreeze:                   "Freeze to Pin",
 		LivePinOpacity:                  "Content Opacity",
-		LivePinClickThrough:             "Click-through",
 		LivePinFollowSpaces:             "All Spaces",
 		LivePinJumpToSource:             "Jump to Source",
 		LivePinClose:                    "Close",
@@ -1841,7 +1830,6 @@ var dictionaries = map[Locale]map[Key]string{
 		LivePinArrange:                  "Auto-Arrange Live Pins",
 		LivePinCloseAll:                 "Close All Live Pins",
 		LivePinLocate:                   "Locate",
-		LivePinThroughBadge:             "Click-through",
 		SettingsLivePin:                 "Live Pin",
 		SettingsLivePinFPS:              "Default Frame Rate",
 		SettingsLivePinOpacity:          "Default Content Opacity",

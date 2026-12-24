@@ -350,20 +350,11 @@ func buildTrayMenu(coord *app.Coordinator, settingsWin *settings.Window, bundle 
 		item("clipboard-history", i18n.TrayClipboardHistory, sc.ClipboardHistory, coord.ShowClipboardHistory),
 		item("shelf", i18n.Shelf, sc.Shelf, coord.ShowShelf),
 		mygo.Separator(),
-	}
-	liveState := coord.LivePinMenuState()
-	items = append(items, item("live-pin", i18n.LivePin, sc.LivePin, coord.StartLivePin))
-	if pinState := coord.PinMenuState(); pinState.ClickThrough || liveState.ClickThrough {
-		items = append(items,
-			mygo.Separator(),
-			item("reset-click-through", i18n.TrayResetPinClickThrough, "", func() { coord.ResetPinClickThrough() }),
-		)
-	}
-	items = append(items,
+		item("live-pin", i18n.LivePin, sc.LivePin, coord.StartLivePin),
 		mygo.Separator(),
 		item("preferences", i18n.TrayPreferences, "Cmd+,", func() { settingsWin.Show(0) }),
 		mygo.Separator(),
 		item("quit", i18n.TrayQuit, "Cmd+Q", mygo.App.Quit),
-	)
+	}
 	return mygo.NewMenu(items)
 }

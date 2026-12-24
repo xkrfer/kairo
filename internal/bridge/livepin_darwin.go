@@ -26,7 +26,6 @@ var (
 	livePinCloseFn               func(id int64) int32
 	livePinSetAllHiddenFn        func(hidden int32)
 	livePinSetAllPausedFn        func(paused int32)
-	livePinResetClickThroughFn   func()
 	livePinCloseAllFn            func()
 	livePinArrangeFn             func()
 	livePinSetArrangeCornerFn    func(string)
@@ -56,7 +55,6 @@ func bindLivePinSymbols(lib *nativeLibrary) error {
 		purego.RegisterLibFunc(&livePinCloseFn, handle, "kairo_live_pin_close")
 		purego.RegisterLibFunc(&livePinSetAllHiddenFn, handle, "kairo_live_pin_set_all_hidden")
 		purego.RegisterLibFunc(&livePinSetAllPausedFn, handle, "kairo_live_pin_set_all_paused")
-		purego.RegisterLibFunc(&livePinResetClickThroughFn, handle, "kairo_live_pin_reset_click_through")
 		purego.RegisterLibFunc(&livePinCloseAllFn, handle, "kairo_live_pin_close_all")
 		purego.RegisterLibFunc(&livePinArrangeFn, handle, "kairo_live_pin_arrange")
 		purego.RegisterLibFunc(&livePinSetArrangeCornerFn, handle, "kairo_live_pin_set_arrange_corner")
@@ -286,19 +284,6 @@ func LivePinSetAllPaused(paused bool) error {
 		v = 1
 	}
 	livePinSetAllPausedFn(v)
-	return nil
-}
-
-// LivePinResetClickThrough clears click-through on every live pin.
-func LivePinResetClickThrough() error {
-	lib, err := loadNativeLibrary()
-	if err != nil {
-		return err
-	}
-	if err := bindLivePinOnce(lib); err != nil {
-		return err
-	}
-	livePinResetClickThroughFn()
 	return nil
 }
 

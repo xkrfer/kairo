@@ -76,7 +76,6 @@ type Pin struct {
 	zoomBeforeCollapse float64
 	opacity            float64
 	beforeCompare      float64
-	clickThrough       bool
 	followSpaces       bool
 	collapsed          bool
 	hidden             bool
@@ -107,19 +106,11 @@ func NewManager(bundle ...*i18n.Manager) *Manager {
 
 // MenuState describes the actions available for the current set of pins.
 type MenuState struct {
-	HasPins, Hidden, ClickThrough bool
+	HasPins, Hidden bool
 }
 
 func (m *Manager) MenuState() MenuState {
-	pins := m.pinsSnapshot()
-	state := MenuState{HasPins: len(pins) > 0, Hidden: m.Hidden()}
-	for _, p := range pins {
-		if p.ClickThrough() {
-			state.ClickThrough = true
-			break
-		}
-	}
-	return state
+	return MenuState{HasPins: m.Count() > 0, Hidden: m.Hidden()}
 }
 
 func (m *Manager) SetOnChange(fn func()) {
@@ -318,13 +309,6 @@ func (m *Manager) pinsSnapshot() []*Pin {
 func (m *Manager) CloseAll() {
 	for _, p := range m.pinsSnapshot() {
 		p.Close()
-	}
-}
-
-// ResetClickThrough disables click-through on every pin so mouse input can return.
-func (m *Manager) ResetClickThrough() {
-	for _, p := range m.pinsSnapshot() {
-		p.SetClickThrough(false)
 	}
 }
 
@@ -729,9 +713,6 @@ func (p *Pin) view() {
 		m.Item(tr(i18n.PinOpacityUp)).OnClick(func() { p.AdjustOpacity(0.1) })
 		m.Item(tr(i18n.PinOpacityDown)).OnClick(func() { p.AdjustOpacity(-0.1) })
 		m.Item(tr(i18n.PinCompare)).Checked(p.comparing()).OnClick(p.toggleCompare)
-		m.Item(tr(i18n.PinClickThrough)).Checked(p.ClickThrough()).OnClick(func() {
-			p.ToggleClickThrough()
-		})
 		m.Separator()
 		m.Item(tr(i18n.PinClose)).OnClick(func() { p.Close() })
 		if p.manager.Count() > 1 {
@@ -766,7 +747,6 @@ func (p *Pin) view() {
 		ui.Shortcut(ui.Cmd, ui.KeyZ, p.undoTextMark)
 		ui.Shortcut(0, ui.KeyR, p.RotateCW)
 		ui.Shortcut(0, ui.KeyH, p.FlipH)
-		ui.Shortcut(0, ui.KeyP, p.ToggleClickThrough)
 		ui.Shortcut(0, ui.KeyF, p.fitToScreen)
 		ui.Shortcut(0, ui.KeyO, p.toggleCompare)
 		if p.cb.OnSave != nil {
@@ -1275,50 +1255,6 @@ func (p *Pin) toggleCompare() {
 // AdjustOpacity adds delta to opacity.
 func (p *Pin) AdjustOpacity(delta float64) {
 	p.SetOpacity(p.Opacity() + delta)
-}
-
-// ClickThrough reports whether mouse events pass through the pin.
-func (p *Pin) ClickThrough() bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.clickThrough
-}
-
-// SetClickThrough toggles mouse click-through, disabling background dragging
-// and hiding the detached toolbar while click-through is active.
-func (p *Pin) SetClickThrough(v bool) {
-	p.mu.Lock()
-	if p.clickThrough == v {
-		p.mu.Unlock()
-		return
-	}
-	p.clickThrough = v
-	if v {
-		p.pinHovered = false
-		p.barHovered = false
-		p.toolbarPinned = false
-		p.cancelHideToolbarLocked()
-	}
-	win := p.win
-	p.mu.Unlock()
-	if win != nil {
-		if v {
-			p.runOnPinWindow(p.clearTextSelection)
-			p.hideToolbarNow()
-		}
-		mygo.RunOnMain(func() {
-			bridge.SetIgnoresMouseEvents(win.NativeHandle(), v)
-		})
-		win.SetIgnoreMouseEvents(v)
-	}
-	if p.manager != nil {
-		p.manager.notifyChange()
-	}
-}
-
-// ToggleClickThrough flips mouse click-through.
-func (p *Pin) ToggleClickThrough() {
-	p.SetClickThrough(!p.ClickThrough())
 }
 
 func clampOpacity(v float64) float64 {

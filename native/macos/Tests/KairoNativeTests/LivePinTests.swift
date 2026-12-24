@@ -212,7 +212,6 @@ import Testing
     kairo_live_pin_set_callbacks(nil, nil)
     kairo_live_pin_set_all_hidden(0)
     kairo_live_pin_set_all_paused(0)
-    kairo_live_pin_reset_click_through()
     kairo_live_pin_close_all()
 }
 
@@ -503,7 +502,7 @@ func makeQuadrantPixelBuffer(width: Int, height: Int) -> CVPixelBuffer {
     #expect(second.pinToolbar.pillLabelText == "来源已关闭")
 }
 
-@MainActor @Test func livePinClickThroughIndependentOfJumpTarget() {
+@MainActor @Test func livePinToolbarHidesJumpWithoutSourceAndHasNoClickThrough() {
     let manager = LivePinManager()
     defer { manager.closeAll() }
     let sources: [(String, LivePinSourceKey)] = [
@@ -516,44 +515,10 @@ func makeQuadrantPixelBuffer(width: Int, height: Int) -> CVPixelBuffer {
         panel.pinToolbar.show(anchor: panel)
         let views = panel.pinToolbar.panel.contentView?.subviews.flatMap { $0.subviews } ?? []
         let tips = views.compactMap { $0.toolTip }
-        #expect(tips.contains("鼠标穿透：操作下方窗口"))
+        #expect(!tips.contains("鼠标穿透：操作下方窗口"))
         #expect(!tips.contains("跳转并激活源窗口"))
-        panel.setClickThrough(true)
-        #expect(panel.ignoresMouseEvents)
-        #expect(!panel.isMovable)
-        #expect(!panel.isMovableByWindowBackground)
-        #expect(!panel.styleMask.contains(.resizable))
-        #expect(!panel.pinToolbar.isVisible)
-        #expect(panel.canvas.trackingAreas.isEmpty)
-        manager.resetClickThrough()
-        #expect(!panel.ignoresMouseEvents)
-        #expect(panel.isMovable)
-        #expect(panel.isMovableByWindowBackground)
-        #expect(panel.styleMask.contains(.resizable))
-        #expect(!panel.canvas.trackingAreas.isEmpty)
         manager.closePin(panel.pinID)
     }
-}
-
-@MainActor @Test func livePinClickThroughPreservesLockState() {
-    let manager = LivePinManager()
-    defer { manager.closeAll() }
-    let panel = manager.makePanel(request: LivePinCreateRequest(kind: "window", windowID: 904), sourceKey: .window(904))
-
-    // Locking then toggling click-through must keep the panel locked on exit.
-    panel.setLocked(true)
-    panel.setClickThrough(true)
-    #expect(panel.ignoresMouseEvents && !panel.isMovable && !panel.isMovableByWindowBackground && !panel.styleMask.contains(.resizable))
-    panel.setClickThrough(false)
-    #expect(!panel.ignoresMouseEvents)
-    #expect(!panel.isMovable && !panel.isMovableByWindowBackground && !panel.styleMask.contains(.resizable))
-
-    // Unlocking while click-through is active must not restore drag/resize until click-through exits.
-    panel.setClickThrough(true)
-    panel.setLocked(false)
-    #expect(panel.ignoresMouseEvents && !panel.isMovable && !panel.isMovableByWindowBackground && !panel.styleMask.contains(.resizable))
-    panel.setClickThrough(false)
-    #expect(!panel.ignoresMouseEvents && panel.isMovable && panel.isMovableByWindowBackground && panel.styleMask.contains(.resizable))
 }
 
 @MainActor @Test func livePinToolbarTooltipsAndPillToggle() throws {
@@ -568,7 +533,7 @@ func makeQuadrantPixelBuffer(width: Int, height: Int) -> CVPixelBuffer {
     // Every StudioButton and StudioMenuButton in the dock must carry a non-empty tooltip.
     let buttons = panel.pinToolbar.panel.contentView?.subviews.flatMap { $0.subviews } ?? []
     let toolButtons = buttons.compactMap { $0 as? NSButton }
-    #expect(toolButtons.count >= 10)
+    #expect(toolButtons.count >= 9)
     for btn in toolButtons {
         #expect(!(btn.toolTip ?? "").isEmpty, "button \(btn.title) missing tooltip")
     }

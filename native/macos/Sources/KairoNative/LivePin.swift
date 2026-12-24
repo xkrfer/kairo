@@ -108,7 +108,6 @@ struct LivePinUpdatePatch: Decodable {
     var cornerRadius: Double?
     var showPill: Bool?
     var locked: Bool?
-    var clickThrough: Bool?
     var alwaysOnTop: Bool?
     var followSpaces: Bool?
     var locate: Bool?
@@ -154,10 +153,7 @@ enum LivePinLifecycle: Equatable {
         didSet { pinToolbar.state.showPill = showPill }
     }
     var locked = false {
-        didSet { applyInteractionBehavior() }
-    }
-    var clickThrough = false {
-        didSet { applyInteractionBehavior() }
+        didSet { applyLockBehavior() }
     }
     var followSpaces: Bool {
         didSet { applyCollectionBehavior() }
@@ -192,7 +188,6 @@ enum LivePinLifecycle: Equatable {
     /// larger backing store than `SCWindow.frame` (e.g. Chrome fullscreen).
     let selectionLogicalRect: CGRect?
     private var didAlignWindowAspect = false
-    private var hoverTrackingArea: NSTrackingArea?
     private var lostView: LivePinLostView?
     private var lostLabel: NSTextField?
     private var reconnectTask: Task<Void, Never>?
@@ -277,13 +272,12 @@ enum LivePinLifecycle: Equatable {
             onTogglePill: { [weak self] in self?.setShowPill(!(self?.showPill ?? true)) },
             onToggleLock: { [weak self] in self?.setLocked(!(self?.locked ?? false)) },
             onArrangeAll: { [weak self] in self?.manager?.arrangeAll(on: self?.screen) },
-            onToggleClickThrough: { [weak self] in self?.setClickThrough(!(self?.clickThrough ?? false)) },
             onToggleFollowSpaces: { [weak self] in self?.setFollowSpaces(!(self?.followSpaces ?? true)) },
             onJumpToSource: { [weak self] in self?.jumpToSource() },
             onClose: { [weak self] in self?.manager?.closePin(self?.pinID ?? 0) })
         pinToolbar.state = LivePinToolbarState(
             paused: false, fps: fps, opacity: opacity, showPill: showPill, locked: locked,
-            clickThrough: false, followSpaces: followSpaces, sourceLost: false,
+            followSpaces: followSpaces, sourceLost: false,
             reconnectingAttempt: 0, autoHide: autoHide, chinese: chinese)
         syncToolbarState()
         trackHover()
@@ -306,28 +300,15 @@ enum LivePinLifecycle: Equatable {
         return CGRect(x: frame.minX, y: h - frame.maxY, width: frame.width, height: frame.height)
     }
 
-    private func applyInteractionBehavior() {
-        // WindowServer's background-drag region (isMovableByWindowBackground)
-        // and resize borders (.resizable) can still capture clicks even when
-        // ignoresMouseEvents is true on macOS, so click-through must disable
-        // them and remove hover tracking before enabling ignoresMouseEvents.
-        let interactive = !locked && !clickThrough
-        isMovable = interactive
-        isMovableByWindowBackground = interactive
-        if interactive {
-            styleMask.insert(.resizable)
-        } else {
+    private func applyLockBehavior() {
+        isMovable = !locked
+        isMovableByWindowBackground = !locked
+        if locked {
             styleMask.remove(.resizable)
-        }
-        ignoresMouseEvents = clickThrough
-        if clickThrough {
-            removeHoverTracking()
-            pinToolbar.hide()
         } else {
-            trackHover()
+            styleMask.insert(.resizable)
         }
         pinToolbar.state.locked = locked
-        pinToolbar.state.clickThrough = clickThrough
     }
 
     private func applyCollectionBehavior() {
@@ -342,7 +323,6 @@ enum LivePinLifecycle: Equatable {
         state.opacity = clampLivePinOpacity(opacity)
         state.showPill = showPill
         state.locked = locked
-        state.clickThrough = clickThrough
         state.followSpaces = followSpaces
         state.chinese = chinese
         switch lifecycle {
@@ -361,29 +341,18 @@ enum LivePinLifecycle: Equatable {
     // MARK: Hover tracking (240ms delayed hide via toolbar)
 
     private func trackHover() {
-        guard hoverTrackingArea == nil else { return }
         let area = NSTrackingArea(
             rect: canvas.bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self, userInfo: nil)
         canvas.addTrackingArea(area)
-        hoverTrackingArea = area
-    }
-
-    private func removeHoverTracking() {
-        if let area = hoverTrackingArea {
-            canvas.removeTrackingArea(area)
-            hoverTrackingArea = nil
-        }
     }
 
     override func mouseEntered(with event: NSEvent) {
-        guard !clickThrough else { return }
         pinToolbar.cancelScheduledHide()
         pinToolbar.show(anchor: self)
     }
 
     override func mouseExited(with event: NSEvent) {
-        guard !clickThrough else { return }
         // Fast dragging via isMovableByWindowBackground can transiently leave
         // the tracking rect before the window catches up; don't hide mid-drag.
         if (NSEvent.pressedMouseButtons & 1) != 0 { return }
@@ -391,7 +360,6 @@ enum LivePinLifecycle: Equatable {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        guard !clickThrough else { return }
         pinToolbar.cancelScheduledHide()
         if !pinToolbar.isVisible { pinToolbar.show(anchor: self) }
     }
@@ -465,12 +433,6 @@ enum LivePinLifecycle: Equatable {
         guard !stopped, value != locked else { return }
         locked = value
         syncToolbarState()
-        manager?.notifyStateChange()
-    }
-
-    func setClickThrough(_ value: Bool) {
-        guard !stopped, value != clickThrough else { return }
-        clickThrough = value
         manager?.notifyStateChange()
     }
 
@@ -692,7 +654,7 @@ enum LivePinLifecycle: Equatable {
 
     nonisolated func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
         MainActor.assumeIsolated {
-            if locked || clickThrough { return frame.size }
+            if locked { return frame.size }
             guard sourceAspectRatio > 0 else { return frameSize }
             let aspect = sourceAspectRatio
             let w = max(frameSize.width, 120)
@@ -783,7 +745,6 @@ public typealias LivePinFreezePin = @convention(c) (
             var cornerRadius: Double
             var showPill: Bool
             var locked: Bool
-            var clickThrough: Bool
             var followSpaces: Bool
             var paused: Bool
         }
@@ -796,7 +757,6 @@ public typealias LivePinFreezePin = @convention(c) (
                 cornerRadius: clampLivePinCornerRadius(pin.cornerRadius),
                 showPill: pin.showPill,
                 locked: pin.locked,
-                clickThrough: pin.clickThrough,
                 followSpaces: pin.followSpaces,
                 paused: pin.lifecycle == .paused)
         }
@@ -901,7 +861,6 @@ public typealias LivePinFreezePin = @convention(c) (
         if let radius = patch.cornerRadius { panel.setCornerRadius(radius) }
         if let showPill = patch.showPill { panel.setShowPill(showPill) }
         if let locked = patch.locked { panel.setLocked(locked) }
-        if let through = patch.clickThrough { panel.setClickThrough(through) }
         if let top = patch.alwaysOnTop { panel.setAlwaysOnTop(top) }
         if let follow = patch.followSpaces { panel.setFollowSpaces(follow) }
         if patch.locate == true { panel.locate() }
@@ -926,11 +885,6 @@ public typealias LivePinFreezePin = @convention(c) (
 
     func setAllPaused(_ paused: Bool) {
         for panel in pins.values { panel.setPaused(paused) }
-        notifyStateChange()
-    }
-
-    func resetClickThrough() {
-        for panel in pins.values { panel.setClickThrough(false) }
         notifyStateChange()
     }
 

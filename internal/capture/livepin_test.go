@@ -260,3 +260,40 @@ func TestLivePinDisplayModeReturnWithoutSelection(t *testing.T) {
 		t.Fatal("display-mode Return without selection did not dispatch")
 	}
 }
+
+func TestLivePinRegionArrowNudgeAndOptionResize(t *testing.T) {
+	var got Selection
+	called := false
+	o := &Overlay{
+		bundle: i18n.NewManager("zh-CN", nil),
+		frame:  bridge.CaptureFrame{Image: image.NewNRGBA(image.Rect(0, 0, 1440, 900)), ScaleFactor: 1},
+		mapper: NewSelectionMapper(1440, 900, LogicalRect{Width: 1440, Height: 900}, 1),
+		mode:   ModeLivePin,
+		opts:   OverlayOptions{LivePinMode: LivePinSubRegion, Windows: livePinTestSelection().Windows},
+		callbacks: OverlayCallbacks{
+			OnLivePin: func(s Selection, _ bool) { called = true; got = s },
+		},
+	}
+	o.snapper = NewWindowSnapper(o.opts.Windows)
+	v := ui.NewTester(func() { o.view(Point{}) }, 1440, 900)
+	defer v.Close()
+	v.Drag(ui.Point{X: 300, Y: 250}, ui.Point{X: 500, Y: 400})
+	// Move: +1px right, -1px up, +10px down, -10px left -> X=291, Y=259
+	v.Key(0, ui.KeyRight)
+	v.Key(0, ui.KeyUp)
+	v.Key(ui.Shift, ui.KeyDown)
+	v.Key(ui.Shift, ui.KeyLeft)
+	// Resize: +1px width, -1px height, +10px width, +10px height -> W=211, H=159
+	v.Key(ui.Alt, ui.KeyRight)
+	v.Key(ui.Alt, ui.KeyUp)
+	v.Key(ui.Alt|ui.Shift, ui.KeyRight)
+	v.Key(ui.Alt|ui.Shift, ui.KeyDown)
+	v.Key(0, ui.KeyEnter)
+	if !called {
+		t.Fatal("Return did not confirm nudged Live Pin region")
+	}
+	want := PixelRect{X: 291, Y: 259, Width: 211, Height: 159}
+	if got.Rect != want {
+		t.Fatalf("adjusted Live Pin rect = %+v, want %+v", got.Rect, want)
+	}
+}

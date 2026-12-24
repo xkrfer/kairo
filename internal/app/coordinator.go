@@ -1805,14 +1805,6 @@ func (c *Coordinator) showText(title, status, text string) {
 	c.panel.Finish(gen)
 }
 
-// ResetPinClickThrough recovers pins that were set to pass mouse events through.
-func (c *Coordinator) ResetPinClickThrough() {
-	if c.pins != nil {
-		c.pins.ResetClickThrough()
-	}
-	_ = c.LivePinResetClickThrough()
-}
-
 // ClosePins closes all pin windows.
 func (c *Coordinator) ClosePins() {
 	c.pins.CloseAll()

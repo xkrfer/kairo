@@ -39,7 +39,6 @@ type LivePinUpdatePatch struct {
 	CornerRadius  *float64 `json:"cornerRadius,omitempty"`
 	ShowPill      *bool    `json:"showPill,omitempty"`
 	Locked        *bool    `json:"locked,omitempty"`
-	ClickThrough  *bool    `json:"clickThrough,omitempty"`
 	AlwaysOnTop   *bool    `json:"alwaysOnTop,omitempty"`
 	FollowSpaces  *bool    `json:"followSpaces,omitempty"`
 	Locate        bool     `json:"locate,omitempty"`
@@ -57,7 +56,6 @@ type LivePinInfo struct {
 	CornerRadius float64 `json:"cornerRadius"`
 	ShowPill     bool    `json:"showPill"`
 	Locked       bool    `json:"locked"`
-	ClickThrough bool    `json:"clickThrough"`
 	FollowSpaces bool    `json:"followSpaces"`
 	Paused       bool    `json:"paused"`
 }

@@ -174,27 +174,13 @@ func TestMenuStateAfterClosingHiddenPins(t *testing.T) {
 	m.pins[2] = &Pin{manager: m}
 	var got MenuState
 	m.SetOnChange(func() { got = m.MenuState() })
-	p.pinHovered = true
-	p.barHovered = true
-	p.toolbarPinned = true
-	p.SetClickThrough(true)
-	if !got.HasPins || !got.ClickThrough {
-		t.Fatal("missing click-through recovery")
-	}
-	if p.pinHovered || p.barHovered || p.toolbarPinned {
-		t.Fatal("click-through left toolbar hover/pin state active")
-	}
-	p.setPinHovered(true)
-	if p.pinHovered {
-		t.Fatal("hover reactivated while click-through is enabled")
-	}
 	m.HideAll()
-	if !got.Hidden {
+	if !got.HasPins || !got.Hidden {
 		t.Fatal("menu did not offer to restore hidden pins")
 	}
 	m.remove(1)
-	if got.ClickThrough || !got.Hidden {
-		t.Fatal("stale click-through state")
+	if !got.HasPins || !got.Hidden {
+		t.Fatal("removing one pin lost hidden state")
 	}
 	m.remove(2)
 	if got != (MenuState{}) || m.Hidden() {

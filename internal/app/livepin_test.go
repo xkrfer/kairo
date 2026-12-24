@@ -48,10 +48,6 @@ func TestLivePinToggleAndResetLinkageWithoutPins(t *testing.T) {
 	if gotHidden {
 		t.Fatal("live pins still hidden after toggles")
 	}
-	// Reset click-through covers live pins without panicking (pins nil-safe:
-	// ResetPinClickThrough guards c.pins usage in coordinator tests only
-	// when a manager exists; bridge call itself is best-effort).
-	_ = c.LivePinResetClickThrough()
 	if st.count() != 0 {
 		t.Fatalf("live pin mirror count = %d", st.count())
 	}

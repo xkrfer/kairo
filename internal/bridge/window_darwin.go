@@ -26,7 +26,6 @@ const (
 
 type windowSelectors struct {
 	setLevel                     objc.SEL
-	setIgnoresMouseEvents        objc.SEL
 	setAlphaValue                objc.SEL
 	setCollectionBehavior        objc.SEL
 	setStyleMask                 objc.SEL
@@ -47,7 +46,6 @@ func selectors() windowSelectors {
 	windowSelOnce.Do(func() {
 		windowSel = windowSelectors{
 			setLevel:                     objc.RegisterName("setLevel:"),
-			setIgnoresMouseEvents:        objc.RegisterName("setIgnoresMouseEvents:"),
 			setAlphaValue:                objc.RegisterName("setAlphaValue:"),
 			setCollectionBehavior:        objc.RegisterName("setCollectionBehavior:"),
 			setStyleMask:                 objc.RegisterName("setStyleMask:"),
@@ -68,18 +66,6 @@ func SetWindowLevel(handle uintptr, level int) {
 		return
 	}
 	objc.ID(handle).Send(selectors().setLevel, level)
-}
-
-// SetIgnoresMouseEvents toggles mouse click-through on the NSWindow.
-// Clear movable and background-drag flags while ignoring mouse events so
-// WindowServer's drag region cannot still capture clicks on macOS.
-func SetIgnoresMouseEvents(handle uintptr, ignore bool) {
-	if handle == 0 {
-		return
-	}
-	objc.ID(handle).Send(selectors().setMovable, !ignore)
-	objc.ID(handle).Send(selectors().setMovableByWindowBackground, !ignore)
-	objc.ID(handle).Send(selectors().setIgnoresMouseEvents, ignore)
 }
 
 // SetWindowAlpha sets the NSWindow alphaValue in [0, 1].

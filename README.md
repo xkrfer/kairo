@@ -39,7 +39,7 @@
 - **Capture long pages.** Extend a capture in either direction on one axis, or let Kairo scroll for you.
 - **Record an area.** Capture system audio and narration, pause, annotate, cut, crop and change speed. Copy or save the result as MP4 or GIF.
 - **Upload images.** Copy the annotated image and upload it to S3-compatible storage or a custom JavaScript destination in the background.
-- **Keep a reference on screen.** Pin a screenshot or clipboard image above other windows. Zoom, rotate, adjust opacity, or let clicks pass through to the app underneath.
+- **Keep a reference on screen.** Pin a screenshot or clipboard image above other windows. Zoom, rotate, or adjust opacity anytime.
 - **Extract text offline.** Apple Vision reads text, QR codes, and barcodes on your Mac. Copy text directly to the clipboard or append successive selections.
 - **Translate and read aloud.** Translate a screenshot or selected text. Compare the original and the streaming translation, copy either side, or listen to it. Single English words open a dictionary-style result.
 - **Run AI actions.** Explain a passage, summarize a document, polish a draft, or create a custom prompt and assign a shortcut.
@@ -112,7 +112,7 @@ Use **More Tools** to hide the watermark for this capture or spotlight multiple 
 
 **Back up settings:** In **Preferences → General → Backup**, select groups and click **Export** to write your saved settings to a `.kairo` file. To restore, click **Choose**, confirm the groups, review the settings and click **Save**. Backups exclude API keys, custom speech scripts, and image upload settings. On a new Mac, re-enter keys and check your output folders.
 
-**Pin shortcuts:** `F` centers and fits the pin to the screen, `O` toggles 55% opacity for comparison, and `P` toggles click-through. Use `R` to rotate, `H` to flip horizontally, `E` to edit, `T` for OCR, `Y` to translate, and `⌘ S` to save. Choose **Restore Mouse Interaction** in the menu bar to make pins clickable again.
+**Pin shortcuts:** `F` centers and fits the pin to the screen, and `O` toggles 55% opacity for comparison. Use `R` to rotate, `H` to flip horizontally, `E` to edit, `T` for OCR, `Y` to translate, and `⌘ S` to save.
 
 ### Default shortcuts
 
@@ -131,7 +131,7 @@ Use **More Tools** to hide the watermark for this capture or spotlight multiple 
 
 - **Auto-arrange Corner** lets you choose any screen corner (default: top right). Click Auto-arrange on a pin to arrange all visible, unlocked pins on that pin’s display.
 - **Show LIVE Badge by Default** applies to new pins. Use the eye button to toggle the badge on an individual pin. Pause, reconnection and source closure notices remain visible even with the badge off.
-- **Click-through** sends clicks to the window underneath. Choose **Restore Mouse Interaction** in the menu bar to turn it off. The toolbar shows the jump button only when it can locate the app that owns the source window.
+- **Jump to Source** appears in the toolbar only when Kairo can locate the app that owns the source window.
 
 In **Preferences → Shortcuts**, optionally bind recapture, scrolling capture, area recording, full-screen copy, a five-second timer, the shelf and typed translation. **Record Area** in the menu bar or its shortcut brings an existing recorder or clip editor to the front. Otherwise, select an area to review recording options. Reassign unavailable keys or retry registration. During capture, tap `Shift` to cycle HEX, RGB, HSL and HSV. Press `C` to copy the value or `P` to pin a color card.
 

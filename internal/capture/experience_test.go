@@ -102,6 +102,22 @@ func TestNudgePixelRectOnePixelAndBounds(t *testing.T) {
 	}
 }
 
+func TestResizePixelRectAndBounds(t *testing.T) {
+	r := PixelRect{X: 10, Y: 20, Width: 100, Height: 80}
+	if got := ResizePixelRect(r, 1, -1, 500, 400); got != (PixelRect{X: 10, Y: 20, Width: 101, Height: 79}) {
+		t.Fatalf("1px resize = %+v", got)
+	}
+	if got := ResizePixelRect(r, 10, 10, 500, 400); got != (PixelRect{X: 10, Y: 20, Width: 110, Height: 90}) {
+		t.Fatalf("10px resize = %+v", got)
+	}
+	if got := ResizePixelRect(r, -500, -500, 500, 400); got != (PixelRect{X: 10, Y: 20, Width: 1, Height: 1}) {
+		t.Fatalf("min clamp resize = %+v", got)
+	}
+	if got := ResizePixelRect(r, 1000, 1000, 500, 400); got != (PixelRect{X: 10, Y: 20, Width: 490, Height: 380}) {
+		t.Fatalf("max clamp resize = %+v", got)
+	}
+}
+
 func TestHistoryBoundedEvictionAndNavigation(t *testing.T) {
 	h := NewHistory(10)
 	if h.Max() != 10 {

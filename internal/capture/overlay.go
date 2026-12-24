@@ -854,9 +854,18 @@ func (o *Overlay) view(initial Point) {
 		stackRev.Set(stackRev.Peek() + 1)
 		root.Repaint()
 	}
-	nudgeSelection := func(dx, dy int) {
+	canAdjustSelectionByKeyboard := func() bool {
+		if textEditing.Peek() || draggingSel || scrolling.Peek() {
+			return false
+		}
+		if o.mode == ModeAnnotate {
+			return true
+		}
+		return o.mode == ModeLivePin && livePinSub.Peek() == LivePinSubRegion
+	}
+	applyPixelSelection := func(adjust func(px PixelRect, frameW, frameH int) PixelRect) {
 		shiftTap = false
-		if o.mode != ModeAnnotate || textEditing.Peek() || draggingSel {
+		if !canAdjustSelectionByKeyboard() {
 			return
 		}
 		sel := selRect.Peek()
@@ -871,14 +880,24 @@ func (o *Overlay) view(initial Point) {
 		if !ok {
 			return
 		}
-		moved := NudgePixelRect(px, dx, dy, frame.Width(), frame.Height())
-		lr := o.mapper.PixelRectToLogical(moved)
+		next := adjust(px, frame.Width(), frame.Height())
+		lr := o.mapper.PixelRectToLogical(next)
 		if lr.Width <= 0 || lr.Height <= 0 {
 			return
 		}
 		selRect.Set(ui.Rect{X: float32(lr.X), Y: float32(lr.Y), W: float32(lr.Width), H: float32(lr.Height)})
 		previewDirty = true
 		root.Repaint()
+	}
+	nudgeSelection := func(dx, dy int) {
+		applyPixelSelection(func(px PixelRect, frameW, frameH int) PixelRect {
+			return NudgePixelRect(px, dx, dy, frameW, frameH)
+		})
+	}
+	resizeSelection := func(dw, dh int) {
+		applyPixelSelection(func(px PixelRect, frameW, frameH int) PixelRect {
+			return ResizePixelRect(px, dw, dh, frameW, frameH)
+		})
 	}
 	drawMagnifier := func(p *ui.Painter, label ui.Rect) {
 		x, y := float32(cursorLocal.X), float32(cursorLocal.Y)
@@ -1229,6 +1248,14 @@ func (o *Overlay) view(initial Point) {
 	ui.Shortcut(ui.Shift, ui.KeyDown, func() { nudgeSelection(0, 10) })
 	ui.Shortcut(ui.Shift, ui.KeyLeft, func() { nudgeSelection(-10, 0) })
 	ui.Shortcut(ui.Shift, ui.KeyRight, func() { nudgeSelection(10, 0) })
+	ui.Shortcut(ui.Alt, ui.KeyUp, func() { resizeSelection(0, -1) })
+	ui.Shortcut(ui.Alt, ui.KeyDown, func() { resizeSelection(0, 1) })
+	ui.Shortcut(ui.Alt, ui.KeyLeft, func() { resizeSelection(-1, 0) })
+	ui.Shortcut(ui.Alt, ui.KeyRight, func() { resizeSelection(1, 0) })
+	ui.Shortcut(ui.Alt|ui.Shift, ui.KeyUp, func() { resizeSelection(0, -10) })
+	ui.Shortcut(ui.Alt|ui.Shift, ui.KeyDown, func() { resizeSelection(0, 10) })
+	ui.Shortcut(ui.Alt|ui.Shift, ui.KeyLeft, func() { resizeSelection(-10, 0) })
+	ui.Shortcut(ui.Alt|ui.Shift, ui.KeyRight, func() { resizeSelection(10, 0) })
 
 	commitText := func() {
 		if !textEditing.Peek() {

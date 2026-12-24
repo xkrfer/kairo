@@ -37,7 +37,6 @@ type livePinState struct {
 	ids            map[int64]struct{}
 	hidden         bool
 	pausedAll      bool
-	clickThrough   bool
 	onChange       func()
 	// forceMenuState, when non-nil, overrides the bridge-backed menu
 	// snapshot (tests only).
@@ -119,17 +118,15 @@ type LivePinMenuState struct {
 	Count         int
 	SharedStreams int
 	Items         []LivePinMenuItem
-	ClickThrough  bool
 }
 
 // LivePinMenuItem is one managed live pin row.
 type LivePinMenuItem struct {
-	ID           int64
-	Kind         string
-	State        string
-	FPS          int
-	Paused       bool
-	ClickThrough bool
+	ID     int64
+	Kind   string
+	State  string
+	FPS    int
+	Paused bool
 }
 
 // LivePinMenuState returns the current bridge-backed menu state. Queries
@@ -149,25 +146,18 @@ func (c *Coordinator) LivePinMenuState() LivePinMenuState {
 		for _, id := range ids {
 			items = append(items, LivePinMenuItem{ID: id})
 		}
-		lp.mu.Lock()
-		through := lp.clickThrough
-		lp.mu.Unlock()
-		return LivePinMenuState{HasPins: len(ids) > 0, Count: len(ids), Items: items, ClickThrough: through}
+		return LivePinMenuState{HasPins: len(ids) > 0, Count: len(ids), Items: items}
 	}
 	items := make([]LivePinMenuItem, 0, len(list.Pins))
-	through := false
 	for _, p := range list.Pins {
 		items = append(items, LivePinMenuItem{
 			ID: p.ID, Kind: p.Kind, State: p.State, FPS: p.FPS,
-			Paused: p.Paused, ClickThrough: p.ClickThrough,
+			Paused: p.Paused,
 		})
-		if p.ClickThrough {
-			through = true
-		}
 	}
 	return LivePinMenuState{
 		HasPins: len(items) > 0, Count: len(items),
-		SharedStreams: list.SharedStreams, Items: items, ClickThrough: through,
+		SharedStreams: list.SharedStreams, Items: items,
 	}
 }
 
@@ -529,11 +519,6 @@ func (c *Coordinator) LivePinSetAllHidden(hidden bool) error {
 	return nil
 }
 
-// LivePinResetClickThrough clears click-through everywhere.
-func (c *Coordinator) LivePinResetClickThrough() error {
-	return bridge.LivePinResetClickThrough()
-}
-
 // LivePinArrange auto-arranges all visible unlocked live pins.
 func (c *Coordinator) LivePinArrange() error {
 	return bridge.LivePinArrange()
@@ -551,5 +536,4 @@ func (c *Coordinator) SeedLivePinMenuForTest(state LivePinMenuState) {
 	defer lp.mu.Unlock()
 	s := state
 	lp.forceMenuState = &s
-	lp.clickThrough = state.ClickThrough
 }

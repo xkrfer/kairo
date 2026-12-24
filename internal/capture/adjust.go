@@ -20,6 +20,21 @@ func NudgePixelRect(r PixelRect, dx, dy, frameW, frameH int) PixelRect {
 	return r
 }
 
+// ResizePixelRect adjusts a physical-pixel selection's width/height by (dw, dh)
+// while keeping its top-left origin fixed and clamping inside [1, frameW-X] x [1, frameH-Y].
+func ResizePixelRect(r PixelRect, dw, dh, frameW, frameH int) PixelRect {
+	if frameW <= 0 || frameH <= 0 || r.Width <= 0 || r.Height <= 0 {
+		return r
+	}
+	r.X = clampInt(r.X, 0, frameW-1)
+	r.Y = clampInt(r.Y, 0, frameH-1)
+	maxW := frameW - r.X
+	maxH := frameH - r.Y
+	r.Width = clampInt(r.Width+dw, 1, maxW)
+	r.Height = clampInt(r.Height+dh, 1, maxH)
+	return r
+}
+
 // PixelRectToLogical converts a clamped physical rect back to overlay-local
 // logical coordinates using the mapper's scale.
 func (m SelectionMapper) PixelRectToLogical(r PixelRect) LogicalRect {

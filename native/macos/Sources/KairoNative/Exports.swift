@@ -615,15 +615,6 @@ public func kairo_live_pin_set_all_paused(_ paused: Int32) {
     }
 }
 
-@_cdecl("kairo_live_pin_reset_click_through")
-public func kairo_live_pin_reset_click_through() {
-    livePinAsync {
-        MainActor.assumeIsolated {
-            LivePinManager.shared.resetClickThrough()
-        }
-    }
-}
-
 @_cdecl("kairo_live_pin_close_all")
 public func kairo_live_pin_close_all() {
     livePinAsync {

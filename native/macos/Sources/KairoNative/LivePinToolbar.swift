@@ -9,7 +9,6 @@ struct LivePinToolbarActions {
     var onTogglePill: (() -> Void)?
     var onToggleLock: (() -> Void)?
     var onArrangeAll: (() -> Void)?
-    var onToggleClickThrough: (() -> Void)?
     var onToggleFollowSpaces: (() -> Void)?
     var onJumpToSource: (() -> Void)?
     var onClose: (() -> Void)?
@@ -23,7 +22,6 @@ struct LivePinToolbarState: Equatable {
     var opacity: Double = 1.0
     var showPill = true
     var locked = false
-    var clickThrough = false
     var followSpaces = true
     var sourceLost = false
     var reconnectingAttempt = 0 // 0 = not reconnecting; 1...3 attempts
@@ -233,7 +231,7 @@ struct LivePinToolbarState: Equatable {
     func refreshPill() {
         guard let pill else { return }
         pill.alphaValue = 1.0
-        // Hiding the LIVE badge must never make a stale frame look live.
+        // Hiding the LIVE badge must never hide warning/paused states.
         pill.isHidden = !state.showPill && !state.paused && !state.sourceLost && state.reconnectingAttempt == 0
         pillFPSField?.isHidden = !state.showPill
         let text = pillText()
@@ -436,14 +434,6 @@ struct LivePinToolbarState: Equatable {
             tip: arrangeTip, target: self, action: #selector(arrangeAll))
         attachTooltip(arrangeBtn, tip: arrangeTip)
 
-        let throughTip = state.clickThrough ? (zh ? "关闭鼠标穿透" : "Disable click-through")
-            : (zh ? "鼠标穿透：操作下方窗口" : "Click-through: interact with the window underneath")
-        let throughBtn = StudioButton(
-            variant: .ghostIcon, title: throughTip, icon: .pointer, iconSize: 15,
-            tip: throughTip, target: self, action: #selector(toggleThrough))
-        if state.clickThrough { throughBtn.activeTint = .controlAccentColor }
-        attachTooltip(throughBtn, tip: throughTip)
-
         let spacesTip = state.followSpaces ? (zh ? "跨所有桌面显示（已开启）" : "Show on all Spaces (On)") : (zh ? "仅在当前桌面显示" : "Current Space only")
         let spacesBtn = StudioButton(
             variant: .ghostIcon, title: spacesTip, icon: .globe, iconSize: 15,
@@ -453,7 +443,7 @@ struct LivePinToolbarState: Equatable {
 
         var controls: [NSView] = [
             pauseBtn, freezeBtn, fpsBtn, opacityBtn, pillBtn,
-            StudioChrome.divider(), lockBtn, arrangeBtn, throughBtn, spacesBtn,
+            StudioChrome.divider(), lockBtn, arrangeBtn, spacesBtn,
         ]
         if anchorPanel?.sourceApplication != nil {
             let jumpTip = zh ? "跳转并激活源窗口" : "Jump to source window"
@@ -592,7 +582,6 @@ struct LivePinToolbarState: Equatable {
     @objc private func togglePill() { tooltip.hide(); actions.onTogglePill?() }
     @objc private func toggleLock() { tooltip.hide(); actions.onToggleLock?() }
     @objc private func arrangeAll() { tooltip.hide(); actions.onArrangeAll?() }
-    @objc private func toggleThrough() { tooltip.hide(); actions.onToggleClickThrough?() }
     @objc private func toggleSpaces() { tooltip.hide(); actions.onToggleFollowSpaces?() }
     @objc private func jumpToSource() { tooltip.hide(); actions.onJumpToSource?() }
     @objc private func closePin() { tooltip.hide(); actions.onClose?() }
