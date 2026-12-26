@@ -1,0 +1,31 @@
+name: Clean up releases
+
+on:
+  schedule:
+    - cron: '17 19 * * *' # 03:17 UTC+8
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Keep the three most recently published releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          endpoint="repos/$GITHUB_REPOSITORY/releases"
+          # Collect all pages before deleting anything. Drafts are still being prepared.
+          ids=$(gh api --paginate "$endpoint?per_page=100" | jq -sr '
+            add | map(select(.draft == false and .published_at != null))
+            | unique_by(.id) | sort_by(.published_at, .id) | reverse
+            | .[3:][] | .id
+          ')
+          for id in $ids; do
+            echo "Deleting release $id"
+            gh api --method DELETE "$endpoint/$id"
+          done
