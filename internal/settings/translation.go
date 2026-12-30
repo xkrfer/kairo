@@ -87,18 +87,14 @@ func (w *Window) translationOptions(added map[string]bool) ([]translationOption,
 		}
 		name := strings.TrimSpace(d.name.Get())
 		modelID := strings.TrimSpace(d.model.Get())
-		if name == "" {
-			name = w.protocolLabel(app.ModelKindLLM, d.protocol.Get())
+		display := name
+		if display == "" {
+			display = modelID
 		}
-		if modelID == "" {
-			modelID = name
+		if display == "" {
+			display = w.protocolLabel(app.ModelKindLLM, d.protocol.Get())
 		}
-		provider := name
-		modelLabel := modelID
-		if provider == modelLabel {
-			provider = w.protocolLabel(app.ModelKindLLM, d.protocol.Get())
-		}
-		options = append(options, translationOption{d.id, provider, modelLabel, modelID})
+		options = append(options, translationOption{d.id, "", display, modelID})
 	}
 	for _, e := range w.translationEngines {
 		if added == nil || added[e.LegacyRef()] {
@@ -177,11 +173,10 @@ func (w *Window) translationList() {
 									matched := 0
 									for _, opt := range options {
 										opt := opt
-										name := opt.model
-										if opt.id != name {
-											name += " (" + opt.id + ")"
+										full := opt.model
+										if opt.provider != "" {
+											full = opt.provider + " / " + opt.model
 										}
-										full := opt.provider + " / " + name
 										if q != "" && !strings.Contains(strings.ToLower(full), q) && !strings.Contains(strings.ToLower(opt.id), q) {
 											continue
 										}
@@ -189,7 +184,7 @@ func (w *Window) translationList() {
 										used := added[opt.ref]
 										ui.ButtonBase().Style(s.Width(s.Fill), s.Padding(8), s.Radius(6), s.Align(s.Center), s.Gap(8), s.Hover(s.Background(tk.FillTertiary))).Disabled(used).OnClick(func() { open.Set(false); w.addTranslationModel(opt.ref) }).Children(func() {
 											label := ui.Text(full).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(12.5))
-											overlay.Tooltip(label, opt.provider+" / "+opt.id, overlay.TooltipProps{})
+											overlay.Tooltip(label, full, overlay.TooltipProps{})
 											if used {
 												ui.Text(w.tr(i18n.TranslateAdded)).Style(s.FontSize(11), s.TextColor(tk.TextSecondary), s.NoShrink(true))
 											}
@@ -256,16 +251,20 @@ func (w *Window) translationList() {
 						})
 						overlay.Tooltip(grip, w.tr(i18n.TranslateReorder), overlay.TooltipProps{})
 					})
-					ui.Text(opt.provider).Style(s.FontSize(12.5), s.MaxWidth(146), s.SingleLine(true), s.TextColor(tk.TextSecondary))
-					ui.Text("/").Style(s.TextColor(tk.TextTertiary))
+					fullLabel := opt.model
+					if opt.provider != "" {
+						fullLabel = opt.provider + " / " + opt.model
+						ui.Text(opt.provider).Style(s.FontSize(12.5), s.MaxWidth(146), s.SingleLine(true), s.TextColor(tk.TextSecondary))
+						ui.Text("/").Style(s.TextColor(tk.TextTertiary))
+					}
 					label := ui.Text(opt.model).Style(s.Grow(1), s.MinWidth(0), s.FontSize(13), s.FontWeight(500), s.SingleLine(true), s.TextColor(func() s.Color {
 						if ok && row.enabled.Get() {
 							return tk.Text
 						}
 						return tk.TextSecondary
 					}))
-					overlay.Tooltip(label, opt.provider+" / "+opt.id, overlay.TooltipProps{})
-					choice.Switch(row.enabled, choice.SwitchProps{Size: theme.Small}).Label(opt.provider + " / " + opt.model).Disabled(!ok)
+					overlay.Tooltip(label, fullLabel, overlay.TooltipProps{})
+					choice.Switch(row.enabled, choice.SwitchProps{Size: theme.Small}).Label(fullLabel).Disabled(!ok)
 					action.ActionIcon(lucide.CircleMinus(), action.ActionIconProps{Size: theme.Small, Title: w.tr(i18n.TranslateRemove)}).OnClick(func() {
 						w.removeTranslationModel(row.ref)
 					})

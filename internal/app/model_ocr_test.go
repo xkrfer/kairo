@@ -60,7 +60,7 @@ func TestModelOCRUsesVisionModelAndRejectsPartialResponses(t *testing.T) {
 	}
 	cfg.OCREngine = "demo/vision"
 	c.cfg = cfg
-	if choices := c.ocrEngines(); len(choices) != 2 || choices[1].ID != "demo/vision" || choices[1].Endpoint != server.URL || !strings.Contains(choices[1].Label, "Demo / vision") {
+	if choices := c.ocrEngines(); len(choices) != 2 || choices[1].ID != "demo/vision" || choices[1].Endpoint != server.URL || choices[1].Label != "Demo" {
 		t.Fatal(choices)
 	}
 	for _, tc := range []struct {

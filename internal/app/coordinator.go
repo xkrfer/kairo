@@ -1040,7 +1040,7 @@ func (c *Coordinator) ocrEngines() []intel.OCREngine {
 		if !m.IsLLM() || (!m.Vision && m.ID != cfg.OCREngine) {
 			continue
 		}
-		choices = append(choices, intel.OCREngine{ID: m.ID, Label: m.FullLabel(), Endpoint: m.BaseURL})
+		choices = append(choices, intel.OCREngine{ID: m.ID, Label: m.DisplayName(), Endpoint: m.BaseURL})
 	}
 	return choices
 }
@@ -1305,7 +1305,11 @@ func (c *Coordinator) translateSession(req intel.TranslationRequest, display int
 	}
 	engineLabel := card.Provider
 	if card.Name != "" {
-		engineLabel = card.Provider + " / " + card.Name
+		if engineLabel != "" {
+			engineLabel += " / " + card.Name
+		} else {
+			engineLabel = card.Name
+		}
 	}
 	go c.runTranslation(ctx, gen, req.Text, req.SourceLang, requested, card.ID, engineLabel, session.Wrap(card.ID, provider))
 }
@@ -1350,10 +1354,7 @@ func (c *Coordinator) translationPlan(cfg Config, req intel.TranslationRequest) 
 			if !ok {
 				continue
 			}
-			option.Provider, option.Name, option.ModelID = m.DisplayName(), m.Model, m.Model
-			if option.Provider == option.Name {
-				option.Provider = defaultEngineName(m.Protocol)
-			}
+			option.Provider, option.Name, option.ModelID = "", m.DisplayName(), m.Model
 			if selected {
 				llm := translate.NewLLMProviderWithKey(m.BaseURL, m.Protocol, m.Model, m.APIKey, c.aiHTTP)
 				llm.Source = req.SourceLang

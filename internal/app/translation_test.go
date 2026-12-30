@@ -175,7 +175,7 @@ func TestTranslationRoutesOnlySelectedModel(t *testing.T) {
 	cfg = NormalizeConfig(cfg)
 	c := &Coordinator{bundle: i18n.NewManager("zh-CN", nil), aiHTTP: http.DefaultClient}
 	provider, card := c.translationPlan(cfg, intel.TranslationRequest{Text: "apple"})
-	if len(card.Options) != 2 || card.Provider != "b" || card.Options[1].Provider != "a" || card.Name != "org/same" {
+	if len(card.Options) != 2 || card.Provider != "" || card.Name != "b" || card.Options[1].Name != "a" {
 		t.Fatalf("unexpected selection: %+v", card)
 	}
 	result, err := provider.Translate(t.Context(), "apple", translate.LanguageAuto, nil)
@@ -184,7 +184,7 @@ func TestTranslationRoutesOnlySelectedModel(t *testing.T) {
 	}
 	provider, card = c.translationPlan(cfg, intel.TranslationRequest{Text: "apple", ModelRef: card.Options[1].ID})
 	result, err = provider.Translate(t.Context(), "apple", translate.LanguageAuto, nil)
-	if err != nil || !strings.Contains(result.Text, "释义") || card.Provider != "a" || calls[0].Load() != 1 || calls[1].Load() != 1 {
+	if err != nil || !strings.Contains(result.Text, "释义") || card.Name != "a" || calls[0].Load() != 1 || calls[1].Load() != 1 {
 		t.Fatalf("wrong model after switching: %+v, %v", result, err)
 	}
 	for _, ref := range []string{"a/off", "b/missing"} {

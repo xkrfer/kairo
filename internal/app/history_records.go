@@ -126,7 +126,7 @@ func (c *Coordinator) ocrEngineLabel(engine string) string {
 	}
 	cfg := c.Config()
 	if m, ok := ResolveLLMModel(cfg, engine); ok {
-		return m.FullLabel()
+		return m.DisplayName()
 	}
 	return engine
 }
@@ -268,7 +268,7 @@ func (c *Coordinator) modelDisplayLabel(cfg Config, ref string, preferVision boo
 		}
 	}
 	if m, ok := ResolveLLMModel(cfg, targetRef); ok {
-		return m.FullLabel()
+		return m.DisplayName()
 	}
 	if preferVision && strings.TrimSpace(cfg.VisionModel) != "" {
 		return cfg.VisionModel

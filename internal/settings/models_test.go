@@ -260,9 +260,9 @@ func TestModelDropdownPopoversRenderOptionsAndEmptyNotice(t *testing.T) {
 	mossTTS.apiKey.Set("sk-moss")
 	v.Frame()
 
-	// Check Speech dropdown selects MOSS model (primary label + secondary voice subtitle).
-	if err := v.Click("MOSS / moss-tts-2.0-flash-preview"); err != nil {
-		t.Fatal("Speech dropdown missing formatted MOSS option:", err, v.Texts())
+	// Check Speech dropdown selects MOSS model (display name only, falls back to model ID when display name is empty).
+	if err := v.Click("moss-tts-2.0-flash-preview"); err != nil {
+		t.Fatal("Speech dropdown missing MOSS option:", err, v.Texts())
 	}
 	v.Advance(150 * time.Millisecond)
 	if w.speech.modelRef.Peek() != mossTTS.id {

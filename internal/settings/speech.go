@@ -180,9 +180,6 @@ func (w *Window) speechServiceSubtitle(ref string) string {
 	modelID := strings.TrimSpace(md.model.Get())
 	voice := voiceDisplayName(proto, modelID, md.voice.Get())
 	parts := []string{w.protocolLabel(app.ModelKindTTS, proto)}
-	if modelID != "" {
-		parts = append(parts, modelID)
-	}
 	if voice != "" {
 		parts = append(parts, shortVoiceLabel(voice))
 	}

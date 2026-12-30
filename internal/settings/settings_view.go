@@ -1693,54 +1693,23 @@ func (w *Window) modelSelectItem(d *modelDraft) selectItem {
 	modelID := strings.TrimSpace(d.model.Get())
 	protoLabel := w.protocolLabel(kind, proto)
 
-	var label, sub, full string
-	if name != "" && name != modelID {
-		label = name
-		var meta []string
-		meta = append(meta, protoLabel)
-		if modelID != "" {
-			meta = append(meta, modelID)
-		}
-		if kind == app.ModelKindTTS {
-			if voice := voiceDisplayName(proto, modelID, d.voice.Get()); voice != "" {
-				meta = append(meta, shortVoiceLabel(voice))
-			}
-		}
-		sub = strings.Join(meta, " · ")
-	} else {
-		if modelID != "" {
-			label = protoLabel + " / " + modelID
-		} else {
-			label = protoLabel
-		}
-		if kind == app.ModelKindTTS {
-			if voice := voiceDisplayName(proto, modelID, d.voice.Get()); voice != "" {
-				sub = shortVoiceLabel(voice)
-			}
-		}
+	display := name
+	if display == "" {
+		display = modelID
 	}
-
-	fullParts := []string{protoLabel}
-	if name != "" && name != modelID {
-		fullParts = append(fullParts, name)
-	}
-	if modelID != "" {
-		fullParts = append(fullParts, modelID)
+	if display == "" {
+		display = protoLabel
 	}
 	rawVoice := strings.TrimSpace(d.voice.Get())
+	voiceName := ""
 	if kind == app.ModelKindTTS {
-		if vn := voiceDisplayName(proto, modelID, rawVoice); vn != "" {
-			fullParts = append(fullParts, vn)
-		}
+		voiceName = voiceDisplayName(proto, modelID, rawVoice)
 	}
-	full = strings.Join(fullParts, " · ")
-
 	return selectItem{
 		Value:   d.id,
-		Label:   label,
-		Sub:     sub,
-		Search:  strings.Join([]string{name, protoLabel, modelID, rawVoice, sub}, " "),
-		Tooltip: full,
+		Label:   display,
+		Search:  strings.Join([]string{display, protoLabel, modelID, rawVoice, voiceName}, " "),
+		Tooltip: display,
 	}
 }
 

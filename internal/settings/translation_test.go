@@ -13,9 +13,9 @@ func TestTranslationPreferenceList(t *testing.T) {
 	cfg := app.DefaultConfig()
 	cfg.Language = "zh-CN"
 	cfg.Models = []app.ModelConfig{
-		{ID: "local/first", Name: "Local", Kind: app.ModelKindLLM, Protocol: app.ProviderOpenAI, Model: "first"},
-		{ID: "local/second", Name: "Local", Kind: app.ModelKindLLM, Protocol: app.ProviderOpenAI, Model: "second"},
-		{ID: "local/third", Name: "Local", Kind: app.ModelKindLLM, Protocol: app.ProviderOpenAI, Model: "third"},
+		{ID: "local/first", Name: "First Model", Kind: app.ModelKindLLM, Protocol: app.ProviderOpenAI, Model: "first"},
+		{ID: "local/second", Name: "Second Model", Kind: app.ModelKindLLM, Protocol: app.ProviderOpenAI, Model: "second"},
+		{ID: "local/third", Name: "Third Model", Kind: app.ModelKindLLM, Protocol: app.ProviderOpenAI, Model: "third"},
 		{ID: "local/tts", Name: "Local TTS", Kind: app.ModelKindTTS, Protocol: "openai", Model: "gpt-4o-mini-tts", Voice: "alloy"},
 	}
 	cfg.TranslationModels = []app.TranslationModel{{ModelRef: "local/first", Enabled: true}}
@@ -35,16 +35,25 @@ func TestTranslationPreferenceList(t *testing.T) {
 	if v.HasText("Anthropic") || v.HasText("DeepL") || v.HasText("Local TTS") {
 		t.Fatal("retired or TTS services should not be offered in translation")
 	}
-	click("Local / second")
+	toggleSwitch := func(name string) {
+		t.Helper()
+		sw, ok := v.AccessByRole(ui.RoleSwitch, name)
+		if !ok {
+			t.Fatalf("missing switch %q", name)
+		}
+		v.ClickAt(sw.Bounds.Center())
+		v.Advance(300 * time.Millisecond)
+	}
+	click("Second Model")
 	if !v.HasText("已启用 2 个服务，默认使用首个可用服务") {
 		t.Fatal(v.Texts())
 	}
-	click("Local / first")
+	toggleSwitch("First Model")
 	click("添加翻译服务")
 	if !v.HasText("已添加") {
 		t.Fatal(v.Texts())
 	}
-	click("Local / third")
+	click("Third Model")
 	w.addTranslationModel("local/first")
 	rows := w.selectedTranslationModels()
 	if len(rows) != 3 || rows[0].Enabled || !rows[1].Enabled || !rows[2].Enabled || !cfg.TranslationModels[0].Enabled {
@@ -70,9 +79,9 @@ func TestTranslationPreferenceDragReorder(t *testing.T) {
 	cfg := app.DefaultConfig()
 	cfg.Language = "zh-CN"
 	cfg.Models = []app.ModelConfig{
-		{ID: "magpie/DeepSeek V4.1 Flash", Name: "Magpie", Kind: app.ModelKindLLM, Protocol: app.ProviderOpenAI, Model: "DeepSeek V4.1 Flash"},
-		{ID: "magpie/Muse Ember 1.1", Name: "Magpie", Kind: app.ModelKindLLM, Protocol: app.ProviderOpenAI, Model: "Muse Ember 1.1"},
-		{ID: "magpie/Qwen3 Max", Name: "Magpie", Kind: app.ModelKindLLM, Protocol: app.ProviderOpenAI, Model: "Qwen3 Max"},
+		{ID: "magpie/DeepSeek V4.1 Flash", Name: "DeepSeek V4.1 Flash", Kind: app.ModelKindLLM, Protocol: app.ProviderOpenAI, Model: "deepseek/deepseek-flash"},
+		{ID: "magpie/Muse Ember 1.1", Name: "Muse Ember 1.1", Kind: app.ModelKindLLM, Protocol: app.ProviderOpenAI, Model: "muse/ember-1.1"},
+		{ID: "magpie/Qwen3 Max", Name: "Qwen3 Max", Kind: app.ModelKindLLM, Protocol: app.ProviderOpenAI, Model: "qwen/qwen3-max"},
 	}
 	cfg.TranslationModels = []app.TranslationModel{
 		{ModelRef: "magpie/DeepSeek V4.1 Flash", Enabled: true},
@@ -134,9 +143,11 @@ func TestTranslationPreferenceDragReorder(t *testing.T) {
 	}
 
 	// Toggling switch after reorder updates the right item.
-	if err := v.Click("Magpie / Muse Ember 1.1"); err != nil {
-		t.Fatal(err)
+	sw, ok := v.AccessByRole(ui.RoleSwitch, "Muse Ember 1.1")
+	if !ok {
+		t.Fatal("missing switch for Muse Ember 1.1")
 	}
+	v.ClickAt(sw.Bounds.Center())
 	v.Advance(100 * time.Millisecond)
 	if got := w.selectedTranslationModels(); !got[1].Enabled {
 		t.Fatalf("switch toggle after reorder missed item: %+v", got)

@@ -68,9 +68,13 @@ func (p *ResultPanel) translationCard(tk *theme.Tokens, card TranslationCard, so
 				if card.ID == "" {
 					label = p.text(i18n.PanelTranslation)
 				}
-				ui.Text(label).Style(s.MaxWidth(120), s.SingleLine(true), s.FontSize(12), s.TextColor(tk.TextSecondary))
+				if label != "" {
+					ui.Text(label).Style(s.MaxWidth(120), s.SingleLine(true), s.FontSize(12), s.TextColor(tk.TextSecondary))
+					if name != "" {
+						ui.Text("/").Style(s.FontSize(12), s.TextColor(tk.TextTertiary))
+					}
+				}
 				if name != "" {
-					ui.Text("/").Style(s.FontSize(12), s.TextColor(tk.TextTertiary))
 					ui.Text(name).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.FontWeight(600), s.TextColor(tk.Text), s.SingleLine(true))
 				}
 			})
@@ -268,14 +272,13 @@ func (p *ResultPanel) changeLanguage(source bool, value string) {
 }
 
 func (card TranslationModel) modelLabel() string {
-	label := card.Provider
-	if card.Name != "" {
-		label += " / " + card.Name
+	if card.Provider == "" {
+		return card.Name
 	}
-	if card.ModelID != "" && card.ModelID != card.Name {
-		label += " (" + card.ModelID + ")"
+	if card.Name == "" {
+		return card.Provider
 	}
-	return label
+	return card.Provider + " / " + card.Name
 }
 
 func (p *ResultPanel) translationModelMenu(tk *theme.Tokens, trigger ui.Element, card TranslationCard) {
