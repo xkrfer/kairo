@@ -7,14 +7,13 @@ import (
 	"errors"
 	"math"
 	"mime"
-	"strconv"
 )
 
 var ErrAudioFormat = errors.New("unsupported speech audio format")
 
 // Gemini usually returns mono signed PCM16LE. Read the advertised rate and
 // handle proxies that return a WAV container rather than raw samples.
-func geminiAudio(data []byte) ([]byte, error) {
+func geminiEvent(data []byte, out *audioStream) error {
 	var result struct {
 		Candidates []struct {
 			Content struct {
@@ -27,28 +26,26 @@ func geminiAudio(data []byte) ([]byte, error) {
 			}
 		}
 	}
-	if json.Unmarshal(data, &result) != nil || len(result.Candidates) == 0 {
-		return nil, errProvider
+	if json.Unmarshal(data, &result) != nil {
+		return errProvider
 	}
-	var pcm []byte
-	rate := 0
+	if len(result.Candidates) == 0 { // usage-only event
+		return nil
+	}
 	for _, part := range result.Candidates[0].Content.Parts {
 		in := part.InlineData
 		if len(in.Data) == 0 {
 			continue
 		}
 		samples, hz, err := geminiPCM(in.Data, in.MimeType)
-		if err != nil || (rate != 0 && rate != hz) {
-			return nil, ErrAudioFormat
+		if err != nil {
+			return err
 		}
-		rate = hz
-		pcm = append(pcm, samples...)
+		if err := out.write(samples, hz); err != nil {
+			return err
+		}
 	}
-	if len(pcm) == 0 || len(pcm)%2 != 0 {
-		return nil, ErrAudioFormat
-	}
-	softenEdges(pcm, rate)
-	return wav(pcm, rate), nil
+	return nil
 }
 
 func geminiPCM(data []byte, contentType string) ([]byte, int, error) {
@@ -59,17 +56,11 @@ func geminiPCM(data []byte, contentType string) ([]byte, int, error) {
 		return data, 24000, nil
 	}
 	kind, params, err := mime.ParseMediaType(contentType)
-	if err != nil || (kind != "audio/l16" && kind != "audio/pcm" && kind != "audio/raw") || (params["channels"] != "" && params["channels"] != "1") {
+	if err != nil || !isPCM(kind) {
 		return nil, 0, ErrAudioFormat
 	}
-	rate := 24000
-	if hz, ok := params["rate"]; ok {
-		rate, err = strconv.Atoi(hz)
-		if err != nil || rate < 8000 || rate > 192000 {
-			return nil, 0, ErrAudioFormat
-		}
-	}
-	return data, rate, nil
+	rate, err := pcmRate(params, 24000)
+	return data, rate, err
 }
 
 // Walk the chunks rather than assuming a 44-byte header. Metadata can also
@@ -107,17 +98,16 @@ func unpackWAV(data []byte) ([]byte, int, error) {
 	return nil, 0, ErrAudioFormat
 }
 
-// A raised cosine ramps to and from silence over 15 ms. Apply it once to
-// the complete utterance, not at every inlineData boundary.
-func softenEdges(pcm []byte, rate int) {
-	frames := len(pcm) / 2
-	n := min(rate*15/1000, frames/2)
+// Apply the 15 ms raised cosine only at utterance boundaries.
+func fadePCM(pcm []byte, n int, tail bool) {
 	le := binary.LittleEndian
 	for i := 0; i < n; i++ {
 		gain := 0.5 - 0.5*math.Cos(math.Pi*float64(i)/float64(n))
-		for _, offset := range []int{2 * i, 2 * (frames - 1 - i)} {
-			sample := int16(le.Uint16(pcm[offset:]))
-			le.PutUint16(pcm[offset:], uint16(int16(math.Round(float64(sample)*gain))))
+		offset := 2 * i
+		if tail {
+			offset = len(pcm) - 2 - offset
 		}
+		sample := int16(le.Uint16(pcm[offset:]))
+		le.PutUint16(pcm[offset:], uint16(int16(math.Round(float64(sample)*gain))))
 	}
 }

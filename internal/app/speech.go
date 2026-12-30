@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"html"
-	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"time"
@@ -140,15 +138,19 @@ func speechLanguage(text string) string {
 
 func (cfg TTSConfig) playOnline(ctx context.Context, text, lang string, playback func(bridge.PlaybackState)) (string, error) {
 	svc := cfg.Service()
-	return playSpeech(ctx, text, playback, func(chunk string) ([]byte, error) {
+	return playSpeech(ctx, text, playback, &bridge.SpeechPlayer{}, func(ctx context.Context, chunk string, emit func(tts.Audio) error) error {
 		if cfg.Provider == tts.Edge {
 			voice := cfg.VoiceEN
 			if lang == "zh-CN" {
 				voice = cfg.VoiceZH
 			}
-			return synthesizeEdge(ctx, chunk, voice, cfg)
+			data, err := synthesizeEdge(ctx, chunk, voice, cfg)
+			if err != nil {
+				return err
+			}
+			return emit(tts.Audio{Data: data})
 		}
-		return tts.Synthesize(ctx, cfg.Provider, svc, svc.APIKey, tts.Task{Text: chunk, Language: lang, Rate: cfg.Rate, Pitch: cfg.Pitch, Volume: cfg.Volume})
+		return tts.Stream(ctx, cfg.Provider, svc, svc.APIKey, tts.Task{Text: chunk, Language: lang, Rate: cfg.Rate, Pitch: cfg.Pitch, Volume: cfg.Volume}, emit)
 	})
 }
 
@@ -236,45 +238,6 @@ func (c *Coordinator) StopSpeaking() {
 	_ = bridge.TTSStop(context.Background())
 }
 
-func playSpeech(ctx context.Context, text string, playback func(bridge.PlaybackState), synthesize func(string) ([]byte, error)) (string, error) {
-	// Keep individual requests below the SSML message limit even after escaping.
-	runes := []rune(text)
-	for len(runes) > 0 {
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		n := min(1800, len(runes))
-		if n < len(runes) {
-			for i := n - 1; i > n/2; i-- {
-				if strings.ContainsRune("。！？.!?\n ", runes[i]) {
-					n = i + 1
-					break
-				}
-			}
-		}
-		chunk := strings.TrimSpace(string(runes[:n]))
-		if chunk == "" {
-			runes = runes[n:]
-			continue
-		}
-		audio, err := synthesize(chunk)
-		if err != nil {
-			return string(runes), err
-		}
-		if err := playAudio(ctx, audio, playback); err != nil {
-			if playback != nil && ctx.Err() == nil {
-				playback(bridge.PlaybackPreparing)
-			}
-			return string(runes), err
-		}
-		runes = runes[n:]
-		if len(runes) > 0 && playback != nil && ctx.Err() == nil {
-			playback(bridge.PlaybackPreparing)
-		}
-	}
-	return "", nil
-}
-
 func synthesizeEdge(ctx context.Context, text, voice string, cfg TTSConfig) ([]byte, error) {
 	client, err := edge.NewCommunicate(html.EscapeString(text), edge.SetVoice(voice),
 		edge.SetRate(fmt.Sprintf("%+d%%", cfg.Rate)), edge.SetVolume(fmt.Sprintf("%+d%%", cfg.Volume)),
@@ -283,7 +246,7 @@ func synthesizeEdge(ctx context.Context, text, voice string, cfg TTSConfig) ([]b
 		return nil, err
 	}
 	// Stream has no context parameter. Discard late responses after Stop without
-	// creating a file or starting a player for a superseded utterance.
+	// starting a player for a superseded utterance.
 	request, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	result := make(chan []byte, 1)
@@ -306,32 +269,4 @@ func synthesizeEdge(ctx context.Context, text, voice string, cfg TTSConfig) ([]b
 		}
 		return audio, nil
 	}
-}
-
-func playAudio(ctx context.Context, audio []byte, playback func(bridge.PlaybackState)) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	ext := ".mp3"
-	if len(audio) >= 12 && string(audio[:4]) == "RIFF" {
-		ext = ".wav"
-	}
-	f, err := os.CreateTemp("", "kairo-speech-*"+ext)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(f.Name()) }()
-	_, err = f.Write(audio)
-	closeErr := f.Close()
-	if err != nil || closeErr != nil {
-		return errors.Join(err, closeErr)
-	}
-	player := exec.CommandContext(ctx, "/usr/bin/afplay", f.Name())
-	if err := player.Start(); err != nil {
-		return err
-	}
-	if playback != nil {
-		playback(bridge.PlaybackPlaying)
-	}
-	return player.Wait()
 }

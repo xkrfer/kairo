@@ -7,11 +7,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -85,13 +83,39 @@ type Task struct {
 var errProvider = errors.New("speech provider failed")
 var client = &http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
-// Synthesize returns MP3 or a complete WAV file suitable for afplay.
-func Synthesize(ctx context.Context, provider string, svc Service, secret string, task Task) ([]byte, error) {
-	if !svc.Valid(provider) || ctx.Err() != nil {
-		return nil, errProvider
+// Audio is a block of mono PCM16LE, or one complete encoded file (Rate == 0).
+// The receiver owns Data and may queue it after the callback returns.
+type Audio struct {
+	Data []byte
+	Rate int
+}
+
+func Stream(ctx context.Context, provider string, svc Service, secret string, task Task, emit func(Audio) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !svc.Valid(provider) || emit == nil {
+		return errProvider
 	}
 	task.Model, task.Voice = svc.Model, svc.Voice
+	err := request(ctx, provider, svc, secret, task, func(a Audio) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return emit(a)
+	}, false)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
+}
+
+func request(ctx context.Context, provider string, svc Service, secret string, task Task, emit func(Audio) error, legacy bool) error {
 	endpoint := strings.TrimSpace(svc.Endpoint)
+	format := "pcm"
+	if legacy {
+		format = "mp3"
+	}
 	headers := make(http.Header)
 	var body any
 	var custom requestSpec
@@ -100,12 +124,17 @@ func Synthesize(ctx context.Context, provider string, svc Service, secret string
 		if strings.HasSuffix(strings.TrimRight(endpoint, "/"), "/v1") {
 			endpoint = strings.TrimRight(endpoint, "/") + "/audio/speech"
 		}
-		body = map[string]any{"input": task.Text, "model": svc.Model, "voice": svc.Voice, "response_format": "mp3", "speed": 1 + float64(task.Rate)/100}
+		body = map[string]any{"input": task.Text, "model": svc.Model, "voice": svc.Voice, "response_format": format, "speed": 1 + float64(task.Rate)/100}
 		if secret != "" {
 			headers.Set("Authorization", "Bearer "+secret)
 		}
 	case Gemini:
-		endpoint = strings.TrimRight(endpoint, "/") + "/models/" + url.PathEscape(svc.Model) + ":generateContent"
+		endpoint = strings.TrimRight(endpoint, "/") + "/models/" + url.PathEscape(svc.Model)
+		if legacy {
+			endpoint += ":generateContent"
+		} else {
+			endpoint += ":streamGenerateContent?alt=sse"
+		}
 		headers.Set("x-goog-api-key", secret)
 		body = map[string]any{
 			"contents":         []any{map[string]any{"parts": []any{map[string]string{"text": task.Text}}}},
@@ -116,53 +145,51 @@ func Synthesize(ctx context.Context, provider string, svc Service, secret string
 		headers.Set("X-Api-Access-Key", secret)
 		headers.Set("X-Api-Resource-Id", svc.Model)
 		headers.Set("X-Api-Request-Id", uuid.NewString())
-		body = map[string]any{"user": map[string]string{"uid": "kairo"}, "req_params": map[string]any{"text": task.Text, "speaker": svc.Voice, "audio_params": map[string]any{"format": "mp3", "sample_rate": 24000, "speech_rate": task.Rate}}}
+		body = map[string]any{"user": map[string]string{"uid": "kairo"}, "req_params": map[string]any{"text": task.Text, "speaker": svc.Voice, "audio_params": map[string]any{"format": format, "sample_rate": 24000, "speech_rate": task.Rate}}}
 	case Custom:
 		var err error
 		custom, err = buildCustom(ctx, svc.Script, task)
 		if err != nil {
-			return nil, errProvider
+			return errProvider
 		}
 		body = custom.Body
 		for k, v := range custom.Headers {
 			headers.Set(k, strings.ReplaceAll(v, "${API_KEY}", secret))
 		}
 	default:
-		return nil, errProvider
+		return errProvider
 	}
 	payload, err := json.Marshal(body)
 	if err != nil {
-		return nil, errProvider
+		return errProvider
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
-		return nil, errProvider
+		return errProvider
 	}
 	req.Header = headers
 	req.Header.Set("Content-Type", "application/json")
 	res, err := client.Do(req)
 	if err != nil {
-		return nil, errProvider
+		return errProvider
+	}
+	if res.StatusCode/100 != 2 {
+		_ = res.Body.Close()
+		// Some compatible endpoints only implement the original request.
+		// Never retry after delivering any audio or on auth/rate-limit errors.
+		switch res.StatusCode {
+		case 400, 404, 405, 415, 422, 501:
+			if !legacy && provider != Custom && ctx.Err() == nil {
+				return request(ctx, provider, svc, secret, task, emit, true)
+			}
+		}
+		return fmt.Errorf("HTTP %d", res.StatusCode)
 	}
 	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode/100 != 2 {
-		return nil, fmt.Errorf("HTTP %d", res.StatusCode)
+	if res.ContentLength > maxResponse {
+		return errProvider
 	}
-	data, err := io.ReadAll(io.LimitReader(res.Body, maxResponse+1))
-	if err != nil || len(data) == 0 || len(data) > maxResponse {
-		return nil, errProvider
-	}
-	switch provider {
-	case Gemini:
-		return geminiAudio(data)
-	case Volc:
-		return volcAudio(data)
-	case Custom:
-		if custom.AudioPath != "" {
-			return audioField(data, custom.AudioPath)
-		}
-	}
-	return data, nil
+	return readAudio(res.Body, res.Header.Get("Content-Type"), provider, custom, legacy, emit)
 }
 
 func audioField(data []byte, path string) ([]byte, error) {
@@ -189,45 +216,4 @@ func audioField(data []byte, path string) ([]byte, error) {
 		return nil, errProvider
 	}
 	return audio, nil
-}
-
-func volcAudio(data []byte) ([]byte, error) {
-	var audio bytes.Buffer
-	for line := range bytes.SplitSeq(data, []byte("\n")) {
-		line = bytes.TrimSpace(bytes.TrimPrefix(bytes.TrimSpace(line), []byte("data:")))
-		if len(line) == 0 || line[0] != '{' {
-			continue
-		}
-		var item struct {
-			Code int
-			Data []byte
-		}
-		if json.Unmarshal(line, &item) != nil || (item.Code != 0 && item.Code != 20000000) {
-			return nil, errProvider
-		}
-		audio.Write(item.Data)
-	}
-	if audio.Len() == 0 {
-		return nil, errProvider
-	}
-	return audio.Bytes(), nil
-}
-
-func wav(pcm []byte, rate int) []byte {
-	data := make([]byte, 44+len(pcm))
-	copy(data, "RIFF")
-	copy(data[8:], "WAVEfmt ")
-	copy(data[36:], "data")
-	le := binary.LittleEndian
-	le.PutUint32(data[4:], uint32(len(pcm)+36))
-	le.PutUint32(data[16:], 16)
-	le.PutUint16(data[20:], 1)
-	le.PutUint16(data[22:], 1)
-	le.PutUint32(data[24:], uint32(rate))
-	le.PutUint32(data[28:], uint32(rate*2))
-	le.PutUint16(data[32:], 2)
-	le.PutUint16(data[34:], 16)
-	le.PutUint32(data[40:], uint32(len(pcm)))
-	copy(data[44:], pcm)
-	return data
 }

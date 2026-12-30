@@ -20,6 +20,7 @@ type requestSpec struct {
 	Headers   map[string]string `json:"headers"`
 	Body      json.RawMessage   `json:"body"`
 	AudioPath string            `json:"audioPath"`
+	PCMRate   int               `json:"pcmRate"`
 }
 
 func compile(source string) (*moejs.Module, error) {
@@ -66,6 +67,9 @@ func buildCustom(ctx context.Context, source string, task Task) (requestSpec, er
 		return spec, errProvider
 	}
 	if err = rt.UnmarshalWith(result, &spec, moejs.DecodeOptions{MaxBytes: 256 << 10, MaxNodes: 4096}); err != nil || len(spec.Body) == 0 {
+		return spec, errProvider
+	}
+	if spec.PCMRate != 0 && (spec.PCMRate < 8000 || spec.PCMRate > 192000) {
 		return spec, errProvider
 	}
 	return spec, nil

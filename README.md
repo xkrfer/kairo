@@ -143,6 +143,10 @@ Choose **Type to Translate** from the menu bar or edit the original text from a 
 2. Configure OpenAI-compatible models in **AI Models** and add them in **Translate**. Kairo uses one model at a time, starting with the first enabled model that supports the input. When several are available, click anywhere in the **Provider / Model** header above the translation to switch services and translate again. Changing the target language keeps the selected model. Switching back to a previous language reuses completed results in the same session. **Replace selection** is available for editable selections that support macOS Accessibility. If verification fails, copy the translation instead.
 3. In **Language Tools → Text to Speech**, choose macOS, Edge TTS, OpenAI, Gemini, Volcengine, or a custom JavaScript provider. Kairo falls back to macOS speech if online synthesis fails.
 
+Kairo plays online speech in memory and prefetches the next segment of long passages. It requests PCM from OpenAI, tries SSE first for Gemini, and decodes Volcengine audio as it arrives. Edge TTS and file-only providers start playback once each segment is complete.
+
+For custom providers, `buildRequest(task)` can return `pcmRate: 24000` alongside `headers` and `body` for 24 kHz mono PCM16LE. Leave `audioPath` empty for binary streams. For SSE events such as `data: {"result":{"audio":"…"}}`, set `audioPath: "result.audio"` to decode Base64. Omit `pcmRate` for complete MP3 or WAV files.
+
 ### Privacy and storage
 
 Screenshots, annotations, pins, Vision OCR, Apple translation and system dictionary lookup work locally without an API key. Online translation sends the source text only to the selected service. Offline failures do not trigger an online fallback. AI actions and model-based OCR send text or images to configured services. Online speech services receive the text you ask them to read.

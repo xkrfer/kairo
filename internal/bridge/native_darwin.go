@@ -92,6 +92,10 @@ type nativeLibrary struct {
 	ttsSpeak               nativeTTSSpeakFunc
 	ttsStop                nativeTTSStopFunc
 	ttsSpeaking            func() int32
+	speechCreate           func() uintptr
+	speechWrite            func(uintptr, unsafe.Pointer, int32, int32) int32
+	speechPending          func(uintptr) int32
+	speechClose            func(uintptr)
 	openURL                nativeOpenURLFunc
 	keychainSet            nativeKeychainSetFunc
 	keychainGet            nativeKeychainGetFunc
@@ -216,6 +220,10 @@ func bindNativeSymbols(lib *nativeLibrary, handle uintptr) (err error) {
 	registerOptional(&lib.openFile, "kairo_open_file")
 	registerOptional(&lib.ocrBarcodes, "kairo_ocr_barcodes")
 	registerOptional(&lib.ocrWarmup, "kairo_ocr_warmup")
+	registerOptional(&lib.speechCreate, "kairo_speech_create")
+	registerOptional(&lib.speechWrite, "kairo_speech_write")
+	registerOptional(&lib.speechPending, "kairo_speech_pending")
+	registerOptional(&lib.speechClose, "kairo_speech_close")
 	return nil
 }
 

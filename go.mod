@@ -3,7 +3,7 @@ module github.com/xkrfer/kairo
 go 1.27.4
 
 require (
-	github.com/MoeForge/moejs v0.1.1
+	github.com/MoeForge/moejs v0.2.0-alpha.7
 	github.com/aws/aws-sdk-go-v2 v1.51.0
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.1
 	github.com/ebitengine/purego v0.11.3

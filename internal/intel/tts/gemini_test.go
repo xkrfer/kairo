@@ -18,14 +18,20 @@ func TestGeminiPCMEdgesAndMultipart(t *testing.T) {
 		return map[string]any{"inlineData": map[string]any{"mimeType": "audio/L16;codec=pcm;rate=16000", "data": b}}
 	}
 	input, _ := json.Marshal(map[string]any{"candidates": []any{map[string]any{"content": map[string]any{"parts": []any{part(pcm[:1600]), part(pcm[1600:])}}}}})
-	out, err := geminiAudio(input)
+	var got []byte
+	err := readAudio(bytes.NewReader(input), "application/json", Gemini, requestSpec{}, false, func(a Audio) error {
+		if a.Rate != 16000 {
+			t.Fatal("bad sample rate")
+		}
+		got = append(got, a.Data...)
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 44+len(pcm) || le.Uint32(out[24:]) != 16000 || le.Uint32(out[28:]) != 32000 {
-		t.Fatal("bad sample rate or size")
+	if len(got) != len(pcm) {
+		t.Fatal("bad PCM size")
 	}
-	got := out[44:]
 	if le.Uint16(got) != 0 || le.Uint16(got[len(got)-2:]) != 0 {
 		t.Fatal("abrupt start or stop")
 	}
@@ -42,7 +48,9 @@ func TestGeminiPCMEdgesAndMultipart(t *testing.T) {
 
 func TestGeminiWAVDoesNotPlayHeaderOrMetadata(t *testing.T) {
 	pcm := []byte{1, 2, 3, 4}
-	data := append(wav(pcm, 22050), []byte("LIST\x04\x00\x00\x00test")...)
+	data := []byte("RIFF\x00\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x22\x56\x00\x00\x44\xac\x00\x00\x02\x00\x10\x00data\x04\x00\x00\x00")
+	data = append(data, pcm...)
+	data = append(data, []byte("LIST\x04\x00\x00\x00test")...)
 	binary.LittleEndian.PutUint32(data[4:], uint32(len(data)-8))
 	got, rate, err := geminiPCM(data, "audio/wav")
 	if err != nil || rate != 22050 || !bytes.Equal(got, pcm) {
