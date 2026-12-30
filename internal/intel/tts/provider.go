@@ -140,22 +140,6 @@ func Stream(ctx context.Context, provider string, svc Service, secret string, ta
 	return err
 }
 
-func mossLanguage(model, lang string) string {
-	// moss-tts-1.0-pro does not accept the language parameter.
-	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(model)), "moss-tts-1.0") {
-		return ""
-	}
-	l := strings.ToLower(strings.TrimSpace(lang))
-	switch {
-	case strings.HasPrefix(l, "zh"):
-		return "Chinese"
-	case strings.HasPrefix(l, "en"):
-		return "English"
-	default:
-		return ""
-	}
-}
-
 func request(ctx context.Context, provider string, svc Service, secret string, task Task, emit func(Audio) error, legacy bool) error {
 	endpoint := strings.TrimSpace(svc.Endpoint)
 	format := "pcm"
@@ -203,9 +187,6 @@ func request(ctx context.Context, provider string, svc Service, secret string, t
 			"model":    svc.Model,
 			"input":    task.Text,
 			"voice_id": svc.Voice,
-		}
-		if lang := mossLanguage(svc.Model, task.Language); lang != "" {
-			reqBody["language"] = lang
 		}
 		if legacy {
 			reqBody["response_format"] = "mp3"

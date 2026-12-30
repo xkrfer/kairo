@@ -35,8 +35,11 @@ func TestSpeechProviders(t *testing.T) {
 					if !strings.HasSuffix(r.URL.Path, "/v1/audio/speech") || r.Header.Get("Authorization") != "Bearer test" || r.Header.Get("Accept") != "text/event-stream" {
 						t.Errorf("moss headers/path failed: path=%q auth=%q accept=%q", r.URL.Path, r.Header.Get("Authorization"), r.Header.Get("Accept"))
 					}
-					if body["voice_id"] != DefaultService(MOSS).Voice || body["stream"] != true || body["response_format"] != "pcm" || body["stream_format"] != "sse" || body["language"] != "Chinese" {
+					if body["voice_id"] != DefaultService(MOSS).Voice || body["stream"] != true || body["response_format"] != "pcm" || body["stream_format"] != "sse" {
 						t.Errorf("moss request failed: %v", body)
+					}
+					if _, hasLang := body["language"]; hasLang {
+						t.Errorf("moss must omit language for server auto-detection: %v", body)
 					}
 					if _, hasVoice := body["voice"]; hasVoice {
 						t.Errorf("moss must use voice_id, not voice: %v", body)
@@ -89,8 +92,11 @@ func TestMOSSRawPCMAnd10ProFallback(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Error(err)
 			}
-			if body["stream"] != true || body["response_format"] != "pcm" || body["stream_format"] != "audio" || body["language"] != "English" {
+			if body["stream"] != true || body["response_format"] != "pcm" || body["stream_format"] != "audio" {
 				t.Errorf("unexpected raw PCM request: %v", body)
+			}
+			if _, hasLang := body["language"]; hasLang {
+				t.Errorf("moss raw PCM must omit language: %v", body)
 			}
 			if r.Header.Get("Accept") == "text/event-stream" {
 				t.Errorf("raw PCM request should not send text/event-stream Accept")
