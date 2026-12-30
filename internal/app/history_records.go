@@ -125,12 +125,8 @@ func (c *Coordinator) ocrEngineLabel(engine string) string {
 		return "Apple Vision"
 	}
 	cfg := c.Config()
-	if p, m, ok := ResolveModelRef(cfg, engine); ok {
-		name := p.Name
-		if name == "" {
-			name = p.ID
-		}
-		return name + " / " + m.Label()
+	if m, ok := ResolveLLMModel(cfg, engine); ok {
+		return m.FullLabel()
 	}
 	return engine
 }
@@ -189,7 +185,7 @@ func (c *Coordinator) recordAIHistory(act ai.Action, sourceText string, img *ima
 	}
 }
 
-func (c *Coordinator) recordSpeechHistory(text, lang string, cfg TTSConfig) {
+func (c *Coordinator) recordSpeechHistory(text, lang string, cfg TTSConfig, model ModelConfig, hasModel bool) {
 	store := c.historyStoreForWrite()
 	if store == nil {
 		return
@@ -198,28 +194,28 @@ func (c *Coordinator) recordSpeechHistory(text, lang string, cfg TTSConfig) {
 	if text == "" {
 		return
 	}
+	engine := cfg.ModelRef
 	voice := ""
-	switch cfg.Provider {
+	switch cfg.ModelRef {
 	case "edge":
 		if strings.HasPrefix(lang, "zh") {
 			voice = cfg.VoiceZH
 		} else {
 			voice = cfg.VoiceEN
 		}
-	case "openai":
-		voice = cfg.OpenAI.Voice
-	case "gemini":
-		voice = cfg.Gemini.Voice
-	case "volcengine":
-		voice = cfg.Volc.Voice
-	case "custom":
-		voice = cfg.Custom.Voice
+	case "system", "":
+		engine = "system"
+	default:
+		if hasModel {
+			engine = model.DisplayName()
+			voice = model.Voice
+		}
 	}
 	if _, ok := store.AddRecord(clip.Record{
 		Kind:       clip.KindSpeech,
 		Text:       text,
 		TargetLang: lang,
-		Engine:     cfg.Provider,
+		Engine:     engine,
 		Voice:      voice,
 		SourceName: "Kairo",
 	}); ok {
@@ -271,12 +267,8 @@ func (c *Coordinator) modelDisplayLabel(cfg Config, ref string, preferVision boo
 			targetRef = cfg.DefaultTextModel
 		}
 	}
-	if p, m, ok := ResolveModelRef(cfg, targetRef); ok {
-		name := p.Name
-		if name == "" {
-			name = p.ID
-		}
-		return name + " / " + m.Label()
+	if m, ok := ResolveLLMModel(cfg, targetRef); ok {
+		return m.FullLabel()
 	}
 	if preferVision && strings.TrimSpace(cfg.VisionModel) != "" {
 		return cfg.VisionModel

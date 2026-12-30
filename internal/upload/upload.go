@@ -1,9 +1,10 @@
-// Package upload sends an explicitly selected capture to a configured destination.
+// Package upload sends an explicitly selected capture to an S3-compatible bucket.
 package upload
 
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/png"
 	"net/http"
@@ -12,31 +13,25 @@ import (
 	"github.com/google/uuid"
 )
 
-const (
-	Custom = "custom"
-	S3     = "s3"
+var (
+	ErrRequest = errors.New("upload: invalid image request")
+	ErrFailed  = errors.New("upload: request failed")
 )
 
 type Config struct {
-	Enabled  bool     `json:"enabled"`
-	Provider string   `json:"provider,omitempty"`
-	Script   string   `json:"-"`
-	S3       S3Config `json:"s3"`
+	Enabled bool     `json:"enabled"`
+	S3      S3Config `json:"s3"`
 }
 
-// Ready gates the toolbar without compiling JavaScript on every capture.
+type session struct {
+	client *http.Client
+	png    []byte
+	name   string
+}
+
+// Ready reports whether S3 upload is enabled and configured with valid fields.
 func (c Config) Ready() bool {
-	if !c.Enabled {
-		return false
-	}
-	switch c.Provider {
-	case "", Custom: // Script-only configurations predate the provider field.
-		return c.Script != ""
-	case S3:
-		return c.S3.Valid()
-	default:
-		return false
-	}
+	return c.Enabled && c.S3.Valid()
 }
 
 func imageName(id uuid.UUID) string {
@@ -62,8 +57,5 @@ func (c Config) Send(ctx context.Context, img *image.NRGBA) error {
 		png:    buf.Bytes(),
 		name:   imageName(uuid.New()),
 	}
-	if c.Provider == S3 {
-		return s.putObject(ctx, c.S3)
-	}
-	return s.run(ctx, c.Script, img.Bounds().Dx(), img.Bounds().Dy())
+	return s.putObject(ctx, c.S3)
 }

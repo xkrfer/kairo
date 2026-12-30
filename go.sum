@@ -1,7 +1,3 @@
-github.com/MoeForge/moego v0.1.0-alpha.3 h1:sn8Kg4qY/gqGXU4CCJWfgzouaim6alkvXcob0uFDohg=
-github.com/MoeForge/moego v0.1.0-alpha.3/go.mod h1:SBNiQjCpWC3IEBMKFBOwOyhhQ3jywMrISqCwJTdr4aA=
-github.com/MoeForge/moejs v0.2.0-alpha.7 h1:OyKape6UIpsrwKm+vCk9xOSr0WBIBbd87YGEiaXXWHg=
-github.com/MoeForge/moejs v0.2.0-alpha.7/go.mod h1:pSDJ4TPDgzTiTYIe9qXRPdUceGZ0vdwgQwSvGl7fJD0=
 github.com/aws/aws-sdk-go-v2 v1.51.0 h1:YgeTMmAOHJmbxHhosw6etjGEKjceZZ82MsSBeSFJSMg=
 github.com/aws/aws-sdk-go-v2 v1.51.0/go.mod h1:mqpP5DVsc4MthqzeVMC+f2KBfAnF0wJxjw5FND0SMes=
 github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.8.0 h1:T7qt9iAqlOoYVaZMT4AN1f8Yp2o6aHpIQmEDJVMctwQ=
@@ -28,8 +24,8 @@ github.com/cloudflare/circl v1.6.2 h1:hL7VBpHHKzrV5WTfHCaBsgx/HGbBYlgrwvNXEVDYYs
 github.com/cloudflare/circl v1.6.2/go.mod h1:2eXP6Qfat4O/Yhh8BznvKnJ+uzEoTQ6jVKJRn81BiS4=
 github.com/ebitengine/purego v0.11.3 h1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5MLg=
 github.com/ebitengine/purego v0.11.3/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
-github.com/egoist/mygo v1.0.0-beta.15 h1:td46pVP1Sg49AETthIay9Dy0QLgZqptZaue7WibU0Dc=
-github.com/egoist/mygo v1.0.0-beta.15/go.mod h1:n36WkzLCQcZyfVJ2I5oIN55EilQSkf0urk0t20nQZoY=
+github.com/egoist/mygo v1.0.0-beta.19 h1:pbvUFO4UJRTgae76KOo8RegfdG1gupunWFXjqGJJjlE=
+github.com/egoist/mygo v1.0.0-beta.19/go.mod h1:caWCQxEGkin28tUqc515hTKY7sRpXbkVDRs9/kBNCGc=
 github.com/go-resty/resty/v2 v2.12.0 h1:rsVL8P90LFvkUYq/V5BTVe203WfRIU4gvcf+yfzJzGA=
 github.com/go-resty/resty/v2 v2.12.0/go.mod h1:o0yGPrkS3lOe1+eFajk6kBW8ScXzwU3hD69/gt2yB/0=
 github.com/go-text/typesetting v0.3.5 h1:XZPUooClHY0Vf/rFyUyuPRNEkawARaFzLMQcXLSEyPk=
@@ -42,15 +38,11 @@ github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aN
 github.com/gorilla/websocket v1.5.3/go.mod h1:YR8l580nyteQvAITg2hZ9XVh4b55+EU/adAjf1fMHhE=
 github.com/makiuchi-d/gozxing v0.1.1 h1:xxqijhoedi+/lZlhINteGbywIrewVdVv2wl9r5O9S1I=
 github.com/makiuchi-d/gozxing v0.1.1/go.mod h1:eRIHbOjX7QWxLIDJoQuMLhuXg9LAuw6znsUtRkNw9DU=
-github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
-github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 github.com/wujunwei928/edge-tts-go v0.0.3-0.20261104144930-df1e1524239b h1:obk2lvxQ9HaqP8ZfSDjWv9OPKDYq1UgcmqscmNjfoYw=
 github.com/wujunwei928/edge-tts-go v0.0.3-0.20261104144930-df1e1524239b/go.mod h1:4dpkYsGVS716Dz2bA9ZLqHvF8Fx5t5WKrHpeCEtf094=
 github.com/xkrfer/lobe-mygo v0.0.0-20261223023124-e8caf8a8d081 h1:4VPTFTFGbs0H6kLwdOc0UN2D4PiWKWSjoRMrmjjiQ0w=
 github.com/xkrfer/lobe-mygo v0.0.0-20261223023124-e8caf8a8d081/go.mod h1:oiJhe6XDrMFzX0djpYVzpIhYCHYm3ffSNC8noTqN4Lw=
 github.com/yuin/goldmark v1.4.13/go.mod h1:6yULJ656Px+3vBD8DxQVa3kxgyrAnzto9xy5taEt/CY=
-go.yaml.in/yaml/v3 v3.0.5 h1:N6y/pJk8buWs9NY5ERU2HSMfm+IuD/OtfdAnq6kESPw=
-go.yaml.in/yaml/v3 v3.0.5/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
 golang.org/x/crypto v0.0.0-20190308221718-c2843e01d9a2/go.mod h1:djNgcEr1/C05ACkg1iLfiJU5Ep61QUkGW8qpdssI0+w=
 golang.org/x/crypto v0.0.0-20210921155107-089bfa567519/go.mod h1:GvvjBRRGRdwPK5ydBHafDWAxML/pGHZbMvKqRZ5+Abc=
 golang.org/x/crypto v0.19.0/go.mod h1:Iy9bg/ha4yyC70EfRS8jz+B6ybOBKMaSxLj6P6oBDfU=

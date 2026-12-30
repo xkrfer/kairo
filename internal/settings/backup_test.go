@@ -13,11 +13,14 @@ import (
 func TestOCREngineSelectionAndModelRestore(t *testing.T) {
 	cfg := app.DefaultConfig()
 	cfg.Language = app.LanguageZhCN
-	cfg.Providers = []app.AIProvider{{
-		ID:      "demo",
-		Name:    "Demo",
-		BaseURL: "https://example.invalid",
-		Models:  []app.ProviderModel{{ID: "vision", Vision: true}},
+	cfg.Models = []app.ModelConfig{{
+		ID:       "demo/vision",
+		Name:     "Demo",
+		Kind:     app.ModelKindLLM,
+		Protocol: app.ProviderOpenAI,
+		BaseURL:  "https://example.invalid",
+		Model:    "vision",
+		Vision:   true,
 	}}
 	w := newWindowState(cfg, Callbacks{})
 	defer w.Close()
@@ -32,7 +35,7 @@ func TestOCREngineSelectionAndModelRestore(t *testing.T) {
 		v.Advance(300 * time.Millisecond)
 	}
 	click("Apple Vision（系统离线）")
-	click("Demo / vision")
+	click("Demo")
 	if w.ocrEngine.Peek() != "demo/vision" {
 		t.Fatal("Vision model selection failed")
 	}

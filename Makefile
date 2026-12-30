@@ -43,9 +43,6 @@ build-app: native $(APP_ICON)
 	cp packaging/Info.plist "$(CONTENTS_DIR)/Info.plist"
 	bash packaging/version.sh stamp "$(CONTENTS_DIR)/Info.plist"
 	cp "$(APP_ICON)" "$(RESOURCES_DIR)/"
-	@MOEJS_DIR="$$($(GO) list -m -f '{{.Dir}}' github.com/MoeForge/moejs)"; \
-		cp "$$MOEJS_DIR/LICENSE" "$(RESOURCES_DIR)/moejs-LICENSE" && \
-		cp "$$MOEJS_DIR/THIRD_PARTY_NOTICES" "$(RESOURCES_DIR)/moejs-NOTICES"
 	codesign --force --sign - "$(FRAMEWORKS_DIR)/$(NATIVE_LIB)"
 	codesign --force --sign - --entitlements packaging/Kairo.entitlements "$(APP_BUNDLE)"
 	codesign --verify --deep --strict "$(APP_BUNDLE)"

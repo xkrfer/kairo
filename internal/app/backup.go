@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/xkrfer/kairo/internal/intel/ai"
-	"github.com/xkrfer/kairo/internal/intel/tts"
 )
 
 const backupVersion = "kairo-backup/v1"
@@ -40,9 +39,10 @@ type BackupGeneral struct {
 }
 
 type BackupModels struct {
-	// Accept older v1 backups under strict decoding, but drop the retired field on import.
+	// Accept older v1 backups under strict decoding, then drop retired fields on import.
 	LegacyModel        string              `json:"anthropicTranslationModel,omitempty"`
-	Providers          []AIProvider        `json:"providers"`
+	LegacyProviders    []AIProvider        `json:"providers,omitempty"`
+	Models             []ModelConfig       `json:"models,omitempty"`
 	DefaultTextModel   string              `json:"defaultTextModel"`
 	DefaultVisionModel string              `json:"defaultVisionModel"`
 	TranslateEngine    string              `json:"translateEngine,omitempty"`
@@ -67,7 +67,7 @@ func NewBackup(cfg Config, actions []ai.Action) Backup {
 		General:   &BackupGeneral{cfg.Language, cfg.Appearance, cfg.LaunchAtLogin, cfg.PinOpacity, cfg.PinFollowSpaces},
 		Shortcuts: &cfg.Shortcuts, Capture: &cfg.Capture, Pin: &cfg.Pin, Output: &cfg.Output,
 		Models: &BackupModels{
-			Providers: cfg.Providers, DefaultTextModel: cfg.DefaultTextModel, DefaultVisionModel: cfg.DefaultVisionModel,
+			Models: cfg.Models, DefaultTextModel: cfg.DefaultTextModel, DefaultVisionModel: cfg.DefaultVisionModel,
 			TranslationModels: cfg.TranslationModels, TranslateTarget: cfg.TranslateTarget, OCREngine: cfg.OCREngine,
 			TranslationEngines: cfg.TranslationEngines,
 		},
@@ -80,12 +80,8 @@ func (b Backup) empty() bool {
 		b.Output == nil && b.Models == nil && b.Speech == nil && b.Actions == nil
 }
 
-// A custom script and its associated endpoint belong to the local installation.
 func portableSpeech(t TTSConfig) TTSConfig {
-	t.Custom = tts.Service{}
-	for _, svc := range t.services() {
-		svc.Script = ""
-	}
+	t.clearLegacy()
 	return t
 }
 
@@ -185,8 +181,13 @@ func (b *Backup) prepare(local Config) error {
 		if m.TranslateTarget == "" || m.OCREngine == "" {
 			return errInvalidBackup
 		}
-		imported.Providers = sanitizeProviders(m.Providers)
-		m.Providers = imported.Providers
+		models := m.Models
+		if len(models) == 0 && len(m.LegacyProviders) > 0 {
+			models = migrateLegacyProviders(m.LegacyProviders, nil, nil)
+		}
+		m.LegacyProviders = nil
+		imported.Models = sanitizeModels(models)
+		m.Models = imported.Models
 		m.DefaultTextModel = sanitizeModelSelection(m.DefaultTextModel, imported, false)
 		m.DefaultVisionModel = sanitizeModelSelection(m.DefaultVisionModel, imported, true)
 		m.TranslateTarget = normalizeTranslateTarget(m.TranslateTarget)
@@ -197,20 +198,23 @@ func (b *Backup) prepare(local Config) error {
 		m.TranslateEngine = ""
 	}
 	if b.Speech != nil {
-		if b.Speech.Provider == "" || b.Speech.Custom != (tts.Service{}) {
+		if b.Speech.ModelRef == "" && b.Speech.LegacyProvider == "" {
 			return errInvalidBackup
 		}
-		for _, svc := range b.Speech.services() {
-			if svc.Script != "" {
-				return errInvalidBackup
-			}
+		if b.Speech.LegacyCustom != nil && *b.Speech.LegacyCustom != (legacyTTSCustom{}) {
+			return errInvalidBackup
 		}
-		imported.TTS = normalizeTTS(*b.Speech)
-		// Never point locally authored script code at an imported endpoint.
-		imported.TTS.Custom = local.TTS.Custom
-		if imported.TTS.Provider == tts.Custom && !local.TTS.Custom.Valid(tts.Custom) {
-			imported.TTS.Provider = tts.System
+		pool := local.Models
+		if b.Models != nil {
+			pool = b.Models.Models
 		}
+		migratedSpeech, migratedModels := migrateLegacyTTS(*b.Speech, pool, nil)
+		if len(migratedModels) > len(pool) && b.Models != nil {
+			b.Models.Models = sanitizeModels(migratedModels)
+			imported.Models = b.Models.Models
+			pool = imported.Models
+		}
+		imported.TTS = normalizeTTS(migratedSpeech, pool)
 		b.Speech = &imported.TTS
 	}
 	keys := local.credentialSlots()
@@ -218,6 +222,9 @@ func (b *Backup) prepare(local Config) error {
 		if key := keys[id]; key != nil {
 			*dest = *key
 		}
+	}
+	if b.Models != nil {
+		b.Models.Models = imported.Models
 	}
 	return nil
 }

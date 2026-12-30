@@ -19,15 +19,31 @@ private final class SpeechPlayer {
     private var file: AVAudioPlayer?
     private var engine: AVAudioEngine?
     private let node = AVAudioPlayerNode()
+    private var timePitch: AVAudioUnitTimePitch?
     private var format: AVAudioFormat?
+    private var playbackSpeed: Float = 1.0
     // Only completion callbacks run concurrently with the owner.
     private let lock = NSLock()
     private var frames = 0
+
+    func setSpeed(_ speed: Float) {
+        let clamped = max(0.5, min(2.0, speed))
+        playbackSpeed = clamped
+        timePitch?.rate = clamped
+        if let file {
+            file.enableRate = abs(clamped - 1.0) > 0.01
+            file.rate = clamped
+        }
+    }
 
     func write(_ bytes: UnsafeRawBufferPointer, rate: Int32) throws -> Bool {
         if rate == 0 {
             guard engine == nil, file == nil else { return false }
             let player = try AVAudioPlayer(data: Data(bytes))
+            if abs(playbackSpeed - 1.0) > 0.01 {
+                player.enableRate = true
+                player.rate = playbackSpeed
+            }
             file = player
             return player.play()
         }
@@ -36,7 +52,16 @@ private final class SpeechPlayer {
             guard let fmt = AVAudioFormat(standardFormatWithSampleRate: Double(rate), channels: 1) else { return false }
             let audio = AVAudioEngine()
             audio.attach(node)
-            audio.connect(node, to: audio.mainMixerNode, format: fmt)
+            if abs(playbackSpeed - 1.0) > 0.01 {
+                let tp = AVAudioUnitTimePitch()
+                tp.rate = playbackSpeed
+                audio.attach(tp)
+                audio.connect(node, to: tp, format: fmt)
+                audio.connect(tp, to: audio.mainMixerNode, format: fmt)
+                timePitch = tp
+            } else {
+                audio.connect(node, to: audio.mainMixerNode, format: fmt)
+            }
             try audio.start()
             engine = audio
             format = fmt
@@ -56,7 +81,8 @@ private final class SpeechPlayer {
     var pending: Int32 {
         if let file { return file.isPlaying ? 1 : 0 }
         guard let format, engine?.isRunning == true else { return -1 }
-        return lock.withLock { Int32(ceil(Double(frames) * 1000 / format.sampleRate)) }
+        let spd = max(0.5, Double(playbackSpeed))
+        return lock.withLock { Int32(ceil(Double(frames) * 1000 / (format.sampleRate * spd))) }
     }
 
     func stop() {
@@ -81,6 +107,12 @@ public func kairo_speech_write(_ handle: UnsafeMutableRawPointer, _ data: Unsafe
         let bytes = UnsafeRawBufferPointer(start: data, count: Int(size))
         return (try? player.write(bytes, rate: rate)) == true ? 0 : -1
     }
+}
+
+@_cdecl("kairo_speech_set_speed")
+public func kairo_speech_set_speed(_ handle: UnsafeMutableRawPointer, _ speed: Float) {
+    let player = Unmanaged<SpeechPlayer>.fromOpaque(handle).takeUnretainedValue()
+    player.setSpeed(speed)
 }
 
 @_cdecl("kairo_speech_pending")

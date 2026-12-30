@@ -1,6 +1,7 @@
 package intel
 
 import (
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -8,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/display"
+	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/motion"
 	"github.com/lobehub/lobe-mygo/pkg/overlay"
@@ -279,25 +281,47 @@ func (card TranslationModel) modelLabel() string {
 func (p *ResultPanel) translationModelMenu(tk *theme.Tokens, trigger ui.Element, card TranslationCard) {
 	// The result can finish and remount the card while the user is choosing.
 	open := p.modelMenuOpen
-	overlay.Popover(trigger, open, overlay.PopoverProps{Placement: overlay.Bottom, Style: s.Padding(4)}, func() {
-		layout.Configure(ui.ScrollView().Style(s.Width(254), s.MaxHeight(196)), tk).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
-				for _, option := range card.Options {
-					label := option.modelLabel()
-					selected := option.ID == card.ID
-					row := ui.ButtonBase().Style(s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Radius(6), s.Align(s.Center), s.Gap(4), s.Cursor(s.CursorPointer), s.Hover(s.Background(tk.FillTertiary))).OnClick(func() {
-						open.Set(false)
-						if !selected {
-							p.switchModel(option.ID)
-						}
-					}).Children(func() {
-						ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.SingleLine(true), s.TextColor(tk.Text))
-						if selected {
-							ui.Icon(lucide.Check()).Style(s.FontSize(13), s.TextColor(appleAccent(tk)), s.NoShrink(true))
+	query := ui.NewSignal("")
+	ui.Watch(open.Get, func(isOpen, _ bool) {
+		if !isOpen {
+			query.Set("")
+		}
+	})
+	overlay.Popover(trigger, open, overlay.PopoverProps{Placement: overlay.Bottom, Style: s.Padding(6)}, func() {
+		ui.Column().Style(s.Width(254), s.Gap(4)).Children(func() {
+			if len(card.Options) > 4 {
+				field.SearchBar(query, field.SearchBarProps{
+					Placeholder: p.textNow(i18n.SettingsModelsSearchPlaceholder),
+					Size:        theme.Small,
+					Variant:     field.InputFilled,
+				})
+			}
+			layout.Configure(ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(196)), tk).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+					ui.Dynamic(func() {
+						q := strings.ToLower(strings.TrimSpace(query.Get()))
+						for _, option := range card.Options {
+							option := option
+							label := option.modelLabel()
+							if q != "" && !strings.Contains(strings.ToLower(label), q) && !strings.Contains(strings.ToLower(option.ModelID), q) {
+								continue
+							}
+							selected := option.ID == card.ID
+							row := ui.ButtonBase().Style(s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Radius(6), s.Align(s.Center), s.Gap(4), s.Cursor(s.CursorPointer), s.Hover(s.Background(tk.FillTertiary))).OnClick(func() {
+								open.Set(false)
+								if !selected {
+									p.switchModel(option.ID)
+								}
+							}).Children(func() {
+								ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.SingleLine(true), s.TextColor(tk.Text))
+								if selected {
+									ui.Icon(lucide.Check()).Style(s.FontSize(13), s.TextColor(appleAccent(tk)), s.NoShrink(true))
+								}
+							})
+							overlay.Tooltip(row, label, overlay.TooltipProps{})
 						}
 					})
-					overlay.Tooltip(row, label, overlay.TooltipProps{})
-				}
+				})
 			})
 		})
 	})

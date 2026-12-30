@@ -12,7 +12,12 @@ import (
 func TestTranslationPreferenceList(t *testing.T) {
 	cfg := app.DefaultConfig()
 	cfg.Language = "zh-CN"
-	cfg.Providers = []app.AIProvider{{ID: "local", Name: "Local", Models: []app.ProviderModel{{ID: "first"}, {ID: "second"}, {ID: "third"}}}}
+	cfg.Models = []app.ModelConfig{
+		{ID: "local/first", Name: "Local", Kind: app.ModelKindLLM, Protocol: app.ProviderOpenAI, Model: "first"},
+		{ID: "local/second", Name: "Local", Kind: app.ModelKindLLM, Protocol: app.ProviderOpenAI, Model: "second"},
+		{ID: "local/third", Name: "Local", Kind: app.ModelKindLLM, Protocol: app.ProviderOpenAI, Model: "third"},
+		{ID: "local/tts", Name: "Local TTS", Kind: app.ModelKindTTS, Protocol: "openai", Model: "gpt-4o-mini-tts", Voice: "alloy"},
+	}
 	cfg.TranslationModels = []app.TranslationModel{{ModelRef: "local/first", Enabled: true}}
 	w := newWindowState(cfg, Callbacks{})
 	defer w.Close()
@@ -27,8 +32,8 @@ func TestTranslationPreferenceList(t *testing.T) {
 		v.Advance(300 * time.Millisecond)
 	}
 	click("添加翻译服务")
-	if v.HasText("Anthropic") || v.HasText("DeepL") {
-		t.Fatal("retired translation services are still offered")
+	if v.HasText("Anthropic") || v.HasText("DeepL") || v.HasText("Local TTS") {
+		t.Fatal("retired or TTS services should not be offered in translation")
 	}
 	click("Local / second")
 	if !v.HasText("已启用 2 个服务，默认使用首个可用服务") {
@@ -46,7 +51,7 @@ func TestTranslationPreferenceList(t *testing.T) {
 		t.Fatalf("draft/selection mismatch: %+v", rows)
 	}
 	click("从翻译列表移除")
-	if len(w.selectedTranslationModels()) != 2 || len(w.providerDrafts[0].models) != 3 {
+	if len(w.selectedTranslationModels()) != 2 || len(w.modelDrafts) != 4 {
 		t.Fatal("removal must only affect translation list")
 	}
 	click("添加翻译服务")
@@ -54,9 +59,9 @@ func TestTranslationPreferenceList(t *testing.T) {
 	if got := w.selectedTranslationModels(); len(got) != 3 || got[2].ModelRef != app.AppleTranslation {
 		t.Fatal(got)
 	}
-	w.translationModels.Set(translationDrafts([]app.TranslationModel{{ModelRef: "provider-1/first", Enabled: true}}))
+	w.translationModels.Set(translationDrafts([]app.TranslationModel{{ModelRef: "model-1", Enabled: true}}))
 	v.Frame()
-	if !v.HasText("不可用") || w.nextProviderID() == "provider-1" {
+	if !v.HasText("不可用") || w.nextModelID() == "model-1" {
 		t.Fatal("dangling model should stay unavailable")
 	}
 }
@@ -64,15 +69,11 @@ func TestTranslationPreferenceList(t *testing.T) {
 func TestTranslationPreferenceDragReorder(t *testing.T) {
 	cfg := app.DefaultConfig()
 	cfg.Language = "zh-CN"
-	cfg.Providers = []app.AIProvider{{
-		ID:   "magpie",
-		Name: "Magpie",
-		Models: []app.ProviderModel{
-			{ID: "DeepSeek V4.1 Flash"},
-			{ID: "Muse Ember 1.1"},
-			{ID: "Qwen3 Max"},
-		},
-	}}
+	cfg.Models = []app.ModelConfig{
+		{ID: "magpie/DeepSeek V4.1 Flash", Name: "Magpie", Kind: app.ModelKindLLM, Protocol: app.ProviderOpenAI, Model: "DeepSeek V4.1 Flash"},
+		{ID: "magpie/Muse Ember 1.1", Name: "Magpie", Kind: app.ModelKindLLM, Protocol: app.ProviderOpenAI, Model: "Muse Ember 1.1"},
+		{ID: "magpie/Qwen3 Max", Name: "Magpie", Kind: app.ModelKindLLM, Protocol: app.ProviderOpenAI, Model: "Qwen3 Max"},
+	}
 	cfg.TranslationModels = []app.TranslationModel{
 		{ModelRef: "magpie/DeepSeek V4.1 Flash", Enabled: true},
 		{ModelRef: "magpie/Muse Ember 1.1", Enabled: false},

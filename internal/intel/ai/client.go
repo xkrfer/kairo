@@ -19,8 +19,11 @@ import (
 const (
 	ProviderOpenAI    = "openai"
 	ProviderResponses = "responses"
+	ProviderAnthropic = "anthropic"
 
-	DefaultBaseURL = "https://api.openai.com"
+	DefaultBaseURL          = "https://api.openai.com"
+	DefaultAnthropicBaseURL = "https://api.anthropic.com"
+	AnthropicVersion        = "2023-06-01"
 )
 
 // Message is one chat turn. Images are base64-encoded image payloads for vision models.
@@ -62,17 +65,23 @@ func NewClient(baseURL, provider, model string, httpClient *http.Client) *Client
 	return NewClientWithKey(baseURL, provider, model, "", httpClient)
 }
 
-// NewClientWithKey constructs a client with an optional Bearer API key.
+// NewClientWithKey constructs a client with an optional API key.
 func NewClientWithKey(baseURL, provider, model, apiKey string, httpClient *http.Client) *Client {
-	baseURL = strings.TrimSpace(baseURL)
-	if baseURL == "" {
-		baseURL = DefaultBaseURL
-	}
-	baseURL = strings.TrimRight(baseURL, "/")
 	provider = strings.ToLower(strings.TrimSpace(provider))
-	if provider != ProviderResponses {
+	switch provider {
+	case ProviderResponses, ProviderAnthropic:
+	default:
 		provider = ProviderOpenAI
 	}
+	baseURL = strings.TrimSpace(baseURL)
+	if baseURL == "" {
+		if provider == ProviderAnthropic {
+			baseURL = DefaultAnthropicBaseURL
+		} else {
+			baseURL = DefaultBaseURL
+		}
+	}
+	baseURL = strings.TrimRight(baseURL, "/")
 	if httpClient == nil {
 		httpClient = NewDefaultHTTPClient()
 	}
@@ -124,6 +133,31 @@ type responsesContentPart struct {
 	ImageURL string `json:"image_url,omitempty"`
 }
 
+type anthropicRequest struct {
+	Model     string             `json:"model"`
+	MaxTokens int                `json:"max_tokens"`
+	System    string             `json:"system,omitempty"`
+	Messages  []anthropicMessage `json:"messages"`
+	Stream    bool               `json:"stream"`
+}
+
+type anthropicMessage struct {
+	Role    string `json:"role"`
+	Content any    `json:"content"`
+}
+
+type anthropicContentBlock struct {
+	Type   string                `json:"type"`
+	Text   string                `json:"text,omitempty"`
+	Source *anthropicImageSource `json:"source,omitempty"`
+}
+
+type anthropicImageSource struct {
+	Type      string `json:"type"`
+	MediaType string `json:"media_type"`
+	Data      string `json:"data"`
+}
+
 var apiVersionSuffix = regexp.MustCompile(`/v[0-9]+$`)
 
 // A versioned API root such as /api/paas/v4 already supplies the version.
@@ -136,8 +170,11 @@ func hasAPIVersion(base string) bool {
 func (c *Client) Endpoint() string {
 	base := strings.TrimRight(c.BaseURL, "/")
 	suffix := "/chat/completions"
-	if c.Provider == ProviderResponses {
+	switch c.Provider {
+	case ProviderResponses:
 		suffix = "/responses"
+	case ProviderAnthropic:
+		suffix = "/messages"
 	}
 	if strings.HasSuffix(base, suffix) {
 		return base
@@ -193,9 +230,12 @@ func (c *Client) streamChat(ctx context.Context, messages []Message, onDelta fun
 
 	var body []byte
 	var err error
-	if c.Provider == ProviderResponses {
+	switch c.Provider {
+	case ProviderResponses:
 		body, err = c.encodeResponses(messages)
-	} else {
+	case ProviderAnthropic:
+		body, err = c.encodeAnthropic(messages)
+	default:
 		body, err = c.encodeOpenAI(messages)
 	}
 	if err != nil {
@@ -208,7 +248,12 @@ func (c *Client) streamChat(ctx context.Context, messages []Message, onDelta fun
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
-	if key := strings.TrimSpace(c.APIKey); key != "" {
+	if c.Provider == ProviderAnthropic {
+		req.Header.Set("anthropic-version", AnthropicVersion)
+		if key := strings.TrimSpace(c.APIKey); key != "" {
+			req.Header.Set("x-api-key", key)
+		}
+	} else if key := strings.TrimSpace(c.APIKey); key != "" {
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
 	resp, err := c.HTTP.Do(req)
@@ -249,9 +294,12 @@ func (c *Client) streamChat(ctx context.Context, messages []Message, onDelta fun
 			delta string
 			done  bool
 		)
-		if c.Provider == ProviderResponses {
+		switch c.Provider {
+		case ProviderResponses:
 			delta, done, err = parseResponsesLine(payload, requireComplete)
-		} else {
+		case ProviderAnthropic:
+			delta, done, err = parseAnthropicLine(payload, requireComplete)
+		default:
 			delta, done, err = parseOpenAILine(payload, requireComplete)
 		}
 		if err != nil {
@@ -345,6 +393,50 @@ func (c *Client) encodeResponses(messages []Message) ([]byte, error) {
 	return data, nil
 }
 
+func (c *Client) encodeAnthropic(messages []Message) ([]byte, error) {
+	req := anthropicRequest{Model: c.Model, MaxTokens: 4096, Stream: true}
+	var sys []string
+	for _, m := range messages {
+		role := strings.ToLower(strings.TrimSpace(m.Role))
+		if role == "system" && len(m.Images) == 0 {
+			if text := strings.TrimSpace(m.Content); text != "" {
+				sys = append(sys, text)
+			}
+			continue
+		}
+		if role != "assistant" {
+			role = "user"
+		}
+		var content any
+		if len(m.Images) == 0 {
+			content = m.Content
+		} else {
+			blocks := make([]anthropicContentBlock, 0, len(m.Images)+1)
+			for _, img := range m.Images {
+				blocks = append(blocks, anthropicContentBlock{
+					Type: "image",
+					Source: &anthropicImageSource{
+						Type:      "base64",
+						MediaType: "image/png",
+						Data:      img,
+					},
+				})
+			}
+			blocks = append(blocks, anthropicContentBlock{Type: "text", Text: m.Content})
+			content = blocks
+		}
+		req.Messages = append(req.Messages, anthropicMessage{Role: role, Content: content})
+	}
+	if len(sys) > 0 {
+		req.System = strings.Join(sys, "\n\n")
+	}
+	data, err := json.Marshal(req)
+	if err != nil {
+		return nil, errors.New("llm: encode failed")
+	}
+	return data, nil
+}
+
 type openAIChunk struct {
 	Choices []struct {
 		FinishReason string `json:"finish_reason"`
@@ -407,6 +499,44 @@ func parseResponsesLine(payload string, requireComplete bool) (string, bool, err
 	case "response.output_text.delta":
 		return event.Delta, false, nil
 	case "response.completed":
+		return "", true, nil
+	default:
+		return "", false, nil
+	}
+}
+
+type anthropicEvent struct {
+	Type  string `json:"type"`
+	Delta struct {
+		Type       string `json:"type"`
+		Text       string `json:"text"`
+		StopReason string `json:"stop_reason"`
+	} `json:"delta"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+func parseAnthropicLine(payload string, requireComplete bool) (string, bool, error) {
+	var event anthropicEvent
+	if err := json.Unmarshal([]byte(payload), &event); err != nil {
+		return "", false, errors.New("llm: invalid stream JSON")
+	}
+	if event.Error != nil || event.Type == "error" {
+		return "", false, errors.New("llm: stream error")
+	}
+	switch event.Type {
+	case "content_block_delta":
+		if event.Delta.Type == "text_delta" {
+			return event.Delta.Text, false, nil
+		}
+		return "", false, nil
+	case "message_delta":
+		if requireComplete && event.Delta.StopReason != "" && event.Delta.StopReason != "end_turn" && event.Delta.StopReason != "stop_sequence" {
+			return "", false, io.ErrUnexpectedEOF
+		}
+		return "", false, nil
+	case "message_stop":
 		return "", true, nil
 	default:
 		return "", false, nil

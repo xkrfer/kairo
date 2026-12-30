@@ -50,7 +50,10 @@ func TestModelOCRUsesVisionModelAndRejectsPartialResponses(t *testing.T) {
 	img := image.NewNRGBA(image.Rect(0, 0, 20, 12))
 	cfg := DefaultConfig()
 	cfg.OCREngine = "missing/vision"
-	cfg.Providers = []AIProvider{{ID: "demo", Name: "Demo", BaseURL: server.URL, Models: []ProviderModel{{ID: "vision", Vision: true}, {ID: "plain"}}}}
+	cfg.Models = []ModelConfig{
+		{ID: "demo/vision", Name: "Demo", Kind: ModelKindLLM, Protocol: ProviderOpenAI, BaseURL: server.URL, Model: "vision", Vision: true},
+		{ID: "demo/plain", Name: "Demo", Kind: ModelKindLLM, Protocol: ProviderOpenAI, BaseURL: server.URL, Model: "plain"},
+	}
 	ignore := func(string) {}
 	if text, msg := c.modelOCR(t.Context(), cfg, img, ignore); text != "" || msg != i18n.PanelOCRFailed || calls.Load() != 0 {
 		t.Fatal("missing model submitted image")
@@ -67,8 +70,8 @@ func TestModelOCRUsesVisionModelAndRejectsPartialResponses(t *testing.T) {
 		{ProviderOpenAI, "", true}, {ProviderOpenAI, "/cut", false}, {ProviderOpenAI, "/length", false}, {ProviderOpenAI, "/redirect", false},
 		{ProviderResponses, "", true}, {ProviderResponses, "/cut", false},
 	} {
-		cfg.Providers[0].Type = tc.kind
-		cfg.Providers[0].BaseURL = server.URL + tc.path
+		cfg.Models[0].Protocol = tc.kind
+		cfg.Models[0].BaseURL = server.URL + tc.path
 		before := calls.Load()
 		text, msg := c.modelOCR(t.Context(), cfg, img, ignore)
 		if calls.Load() != before+1 || (tc.success && (text != "hello world" || msg != "")) || (!tc.success && (text != "" || msg != i18n.PanelOCRFailed)) {

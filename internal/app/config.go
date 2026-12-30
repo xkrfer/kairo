@@ -16,9 +16,10 @@ import (
 )
 
 const (
-	DefaultBaseURL    = "https://api.openai.com"
-	DefaultModel      = "gpt-4o-mini"
-	DefaultProviderID = "openai-default"
+	DefaultBaseURL          = "https://api.openai.com"
+	DefaultAnthropicBaseURL = "https://api.anthropic.com"
+	DefaultModel            = "gpt-4o-mini"
+	DefaultProviderID       = "openai-default"
 
 	EngineSystem     = "system"
 	AppleTranslation = "builtin:apple"
@@ -26,6 +27,10 @@ const (
 
 	ProviderOpenAI    = "openai"
 	ProviderResponses = "responses"
+	ProviderAnthropic = "anthropic"
+
+	ModelKindLLM = "llm"
+	ModelKindTTS = "tts"
 
 	EngineTypeOpenAI    = "openai"
 	EngineTypeResponses = "responses"
@@ -127,8 +132,64 @@ func DefaultClipboardHistoryConfig() ClipboardHistoryConfig {
 	}
 }
 
-// ProviderModel describes one model belonging to an AIProvider, with
-// capabilities populated from the provider's /models API response.
+// ModelConfig describes one configured LLM or TTS model entry.
+type ModelConfig struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Kind         string `json:"kind"`                   // "llm" or "tts"
+	Protocol     string `json:"protocol"`               // LLM: "openai"|"responses"|"anthropic"; TTS: "openai"|"gemini"|"volcengine"|"moss"
+	BaseURL      string `json:"baseUrl"`
+	APIKey       string `json:"-"`
+	AppID        string `json:"appID,omitempty"`        // volcengine TTS
+	Model        string `json:"model"`                  // model ID or volcengine Resource ID
+	Voice        string `json:"voice,omitempty"`        // TTS voice ID
+	StreamFormat string `json:"streamFormat,omitempty"` // TTS streaming format ("sse" or "audio")
+	Vision       bool   `json:"vision,omitempty"`       // LLM vision capability
+}
+
+func (m ModelConfig) IsTTS() bool {
+	return strings.EqualFold(strings.TrimSpace(m.Kind), ModelKindTTS)
+}
+
+func (m ModelConfig) IsLLM() bool {
+	return !m.IsTTS()
+}
+
+func (m ModelConfig) DisplayName() string {
+	if name := strings.TrimSpace(m.Name); name != "" {
+		return name
+	}
+	if model := strings.TrimSpace(m.Model); model != "" {
+		return model
+	}
+	return strings.TrimSpace(m.ID)
+}
+
+func (m ModelConfig) FullLabel() string {
+	name := strings.TrimSpace(m.Name)
+	model := strings.TrimSpace(m.Model)
+	if name != "" && model != "" && name != model && !strings.HasSuffix(name, "/ "+model) {
+		return name + " / " + model
+	}
+	return m.DisplayName()
+}
+
+func (m ModelConfig) TTSService() tts.Service {
+	return tts.Service{
+		APIKey:       m.APIKey,
+		Endpoint:     m.BaseURL,
+		Model:        m.Model,
+		Voice:        m.Voice,
+		AppID:        m.AppID,
+		StreamFormat: m.StreamFormat,
+	}
+}
+
+func (m ModelConfig) ValidTTS() bool {
+	return m.IsTTS() && m.TTSService().Valid(m.Protocol)
+}
+
+// ProviderModel is retained for decoding legacy provider-grouped configs/backups.
 type ProviderModel struct {
 	ID          string `json:"id"`
 	DisplayName string `json:"displayName,omitempty"`
@@ -173,14 +234,17 @@ func normalizeTranslationModels(models []TranslationModel, previous string, cfg 
 	duplicates := false
 	for _, m := range models {
 		m.ModelRef = strings.TrimSpace(m.ModelRef)
-		if pid, mid, ok := ParseModelRef(m.ModelRef); ok {
-			m.ModelRef = ModelRef(pid, mid)
-		} else if !strings.HasPrefix(m.ModelRef, "legacy:") {
+		if m.ModelRef == "" {
+			continue
+		}
+		if strings.HasPrefix(m.ModelRef, "builtin:") {
 			switch m.ModelRef {
 			case AppleTranslation, SystemDictionary:
 			default:
 				continue
 			}
+		} else if pid, mid, ok := ParseModelRef(m.ModelRef); ok {
+			m.ModelRef = ModelRef(pid, mid)
 		}
 		if seen[m.ModelRef] {
 			duplicates = true
@@ -192,8 +256,7 @@ func normalizeTranslationModels(models []TranslationModel, previous string, cfg 
 	return out, duplicates
 }
 
-// AIProvider describes one endpoint provider (Chat Completions or Responses
-// API) and the models configured under it.
+// AIProvider is retained for decoding legacy provider-grouped configs/backups.
 type AIProvider struct {
 	ID      string          `json:"id"`
 	Name    string          `json:"name"`
@@ -224,25 +287,36 @@ func ParseModelRef(ref string) (providerID, modelID string, ok bool) {
 	return strings.TrimSpace(ref[:idx]), strings.TrimSpace(ref[idx+1:]), true
 }
 
-// ResolveModelRef resolves ref ("providerID/modelID") against cfg.Providers.
-func ResolveModelRef(cfg Config, ref string) (AIProvider, ProviderModel, bool) {
-	pid, mid, ok := ParseModelRef(ref)
-	if !ok {
-		return AIProvider{}, ProviderModel{}, false
+// ResolveModel looks up any model by ID in cfg.Models.
+func ResolveModel(cfg Config, id string) (ModelConfig, bool) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return ModelConfig{}, false
 	}
-	for _, p := range cfg.Providers {
-		if p.ID != pid {
-			continue
+	for _, m := range cfg.Models {
+		if m.ID == id {
+			return m, true
 		}
-		for _, m := range p.Models {
-			if m.ID == mid {
-				return p, m, true
-			}
-		}
-		// Allow using a model ID even if it was typed directly under that provider.
-		return p, ProviderModel{ID: mid}, true
 	}
-	return AIProvider{}, ProviderModel{}, false
+	return ModelConfig{}, false
+}
+
+// ResolveLLMModel resolves id against LLM entries in cfg.Models.
+func ResolveLLMModel(cfg Config, id string) (ModelConfig, bool) {
+	m, ok := ResolveModel(cfg, id)
+	if !ok || !m.IsLLM() {
+		return ModelConfig{}, false
+	}
+	return m, true
+}
+
+// ResolveTTSModel resolves id against TTS entries in cfg.Models.
+func ResolveTTSModel(cfg Config, id string) (ModelConfig, bool) {
+	m, ok := ResolveModel(cfg, id)
+	if !ok || !m.IsTTS() {
+		return ModelConfig{}, false
+	}
+	return m, true
 }
 
 // CaptureConfig holds screenshot capture overlay appearance preferences.
@@ -449,51 +523,52 @@ func sanitizeLivePinConfig(c LivePinConfig) LivePinConfig {
 
 // Config holds runtime preferences. Secret fields are excluded from JSON.
 type Config struct {
-	TTS                TTSConfig           `json:"tts"`
-	BaseURL            string              `json:"baseURL"`
-	Provider           string              `json:"provider"`
-	Model              string              `json:"model"`
-	VisionModel        string              `json:"visionModel"`
-	Providers          []AIProvider        `json:"providers"`
-	DefaultTextModel   string              `json:"defaultTextModel,omitempty"`
-	DefaultVisionModel string              `json:"defaultVisionModel,omitempty"`
-	TranslateEngine    string              `json:"translateEngine,omitempty"`
-	TranslationModels  []TranslationModel  `json:"translationModels"`
-	OCREngine          string              `json:"ocrEngine,omitempty"`
-	TranslateTarget    string              `json:"translateTarget"`
-	Language           string              `json:"language"`
-	Appearance         string              `json:"appearance,omitempty"`
-	PinOpacity         float64             `json:"pinOpacity"`
-	PinFollowSpaces    bool                `json:"pinFollowSpaces"`
-	LaunchAtLogin      bool                `json:"launchAtLogin"`
-	Shortcuts          ShortcutConfig      `json:"shortcuts"`
+	TTS                TTSConfig              `json:"tts"`
+	BaseURL            string                 `json:"baseURL"`
+	Provider           string                 `json:"provider"`
+	Model              string                 `json:"model"`
+	VisionModel        string                 `json:"visionModel"`
+	Models             []ModelConfig          `json:"models"`
+	LegacyProviders    []AIProvider           `json:"providers,omitempty"` // migrated into Models on load
+	DefaultTextModel   string                 `json:"defaultTextModel,omitempty"`
+	DefaultVisionModel string                 `json:"defaultVisionModel,omitempty"`
+	TranslateEngine    string                 `json:"translateEngine,omitempty"`
+	TranslationModels  []TranslationModel     `json:"translationModels"`
+	OCREngine          string                 `json:"ocrEngine,omitempty"`
+	TranslateTarget    string                 `json:"translateTarget"`
+	Language           string                 `json:"language"`
+	Appearance         string                 `json:"appearance,omitempty"`
+	PinOpacity         float64                `json:"pinOpacity"`
+	PinFollowSpaces    bool                   `json:"pinFollowSpaces"`
+	LaunchAtLogin      bool                   `json:"launchAtLogin"`
+	Shortcuts          ShortcutConfig         `json:"shortcuts"`
 	ClipboardHistory   ClipboardHistoryConfig `json:"clipboardHistory,omitempty"`
-	Capture            CaptureConfig       `json:"capture"`
-	Pin                PinConfig           `json:"pin"`
-	Output             OutputConfig        `json:"output"`
-	LivePin            LivePinConfig       `json:"livePin"`
-	Upload             UploadConfig        `json:"upload"`
-	TranslationEngines []TranslationEngine `json:"translationEngines"`
+	Capture            CaptureConfig          `json:"capture"`
+	Pin                PinConfig              `json:"pin"`
+	Output             OutputConfig           `json:"output"`
+	LivePin            LivePinConfig          `json:"livePin"`
+	Upload             UploadConfig           `json:"upload"`
+	TranslationEngines []TranslationEngine    `json:"translationEngines"`
 }
 
 // DefaultConfig returns clean defaults with no pre-configured providers or models.
 func DefaultConfig() Config {
 	return Config{
-		TTS:             normalizeTTS(TTSConfig{}),
-		TranslateEngine: "",
-		OCREngine:       EngineSystem,
-		TranslateTarget: TranslateTargetAuto,
-		Language:        LanguageAuto,
-		Appearance:      AppearanceSystem,
-		PinOpacity:      1.0,
-		PinFollowSpaces: true,
-		LaunchAtLogin:   false,
-		Shortcuts:       DefaultShortcuts(),
+		TTS:              normalizeTTS(TTSConfig{}, nil),
+		TranslateEngine:  "",
+		OCREngine:        EngineSystem,
+		TranslateTarget:  TranslateTargetAuto,
+		Language:         LanguageAuto,
+		Appearance:       AppearanceSystem,
+		PinOpacity:       1.0,
+		PinFollowSpaces:  true,
+		LaunchAtLogin:    false,
+		Shortcuts:        DefaultShortcuts(),
 		ClipboardHistory: DefaultClipboardHistoryConfig(),
-		Capture:         DefaultCaptureConfig(),
-		Pin:             DefaultPinConfig(),
-		Output:          DefaultOutputConfig(),
-		LivePin:         DefaultLivePinConfig(),
+		Capture:          DefaultCaptureConfig(),
+		Pin:              DefaultPinConfig(),
+		Output:           DefaultOutputConfig(),
+		LivePin:          DefaultLivePinConfig(),
 	}
 }
 
@@ -532,20 +607,16 @@ func loadConfigFrom(path string, oldStore legacyCredentialStore) (Config, error)
 		return DefaultConfig(), errors.New("config: read failed")
 	}
 	cfg := DefaultConfig()
-	cfg.TTS = TTSConfig{} // a legacy edgeEnabled value must not inherit the new provider
-	cfg.Providers = nil
+	cfg.TTS = TTSConfig{} // a legacy edgeEnabled/provider value must not inherit the new default
+	cfg.Models = nil
+	cfg.LegacyProviders = nil
 	cfg.TranslationEngines = nil
 	file := configFile{Config: cfg}
 	if err := json.Unmarshal(data, &file); err != nil {
 		return DefaultConfig(), errors.New("config: invalid JSON; using defaults")
 	}
 	cfg = file.Config
-	// Earlier builds persisted all provider defaults, even for unused services.
-	gemini := tts.DefaultService(tts.Gemini)
-	if cfg.TTS.DefaultsVersion == 0 && cfg.TTS.Gemini.Endpoint == gemini.Endpoint && cfg.TTS.Gemini.Model == "gemini-2.5-flash-preview-tts" {
-		cfg.TTS.Gemini.Model = gemini.Model
-	}
-	// Migrate legacy ollamaBaseURL if baseURL was not present in the file.
+	// Migrate legacy fields if present.
 	var legacy struct {
 		BaseURL       string `json:"baseURL"`
 		OllamaBaseURL string `json:"ollamaBaseURL"`
@@ -553,35 +624,54 @@ func loadConfigFrom(path string, oldStore legacyCredentialStore) (Config, error)
 		Providers     []struct {
 			APIKey string `json:"apiKey"`
 		} `json:"providers"`
+		Upload struct {
+			Provider string `json:"provider"`
+		} `json:"upload"`
 	}
 	if err := json.Unmarshal(data, &legacy); err != nil {
 		return DefaultConfig(), errors.New("config: invalid legacy settings")
-	} else {
-		if strings.TrimSpace(legacy.BaseURL) == "" && strings.TrimSpace(legacy.OllamaBaseURL) != "" {
-			if strings.EqualFold(strings.TrimSpace(legacy.Provider), "ollama") &&
-				strings.TrimRight(strings.TrimSpace(legacy.OllamaBaseURL), "/") == "http://localhost:11434" {
-				cfg.BaseURL = DefaultBaseURL
-			} else {
-				cfg.BaseURL = strings.TrimSpace(legacy.OllamaBaseURL)
-			}
+	}
+	if strings.TrimSpace(legacy.BaseURL) == "" && strings.TrimSpace(legacy.OllamaBaseURL) != "" {
+		if strings.EqualFold(strings.TrimSpace(legacy.Provider), "ollama") &&
+			strings.TrimRight(strings.TrimSpace(legacy.OllamaBaseURL), "/") == "http://localhost:11434" {
+			cfg.BaseURL = DefaultBaseURL
+		} else {
+			cfg.BaseURL = strings.TrimSpace(legacy.OllamaBaseURL)
 		}
 	}
-	cfg = sanitizeConfig(cfg)
+	if strings.EqualFold(strings.TrimSpace(legacy.Upload.Provider), "custom") {
+		cfg.Upload.Enabled = false
+	}
+
+	var credValues map[string]string
 	if file.Credentials != nil {
 		values, err := openCredentials(path, *file.Credentials)
 		if err != nil {
-			return cfg, err
+			return sanitizeConfig(cfg), err
 		}
-		cfg.applyCredentials(values)
+		credValues = values
 	}
+
+	var plaintextKeys []string
 	migrate := false
-	for i, p := range legacy.Providers {
-		if p.APIKey != "" {
-			if cfg.Providers[i].APIKey == "" {
-				cfg.Providers[i].APIKey = strings.TrimSpace(p.APIKey)
-			}
+	for _, p := range legacy.Providers {
+		k := strings.TrimSpace(p.APIKey)
+		plaintextKeys = append(plaintextKeys, k)
+		if k != "" {
 			migrate = true
 		}
+	}
+
+	// Migrate legacy providers & TTS blocks before sanitization so credentials
+	// follow their exact endpoints into unified ModelConfig entries.
+	if len(cfg.Models) == 0 && len(cfg.LegacyProviders) > 0 {
+		cfg.Models = migrateLegacyProviders(cfg.LegacyProviders, credValues, plaintextKeys)
+		cfg.LegacyProviders = nil
+	}
+	cfg.TTS, cfg.Models = migrateLegacyTTS(cfg.TTS, cfg.Models, credValues)
+	cfg = sanitizeConfig(cfg)
+	if credValues != nil {
+		cfg.applyCredentialsPreservingMigrated(credValues)
 	}
 	if migrate {
 		if err := saveConfigLocked(path, cfg); err != nil {
@@ -602,7 +692,7 @@ func NormalizeConfig(cfg Config) Config {
 func sanitizeConfig(cfg Config) Config {
 	def := DefaultConfig()
 	rawProvider := strings.ToLower(strings.TrimSpace(cfg.Provider))
-	if rawProvider != "" && rawProvider != ProviderOpenAI && rawProvider != ProviderResponses {
+	if rawProvider != "" && rawProvider != ProviderOpenAI && rawProvider != ProviderResponses && rawProvider != ProviderAnthropic {
 		rawProvider = ProviderOpenAI
 	}
 	cfg.Provider = rawProvider
@@ -617,7 +707,14 @@ func sanitizeConfig(cfg Config) Config {
 	}
 	cfg.Shortcuts = sanitizeShortcuts(cfg.Shortcuts)
 	cfg.ClipboardHistory = sanitizeClipboardHistoryConfig(cfg.ClipboardHistory)
-	cfg.Providers = sanitizeProviders(cfg.Providers)
+	if len(cfg.Models) == 0 && len(cfg.LegacyProviders) > 0 {
+		cfg.Models = migrateLegacyProviders(cfg.LegacyProviders, nil, nil)
+	}
+	cfg.LegacyProviders = nil
+	if cfg.TTS.ModelRef == "" && (cfg.TTS.LegacyProvider != "" || cfg.TTS.LegacyEdgeEnabled || cfg.TTS.LegacyOpenAI != nil || cfg.TTS.LegacyGemini != nil || cfg.TTS.LegacyVolc != nil) {
+		cfg.TTS, cfg.Models = migrateLegacyTTS(cfg.TTS, cfg.Models, nil)
+	}
+	cfg.Models = sanitizeModels(cfg.Models)
 	cfg.DefaultTextModel = sanitizeModelSelection(cfg.DefaultTextModel, cfg, false)
 	cfg.DefaultVisionModel = sanitizeModelSelection(cfg.DefaultVisionModel, cfg, true)
 	cfg.OCREngine = sanitizeEngineSelection(cfg.OCREngine, cfg)
@@ -625,10 +722,13 @@ func sanitizeConfig(cfg Config) Config {
 	cfg.TranslationModels, _ = normalizeTranslationModels(cfg.TranslationModels, cfg.TranslateEngine, cfg)
 	cfg.TranslateEngine = ""
 	cfg.Capture = sanitizeCaptureConfig(cfg.Capture)
-	cfg.TTS = normalizeTTS(cfg.TTS)
+	cfg.TTS = normalizeTTS(cfg.TTS, cfg.Models)
 	cfg.Pin = sanitizePinConfig(cfg.Pin)
 	cfg.Output = sanitizeOutputConfig(cfg.Output)
 	cfg.LivePin = sanitizeLivePinConfig(cfg.LivePin)
+	if cfg.Upload.Enabled && strings.TrimSpace(cfg.Upload.S3.Bucket) == "" {
+		cfg.Upload.Enabled = false
+	}
 	return cfg
 }
 
@@ -732,60 +832,150 @@ func sanitizeOutputConfig(o OutputConfig) OutputConfig {
 	return o
 }
 
-func sanitizeProviders(providers []AIProvider) []AIProvider {
+func migrateLegacyProviders(providers []AIProvider, credValues map[string]string, plaintextKeys []string) []ModelConfig {
 	if len(providers) == 0 {
 		return nil
 	}
-	out := make([]AIProvider, 0, len(providers))
+	out := make([]ModelConfig, 0, len(providers))
 	seen := make(map[string]bool)
 	for i, p := range providers {
 		pType := strings.ToLower(strings.TrimSpace(p.Type))
 		if pType != ProviderResponses {
 			pType = ProviderOpenAI
 		}
-		id := strings.TrimSpace(p.ID)
+		pid := strings.TrimSpace(p.ID)
+		if pid == "" {
+			pid = fmt.Sprintf("provider-%d", i+1)
+		}
+		baseURL := strings.TrimRight(strings.TrimSpace(p.BaseURL), "/")
+		key := strings.TrimSpace(p.APIKey)
+		if key == "" && credValues != nil {
+			idJSON, _ := json.Marshal([2]string{pid, baseURL})
+			key = strings.TrimSpace(credValues["llm:"+string(idJSON)])
+		}
+		if key == "" && i < len(plaintextKeys) {
+			key = strings.TrimSpace(plaintextKeys[i])
+		}
+		pName := strings.TrimSpace(p.Name)
+		if pName == "" {
+			pName = defaultEngineName(pType)
+		}
+		if len(p.Models) == 0 {
+			id := pid
+			for suffix := 2; seen[id]; suffix++ {
+				id = fmt.Sprintf("%s-%d", pid, suffix)
+			}
+			seen[id] = true
+			out = append(out, ModelConfig{
+				ID:       id,
+				Name:     pName,
+				Kind:     ModelKindLLM,
+				Protocol: pType,
+				BaseURL:  baseURL,
+				APIKey:   key,
+			})
+			continue
+		}
+		for _, m := range p.Models {
+			mid := strings.TrimSpace(m.ID)
+			if mid == "" {
+				continue
+			}
+			id := ModelRef(pid, mid)
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			name := pName
+			if dn := strings.TrimSpace(m.DisplayName); dn != "" && dn != mid {
+				name = pName + " / " + dn
+			}
+			out = append(out, ModelConfig{
+				ID:       id,
+				Name:     name,
+				Kind:     ModelKindLLM,
+				Protocol: pType,
+				BaseURL:  baseURL,
+				APIKey:   key,
+				Model:    mid,
+				Vision:   m.Vision,
+			})
+		}
+	}
+	return out
+}
+
+func defaultProtocolName(kind, protocol string) string {
+	if kind == ModelKindTTS {
+		return defaultTTSModelName(protocol)
+	}
+	return defaultEngineName(protocol)
+}
+
+func sanitizeModels(models []ModelConfig) []ModelConfig {
+	if len(models) == 0 {
+		return nil
+	}
+	out := make([]ModelConfig, 0, len(models))
+	seen := make(map[string]bool)
+	for i, m := range models {
+		kind := strings.ToLower(strings.TrimSpace(m.Kind))
+		if kind != ModelKindTTS {
+			kind = ModelKindLLM
+		}
+		protocol := strings.ToLower(strings.TrimSpace(m.Protocol))
+		if kind == ModelKindTTS {
+			switch protocol {
+			case tts.Gemini, tts.Volc, tts.MOSS:
+			default:
+				protocol = tts.OpenAI
+			}
+		} else {
+			switch protocol {
+			case ProviderResponses, ProviderAnthropic:
+			default:
+				protocol = ProviderOpenAI
+			}
+		}
+		id := strings.TrimSpace(m.ID)
 		if id == "" {
-			id = fmt.Sprintf("provider-%d", i+1)
+			id = fmt.Sprintf("model-%d", i+1)
 		}
 		baseID := id
 		for suffix := 2; seen[id]; suffix++ {
 			id = fmt.Sprintf("%s-%d", baseID, suffix)
 		}
 		seen[id] = true
-		name := strings.TrimSpace(p.Name)
-		if name == "" {
-			name = defaultEngineName(pType)
+		modelID := strings.TrimSpace(m.Model)
+		name := strings.TrimSpace(m.Name)
+		if name == "" && modelID == "" {
+			name = defaultProtocolName(kind, protocol)
 		}
-		baseURL := strings.TrimRight(strings.TrimSpace(p.BaseURL), "/")
-		keyRef := strings.TrimSpace(p.KeyRef)
-		if !safeKeyRef(keyRef) {
-			keyRef = "provider." + id
+		entry := ModelConfig{
+			ID:       id,
+			Name:     name,
+			Kind:     kind,
+			Protocol: protocol,
+			BaseURL:  strings.TrimRight(strings.TrimSpace(m.BaseURL), "/"),
+			APIKey:   strings.TrimSpace(m.APIKey),
+			Model:    modelID,
 		}
-		seenModels := make(map[string]bool)
-		models := make([]ProviderModel, 0, len(p.Models))
-		for _, m := range p.Models {
-			mid := strings.TrimSpace(m.ID)
-			if mid == "" || seenModels[mid] {
-				continue
+		if kind == ModelKindLLM {
+			entry.Vision = m.Vision
+		} else {
+			entry.Voice = strings.TrimSpace(m.Voice)
+			if protocol == tts.Volc {
+				entry.AppID = strings.TrimSpace(m.AppID)
 			}
-			seenModels[mid] = true
-			models = append(models, ProviderModel{
-				ID:          mid,
-				DisplayName: strings.TrimSpace(m.DisplayName),
-				Vision:      m.Vision,
-				Reasoning:   m.Reasoning,
-				ToolCall:    m.ToolCall,
-			})
+			if protocol == tts.MOSS {
+				sf := strings.ToLower(strings.TrimSpace(m.StreamFormat))
+				if sf != tts.StreamFormatAudio {
+					sf = tts.StreamFormatSSE
+				}
+				entry.StreamFormat = sf
+			}
 		}
-		out = append(out, AIProvider{
-			ID:      id,
-			Name:    name,
-			Type:    pType,
-			BaseURL: baseURL,
-			APIKey:  strings.TrimSpace(p.APIKey),
-			KeyRef:  keyRef,
-			Models:  models,
-		})
+		out = append(out, entry)
 	}
 	return out
 }
@@ -793,33 +983,35 @@ func sanitizeProviders(providers []AIProvider) []AIProvider {
 func sanitizeModelSelection(ref string, cfg Config, preferVision bool) string {
 	ref = strings.TrimSpace(ref)
 	if ref != "" {
-		if _, _, ok := ResolveModelRef(cfg, ref); ok {
+		if _, ok := ResolveLLMModel(cfg, ref); ok {
 			return ref
 		}
 	}
-	for _, p := range cfg.Providers {
-		for _, m := range p.Models {
-			if !preferVision || m.Vision {
-				return ModelRef(p.ID, m.ID)
-			}
+	for _, m := range cfg.Models {
+		if m.IsLLM() && (!preferVision || m.Vision) {
+			return m.ID
 		}
 	}
-	for _, p := range cfg.Providers {
-		if len(p.Models) > 0 {
-			return ModelRef(p.ID, p.Models[0].ID)
+	for _, m := range cfg.Models {
+		if m.IsLLM() {
+			return m.ID
 		}
 	}
 	return ""
 }
 
 func legacyTranslationRef(value string, cfg Config) string {
-	// Preserve a missing provider as unavailable rather than sending to a different one.
+	value = strings.TrimSpace(value)
+	// Preserve a missing model as unavailable rather than sending to a different one.
 	if pid, mid, ok := ParseModelRef(value); ok {
 		return ModelRef(pid, mid)
 	}
-	for _, p := range cfg.Providers {
-		if len(p.Models) > 0 {
-			return ModelRef(p.ID, p.Models[0].ID)
+	if value != "" && !strings.HasPrefix(value, "builtin:") {
+		return value
+	}
+	for _, m := range cfg.Models {
+		if m.IsLLM() {
+			return m.ID
 		}
 	}
 	return ""
@@ -830,7 +1022,7 @@ func sanitizeEngineSelection(value string, cfg Config) string {
 	if value == "" || strings.EqualFold(value, EngineSystem) {
 		return EngineSystem
 	}
-	if _, _, ok := ResolveModelRef(cfg, value); ok {
+	if _, ok := ResolveLLMModel(cfg, value); ok {
 		return value
 	}
 	return EngineSystem
@@ -839,7 +1031,9 @@ func sanitizeEngineSelection(value string, cfg Config) string {
 func defaultEngineName(engineType string) string {
 	switch engineType {
 	case EngineTypeResponses:
-		return "OpenAI Responses"
+		return "OpenAI"
+	case ProviderAnthropic:
+		return "Anthropic"
 	default:
 		return "OpenAI"
 	}

@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/choice"
+	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
@@ -73,20 +74,31 @@ func (w *Window) moveTranslationModels(moved []int, to int) {
 type translationOption struct{ ref, provider, model, id string }
 
 func (w *Window) translationOptions(added map[string]bool) ([]translationOption, map[string]translationOption) {
-	_ = w.providersRev.Get()
+	if w.modelsRev != nil {
+		_ = w.modelsRev.Get()
+	}
 	options := []translationOption{
 		{app.AppleTranslation, "Apple", w.tr(i18n.SettingsTranslateSystem), w.tr(i18n.SettingsTranslateSystem)},
 		{app.SystemDictionary, "Apple", w.tr(i18n.SystemDictionary), w.tr(i18n.SystemDictionary)},
 	}
-	for _, p := range w.providerDrafts {
-		_ = p.modelsRev.Get()
-		name := strings.TrimSpace(p.name.Get())
+	for _, d := range w.modelDrafts {
+		if d.kind.Get() != app.ModelKindLLM {
+			continue
+		}
+		name := strings.TrimSpace(d.name.Get())
+		modelID := strings.TrimSpace(d.model.Get())
 		if name == "" {
-			name = p.id
+			name = w.protocolLabel(app.ModelKindLLM, d.protocol.Get())
 		}
-		for _, m := range p.models {
-			options = append(options, translationOption{app.ModelRef(p.id, m.ID), name, m.Label(), m.ID})
+		if modelID == "" {
+			modelID = name
 		}
+		provider := name
+		modelLabel := modelID
+		if provider == modelLabel {
+			provider = w.protocolLabel(app.ModelKindLLM, d.protocol.Get())
+		}
+		options = append(options, translationOption{d.id, provider, modelLabel, modelID})
 	}
 	for _, e := range w.translationEngines {
 		if added == nil || added[e.LegacyRef()] {
@@ -137,33 +149,62 @@ func (w *Window) translationList() {
 				}).Style(s.FontSize(11.5), s.TextColor(tk.TextSecondary))
 			})
 			if len(options) == 0 {
-				w.ghostAction(lucide.Plus(), i18n.SettingsProviderAdd, true, 0, func() { w.navigate(sectionModel) })
+				w.ghostAction(lucide.Plus(), i18n.SettingsProviderAdd, true, 0, func() { w.openModelForEdit("", app.ModelKindLLM) })
 			} else {
 				open := ui.NewSignal(false)
+				query := ui.NewSignal("")
+				ui.Watch(open.Get, func(isOpen, _ bool) {
+					if !isOpen {
+						query.Set("")
+					}
+				})
 				btn := w.ghostAction(lucide.Plus(), i18n.TranslateAdd, canAdd, 0, func() { open.Set(!open.Peek()) }).Disabled(!canAdd)
 				if !canAdd {
 					overlay.Tooltip(btn, w.tr(i18n.TranslateAllAdded), overlay.TooltipProps{})
 					return
 				}
-				overlay.Popover(btn, open, overlay.PopoverProps{Placement: overlay.Bottom, Style: s.Padding(4)}, func() {
-					layout.ScrollArea(layout.ScrollAreaProps{Fade: true}, func() {
-						ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
-							for _, opt := range options {
-								used := added[opt.ref]
-								ui.ButtonBase().Style(s.Width(s.Fill), s.Padding(8), s.Radius(6), s.Align(s.Center), s.Gap(8), s.Hover(s.Background(tk.FillTertiary))).Disabled(used).OnClick(func() { open.Set(false); w.addTranslationModel(opt.ref) }).Children(func() {
-									name := opt.model
-									if opt.id != name {
-										name += " (" + opt.id + ")"
+				overlay.Popover(btn, open, overlay.PopoverProps{Placement: overlay.Bottom, Style: s.Padding(8)}, func() {
+					ui.Column().Style(s.Width(310), s.Gap(6)).Children(func() {
+						field.SearchBar(query, field.SearchBarProps{
+							Placeholder: w.trNow(i18n.SettingsModelsSearchPlaceholder),
+							Size:        theme.Small,
+							Variant:     field.InputFilled,
+						})
+						layout.ScrollArea(layout.ScrollAreaProps{Fade: true}, func() {
+							ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+								ui.Dynamic(func() {
+									q := strings.ToLower(strings.TrimSpace(query.Get()))
+									matched := 0
+									for _, opt := range options {
+										opt := opt
+										name := opt.model
+										if opt.id != name {
+											name += " (" + opt.id + ")"
+										}
+										full := opt.provider + " / " + name
+										if q != "" && !strings.Contains(strings.ToLower(full), q) && !strings.Contains(strings.ToLower(opt.id), q) {
+											continue
+										}
+										matched++
+										used := added[opt.ref]
+										ui.ButtonBase().Style(s.Width(s.Fill), s.Padding(8), s.Radius(6), s.Align(s.Center), s.Gap(8), s.Hover(s.Background(tk.FillTertiary))).Disabled(used).OnClick(func() { open.Set(false); w.addTranslationModel(opt.ref) }).Children(func() {
+											label := ui.Text(full).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(12.5))
+											overlay.Tooltip(label, opt.provider+" / "+opt.id, overlay.TooltipProps{})
+											if used {
+												ui.Text(w.tr(i18n.TranslateAdded)).Style(s.FontSize(11), s.TextColor(tk.TextSecondary), s.NoShrink(true))
+											}
+										})
 									}
-									label := ui.Text(opt.provider+" / "+name).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(12.5))
-									overlay.Tooltip(label, opt.provider+" / "+opt.id, overlay.TooltipProps{})
-									if used {
-										ui.Text(w.tr(i18n.TranslateAdded)).Style(s.FontSize(11), s.TextColor(tk.TextSecondary), s.NoShrink(true))
+									if matched == 0 {
+										ui.Text(w.tr(i18n.SettingsModelsEmpty)).Style(s.FontSize(12), s.TextColor(tk.TextTertiary), s.Padding(8))
+									} else if q == "" && !w.hasCustomLLMModels(false) {
+										ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tk.Split), s.Margin(2, 0))
+										ui.Text(w.tr(i18n.SettingsModelsEmpty)).Style(s.FontSize(12), s.TextColor(tk.TextTertiary), s.Padding(4, 8))
 									}
 								})
-							}
-						})
-					}).Style(s.Width(310), s.MaxHeight(260))
+							})
+						}).Style(s.Width(s.Fill), s.MaxHeight(240))
+					})
 				})
 			}
 		})

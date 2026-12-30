@@ -65,9 +65,9 @@ type Callbacks struct {
 	OpenLoginItems         func() error
 	PreviewLanguage        func(mode string)
 	DiscoverModels         func(ctx context.Context, baseURL string) ([]ai.Model, error)
-	DiscoverProviderModels func(ctx context.Context, baseURL, apiKey string) ([]ai.Model, error)
+	DiscoverProviderModels func(ctx context.Context, baseURL, protocol, apiKey string) ([]ai.Model, error)
 	TestProvider           func(ctx context.Context, baseURL, provider, model, apiKey string) error
-	TestSpeech             func(ctx context.Context, cfg app.TTSConfig, text string, playback func(bridge.PlaybackState)) error
+	TestSpeech             func(ctx context.Context, cfg app.TTSConfig, model *app.ModelConfig, text string, playback func(bridge.PlaybackState)) error
 	RefreshPermissions     func(ctx context.Context) (bridge.PermissionState, error)
 	OpenPermissionSettings func(ctx context.Context, screenRecording bool) error
 	Actions                func() []ai.Action
@@ -86,24 +86,6 @@ type actionDraft struct {
 	shortcut      *ui.Signal[string]
 	supportsText  *ui.Signal[bool]
 	supportsImage *ui.Signal[bool]
-}
-
-type providerDraft struct {
-	id           string
-	keyRef       string
-	name         *ui.Signal[string]
-	providerType *ui.Signal[string]
-	baseURL      *ui.Signal[string]
-	apiKey       *ui.Signal[string]
-	models       []app.ProviderModel // enabled/selected models saved to config
-	catalog      []app.ProviderModel // all available models (fetched + selected)
-	modelsRev    *ui.Signal[int]
-	modelsOpen   *ui.Signal[bool]
-	modelSearch  *ui.Signal[string]
-	newModelID   *ui.Signal[string]
-	fetching     *ui.Signal[bool]
-	fetchLoader  *ui.Signal[loader.State]
-	fetchStatus  *ui.Signal[string]
 }
 
 type navItem struct {
@@ -146,9 +128,10 @@ var sidebarGroups = []navGroup{
 		titleKey: i18n.SettingsGroupBasics,
 		pages: []navPage{
 			{i18n.SettingsGeneral, []navItem{
-				{idx: sectionGeneral, labelKey: i18n.SettingsBasicsTab, icon: lucide.SlidersHorizontal, badgeBg: macSlate, keywords: "general language login appearance 通用 语言 启动 外观"},
+				{idx: sectionGeneral, labelKey: i18n.SettingsGeneral, icon: lucide.SlidersHorizontal, badgeBg: macSlate, keywords: "general language login appearance 通用 语言 启动 外观"},
+			}},
+			{i18n.SettingsPermissions, []navItem{
 				{idx: sectionPermissions, labelKey: i18n.SettingsPermissions, icon: lucide.ShieldCheck, badgeBg: macBlue, keywords: "permissions screen recording accessibility 权限 屏幕录制 辅助功能"},
-				{idx: sectionBackup, labelKey: i18n.SettingsBackup, icon: lucide.DatabaseBackup, badgeBg: macBlue, keywords: "backup restore export import config 备份 恢复 导出 导入 配置"},
 			}},
 			{i18n.SettingsShortcuts, []navItem{
 				{idx: sectionShortcuts, labelKey: i18n.SettingsShortcuts, icon: lucide.Command, badgeBg: macDark, keywords: "shortcuts hotkey keybinding capture 快捷键 截图"},
@@ -166,9 +149,11 @@ var sidebarGroups = []navGroup{
 				{idx: sectionPin, labelKey: i18n.SettingsPin, icon: lucide.Pin, badgeBg: macPink, keywords: "pin shadow opacity thumbnail text image 贴图 阴影 透明度 缩略图 文字转图片"},
 				{idx: sectionLivePin, labelKey: i18n.SettingsLivePin, icon: lucide.PictureInPicture2, badgeBg: macBlue, keywords: "live pin picture in picture fps opacity corner adaptive concurrent auto-arrange badge 实时悬浮 画中画 帧率 不透明度 圆角 并发 自动排版位置 LIVE 标签"},
 			}},
-			{i18n.SettingsOutputPage, []navItem{
+			{i18n.SettingsOutput, []navItem{
 				{idx: sectionOutput, labelKey: i18n.SettingsOutput, icon: lucide.FolderOutput, badgeBg: macGreen, keywords: "output save filename quality format folder config 输出 保存 文件名 路径 配置"},
-				{idx: sectionUpload, labelKey: i18n.SettingsUpload, icon: lucide.CloudUpload, badgeBg: macBlue, keywords: "image upload custom javascript moejs aws s3 r2 cloudflare b2 minio bucket access key secret 图片上传 图床 复制并上传 自定义 脚本 存储桶"},
+			}},
+			{i18n.SettingsUpload, []navItem{
+				{idx: sectionUpload, labelKey: i18n.SettingsUpload, icon: lucide.CloudUpload, badgeBg: macBlue, keywords: "image upload aws s3 r2 cloudflare b2 minio bucket access key secret 图片上传 图床 复制并上传 存储桶"},
 			}},
 			{i18n.SettingsClipboard, []navItem{
 				{idx: sectionClipboard, labelKey: i18n.SettingsClipboard, icon: lucide.Clipboard, badgeBg: macPink, keywords: "clipboard history retention ignore apps clear 剪贴板 历史 保留 忽略 清空"},
@@ -178,20 +163,29 @@ var sidebarGroups = []navGroup{
 	{
 		titleKey: i18n.SettingsGroupTools,
 		pages: []navPage{
-			{i18n.SettingsAIPage, []navItem{
-				{idx: sectionModel, labelKey: i18n.SettingsProviders, icon: lucide.Sparkles, badgeBg: macPurple, keywords: "provider model ai openai responses api key 模型 提供商 端点"},
+			{i18n.SettingsProviders, []navItem{
+				{idx: sectionModel, labelKey: i18n.SettingsProviders, icon: lucide.Sparkles, badgeBg: macPurple, keywords: "provider model ai llm tts speech voice openai anthropic claude responses gemini volcengine api key 模型 提供商 端点 语音 朗读 火山引擎"},
+			}},
+			{i18n.SettingsActions, []navItem{
 				{idx: sectionActions, labelKey: i18n.SettingsActions, icon: lucide.WandSparkles, badgeBg: macIndigo, keywords: "actions prompt custom builtin explain summarize 动作 提示词"},
 			}},
-			{i18n.SettingsLanguagePage, []navItem{
+			{i18n.SettingsOCR, []navItem{
 				{idx: sectionOCR, labelKey: i18n.SettingsOCR, icon: lucide.ScanText, badgeBg: macOrange, keywords: "ocr vision text recognition 识别 文字提取"},
+			}},
+			{i18n.SettingsTranslate, []navItem{
 				{idx: sectionTranslate, labelKey: i18n.SettingsTranslate, icon: lucide.Languages, badgeBg: macTeal, keywords: "translate system target language 翻译 系统翻译 目标语言"},
-				{idx: sectionSpeech, labelKey: i18n.SettingsSpeech, icon: lucide.Volume2, badgeBg: macBlue, keywords: "edge tts openai gemini volcengine moejs voice speech audio 语音 朗读 音色 语速 火山引擎"},
+			}},
+			{i18n.SettingsSpeech, []navItem{
+				{idx: sectionSpeech, labelKey: i18n.SettingsSpeech, icon: lucide.Volume2, badgeBg: macBlue, keywords: "edge tts openai gemini volcengine voice speech audio 语音 朗读 音色 语速 火山引擎"},
 			}},
 		},
 	},
 	{
 		titleKey: i18n.SettingsGroupOther,
 		pages: []navPage{
+			{i18n.SettingsBackup, []navItem{
+				{idx: sectionBackup, labelKey: i18n.SettingsBackup, icon: lucide.DatabaseBackup, badgeBg: macBlue, keywords: "backup restore export import config 备份 恢复 导出 导入 配置"},
+			}},
 			{i18n.SettingsAbout, []navItem{
 				{idx: sectionAbout, labelKey: i18n.SettingsAbout, icon: lucide.Info, badgeBg: macSky, keywords: "about version update check github license kairo 关于 版本 更新 检查更新"},
 			}},
@@ -501,10 +495,25 @@ type Window struct {
 	clipKeepPinned *ui.Signal[bool]
 	clipRev        *ui.Signal[int]
 
-	providerDrafts []*providerDraft
-	providerSeq    int
-	providersRev   *ui.Signal[int]
-	providersErr   *ui.Signal[string]
+	modelDrafts         []*modelDraft
+	modelSeq            int
+	modelsRev           *ui.Signal[int]
+	modelsErr           *ui.Signal[string]
+	modelFilter         *ui.Signal[string]
+	modelSearch         *ui.Signal[string]
+	selectedModelID     *ui.Signal[string]
+	modelEditorOpen     *ui.Signal[bool]
+	modelEditorIsNew    *ui.Signal[bool]
+	modelEditorKind     *ui.Signal[string]
+	modelEditorErr      *ui.Signal[string]
+	modelEditorTargetID string
+	modelEditorDraft    *modelDraft
+	modelEditorLLMDraft *modelDraft
+	modelEditorTTSDraft *modelDraft
+	modelDeleteOpen     *ui.Signal[bool]
+	modelDeleteTarget   *modelDraft
+	lastModelClickID    string
+	lastModelClickAt    time.Time
 
 	shortcuts       map[app.ShortcutField]*ui.Signal[string]
 	shortcutErr     *ui.Signal[string]
@@ -606,8 +615,16 @@ func newWindowState(cfg app.Config, callbacks Callbacks) *Window {
 		speech:             newSpeechDraft(cfg.TTS),
 		upload:             newUploadDraft(cfg.Upload),
 		backupSelection:    make(map[int]*ui.Signal[bool]),
-		providersRev:       ui.NewSignal(0),
-		providersErr:       ui.NewSignal(""),
+		modelsRev:          ui.NewSignal(0),
+		modelsErr:          ui.NewSignal(""),
+		modelFilter:        ui.NewSignal(""),
+		modelSearch:        ui.NewSignal(""),
+		selectedModelID:    ui.NewSignal(""),
+		modelEditorOpen:    ui.NewSignal(false),
+		modelEditorIsNew:   ui.NewSignal(false),
+		modelEditorKind:    ui.NewSignal(app.ModelKindLLM),
+		modelEditorErr:     ui.NewSignal(""),
+		modelDeleteOpen:    ui.NewSignal(false),
 		shortcuts:          make(map[app.ShortcutField]*ui.Signal[string]),
 		shortcutErr:        ui.NewSignal(""),
 		unavailableKeys:    ui.NewSignal(""),
@@ -648,7 +665,7 @@ func newWindowState(cfg app.Config, callbacks Callbacks) *Window {
 		initialActions = callbacks.Actions()
 	}
 	w.resetActionDrafts(initialActions)
-	w.resetProviderDrafts(cfg.Providers)
+	w.resetModelDrafts(app.NormalizeConfig(cfg).Models)
 	w.refreshLoginItem(true)
 	return w
 }
@@ -958,23 +975,13 @@ func (w *Window) trackDraftSignals() {
 	for _, r := range w.translationModels.Get() {
 		r.enabled.Get()
 	}
-	w.speech.provider.Get()
+	w.speech.modelRef.Get()
 	w.speech.zh.Get()
 	w.speech.en.Get()
 	w.speech.rate.Get()
 	w.speech.pitch.Get()
 	w.speech.volume.Get()
-	for _, svc := range w.speech.services {
-		svc.endpoint.Get()
-		svc.model.Get()
-		svc.voice.Get()
-		svc.appID.Get()
-		svc.script.Get()
-		svc.secret.Get()
-	}
 	w.upload.enabled.Get()
-	w.upload.provider.Get()
-	w.upload.script.Get()
 	w.upload.endpoint.Get()
 	w.upload.bucket.Get()
 	w.upload.prefix.Get()
@@ -1045,13 +1052,18 @@ func (w *Window) trackDraftSignals() {
 			sig.Get()
 		}
 	}
-	w.providersRev.Get()
-	for _, d := range w.providerDrafts {
+	w.modelsRev.Get()
+	for _, d := range w.modelDrafts {
 		d.name.Get()
-		d.providerType.Get()
+		d.kind.Get()
+		d.protocol.Get()
 		d.baseURL.Get()
 		d.apiKey.Get()
-		d.modelsRev.Get()
+		d.appID.Get()
+		d.model.Get()
+		d.voice.Get()
+		d.streamFormat.Get()
+		d.vision.Get()
 	}
 	w.actionsRev.Get()
 	for _, d := range w.actionDrafts {
@@ -1125,9 +1137,6 @@ func (w *Window) navigationRows(group navGroup, query string, active int) []navI
 		}
 		row := page.tabs[0]
 		row.labelKey = page.titleKey
-		if page.titleKey == i18n.SettingsLanguagePage {
-			row.icon, row.badgeBg = lucide.Languages, macTeal
-		}
 		if page.index(active) >= 0 {
 			row.idx = active
 		}
@@ -1330,7 +1339,7 @@ func (w *Window) contentPane() {
 					case sectionUpload:
 						w.uploadSection()
 					case sectionModel:
-						w.providersSection()
+						w.modelsSection()
 					case sectionTranslate:
 						w.translateSection()
 					case sectionOCR:
@@ -1666,7 +1675,76 @@ func (w *Window) segmentedTextSelect(sig *ui.Signal[string], values, labels []st
 	}).Style(s.Width(width), s.NoShrink(true))
 }
 
-func searchableOptionLabel(options []field.SelectOption, value string) string {
+type selectItem struct {
+	Value   string
+	Label   string
+	Sub     string
+	Search  string
+	Tooltip string
+}
+
+func (w *Window) modelSelectItem(d *modelDraft) selectItem {
+	if d == nil {
+		return selectItem{}
+	}
+	kind := d.kind.Get()
+	proto := d.protocol.Get()
+	name := strings.TrimSpace(d.name.Get())
+	modelID := strings.TrimSpace(d.model.Get())
+	protoLabel := w.protocolLabel(kind, proto)
+
+	var label, sub, full string
+	if name != "" && name != modelID {
+		label = name
+		var meta []string
+		meta = append(meta, protoLabel)
+		if modelID != "" {
+			meta = append(meta, modelID)
+		}
+		if kind == app.ModelKindTTS {
+			if voice := voiceDisplayName(proto, modelID, d.voice.Get()); voice != "" {
+				meta = append(meta, shortVoiceLabel(voice))
+			}
+		}
+		sub = strings.Join(meta, " · ")
+	} else {
+		if modelID != "" {
+			label = protoLabel + " / " + modelID
+		} else {
+			label = protoLabel
+		}
+		if kind == app.ModelKindTTS {
+			if voice := voiceDisplayName(proto, modelID, d.voice.Get()); voice != "" {
+				sub = shortVoiceLabel(voice)
+			}
+		}
+	}
+
+	fullParts := []string{protoLabel}
+	if name != "" && name != modelID {
+		fullParts = append(fullParts, name)
+	}
+	if modelID != "" {
+		fullParts = append(fullParts, modelID)
+	}
+	rawVoice := strings.TrimSpace(d.voice.Get())
+	if kind == app.ModelKindTTS {
+		if vn := voiceDisplayName(proto, modelID, rawVoice); vn != "" {
+			fullParts = append(fullParts, vn)
+		}
+	}
+	full = strings.Join(fullParts, " · ")
+
+	return selectItem{
+		Value:   d.id,
+		Label:   label,
+		Sub:     sub,
+		Search:  strings.Join([]string{name, protoLabel, modelID, rawVoice, sub}, " "),
+		Tooltip: full,
+	}
+}
+
+func searchableOptionLabel(options []selectItem, value string) string {
 	for _, opt := range options {
 		if opt.Value == value {
 			if opt.Label != "" {
@@ -1675,123 +1753,194 @@ func searchableOptionLabel(options []field.SelectOption, value string) string {
 			return opt.Value
 		}
 	}
-	return value
+	return ""
 }
 
-// searchableSelect keeps the configured value separate from the text used to
-// filter options. This lets model references show a friendly provider/model
-// label without changing the value saved to the config.
-func (w *Window) searchableSelect(sig *ui.Signal[string], options func() []field.SelectOption, placeholder func() string, emptyText func() string, width s.Length) {
-	opts := options()
-	query := ui.NewSignal(searchableOptionLabel(opts, sig.Peek()))
-	cb := ui.ComboboxBase(query)
-	ui.Watch(sig.Get, func(value, _ string) {
-		display := searchableOptionLabel(options(), value)
-		if query.Peek() != display {
-			query.Set(display)
+// searchableSelect renders a trigger button consistent with compactSelect and
+// opens a right-aligned, fixed-width searchable popover.
+func (w *Window) searchableSelect(
+	sig *ui.Signal[string],
+	options func() []selectItem,
+	placeholder func() string,
+	emptyText func() string,
+	width s.Length,
+	hasCustom ...func() bool,
+) {
+	open := ui.NewSignal(false)
+	query := ui.NewSignal("")
+	ui.Watch(open.Get, func(isOpen, _ bool) {
+		if !isOpen {
+			query.Set("")
 		}
 	})
-	tk := theme.TokensOf()
-	label := ""
-	if placeholder != nil {
-		label = placeholder()
+	var customCheck func() bool
+	if len(hasCustom) > 0 {
+		customCheck = hasCustom[0]
 	}
-	cb.Input.Placeholder(label).Label(func() string { return query.Get() }).FocusRing(false).Style(
-		s.Width(width), s.Height(tcControlHeight), s.Padding(0, 32, 0, 8), s.Radius(tk.BorderRadiusSM),
-		s.BorderWidth(1), s.BorderColor(tk.Border), s.Background(tk.BgContainer), s.FontSize(12.5),
-		s.TextColor(tk.Text), s.PlaceholderColor(tk.TextPlaceholder), s.Focused(s.BorderColor(tk.Primary)),
-	)
-	ui.Icon(lucide.ChevronDown()).Style(s.Position(s.Absolute), s.Right(8), s.Top(6), s.FontSize(14), s.TextColor(tk.TextSecondary)).
-		HitTest(func(float32, float32, ui.Rect) bool { return false })
-	cb.Popup(func(panel ui.Element) {
-		panel = layout.Configure(panel.Style(s.Padding(4), s.Radius(tk.BorderRadius), s.Overflow(s.Scroll), s.MaxHeight(260), s.Background(tk.BgElevated)), tk)
-		tk.Elevate(panel, theme.BoxShadowSecondary)
-		matches := func() []field.SelectOption {
-			q := strings.ToLower(strings.TrimSpace(cb.Filter()))
-			var shown []field.SelectOption
-			for _, opt := range options() {
-				text := strings.ToLower(opt.Label + " " + opt.Value)
-				if q == "" || strings.Contains(text, q) {
-					shown = append(shown, opt)
+
+	ui.Box().Style(s.Width(width), s.NoShrink(true)).Children(func() {
+		tk := theme.TokensOf()
+		trigger := ui.ButtonBase().Style(
+			s.Width(s.Fill), s.Height(tcControlHeight), s.Padding(0, 8, 0, 12), s.Radius(tk.BorderRadiusSM),
+			s.Background(tk.BgContainer), s.BorderWidth(1), s.BorderColor(tk.Border),
+			s.Align(s.Center), s.Gap(8), s.Cursor(s.CursorPointer),
+			s.Hover(s.BorderColor(tk.Primary)),
+		).OnClick(func() {
+			open.Set(!open.Peek())
+		})
+		trigger.Children(func() {
+			ui.Dynamic(func() {
+				tk := theme.TokensOf()
+				cur := sig.Get()
+				label := searchableOptionLabel(options(), cur)
+				if label != "" {
+					ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12.5), s.TextColor(tk.Text), s.SingleLine(true))
+				} else {
+					ph := ""
+					if placeholder != nil {
+						ph = placeholder()
+					}
+					ui.Text(ph).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12.5), s.TextColor(tk.TextPlaceholder), s.SingleLine(true))
 				}
-			}
-			return shown
-		}
-		panel.Children(func() {
-			ui.For(matches, func(opt field.SelectOption) string { return opt.Value }, func(opt field.SelectOption) {
-				display := opt.Label
-				if display == "" {
-					display = opt.Value
-				}
-				item := cb.Item(display).Label(display).Style(
-					s.Padding(8), s.Radius(tk.BorderRadiusSM), s.Cursor(s.CursorPointer), s.FontSize(12.5), s.TextColor(tk.Text),
-					s.Checked(s.Background(tk.FillSecondary)), s.Hover(s.Background(tk.FillTertiary)),
-				)
-				item.OnClick(func() {
-					sig.Set(opt.Value)
-					query.Set(display)
+				ui.Icon(lucide.ChevronDown()).Style(s.FontSize(13), s.TextColor(tk.TextTertiary), s.NoShrink(true))
+			})
+		})
+
+		triggerSize := trigger.Size()
+		ui.PopoverBase(trigger, open, func(panel ui.Element) {
+			tk := theme.TokensOf()
+			popW := max(triggerSize.Get().Width, float32(300))
+			panel.Style(
+				s.Width(popW), s.Padding(8), s.Radius(tk.BorderRadius),
+				s.Background(tk.BgElevated), s.TextColor(tk.Text), s.FontSize(tk.FontSize),
+			)
+			tk.Elevate(panel, theme.BoxShadowSecondary)
+			panel.Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+					field.SearchBar(query, field.SearchBarProps{
+						Placeholder: w.trNow(i18n.SettingsModelsSearchPlaceholder),
+						Size:        theme.Small,
+						Variant:     field.InputFilled,
+					})
+					layout.ScrollArea(layout.ScrollAreaProps{Fade: true}, func() {
+						ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+							ui.Dynamic(func() {
+								tk := theme.TokensOf()
+								cur := sig.Get()
+								q := strings.ToLower(strings.TrimSpace(query.Get()))
+								opts := options()
+								matched := 0
+								for _, opt := range opts {
+									opt := opt
+									display := opt.Label
+									if display == "" {
+										display = opt.Value
+									}
+									if q != "" {
+										hay := strings.ToLower(display + " " + opt.Sub + " " + opt.Search + " " + opt.Value)
+										if !strings.Contains(hay, q) {
+											continue
+										}
+									}
+									matched++
+									selected := opt.Value == cur
+									bg := s.Transparent
+									weight := 400
+									if selected {
+										bg = tk.FillTertiary
+										weight = 500
+									}
+									tip := opt.Tooltip
+									if tip == "" {
+										tip = display
+									}
+									row := ui.ButtonBase().Style(
+										s.Width(s.Fill), s.Padding(7, 8), s.Radius(6),
+										s.Align(s.Center), s.Justify(s.Start), s.Gap(8),
+										s.Cursor(s.CursorPointer), s.Background(bg),
+										s.Hover(s.Background(tk.FillTertiary)),
+									).OnClick(func() {
+										sig.Set(opt.Value)
+										open.Set(false)
+									})
+									row.Children(func() {
+										ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+											ui.Text(display).Style(
+												s.Width(s.Fill), s.SingleLine(true),
+												s.FontSize(12.5), s.FontWeight(weight), s.TextColor(tk.Text),
+											)
+											if opt.Sub != "" {
+												ui.Text(opt.Sub).Style(
+													s.Width(s.Fill), s.SingleLine(true),
+													s.FontSize(11), s.TextColor(tk.TextSecondary),
+												)
+											}
+										})
+										if selected {
+											ui.Icon(lucide.Check()).Style(s.FontSize(13), s.TextColor(tk.Primary), s.NoShrink(true))
+										}
+									})
+									overlay.Tooltip(row, tip, overlay.TooltipProps{})
+								}
+								empty := w.tr(i18n.SettingsModelsEmpty)
+								if emptyText != nil {
+									empty = emptyText()
+								}
+								if matched == 0 {
+									ui.Text(empty).Style(s.FontSize(12), s.TextColor(tk.TextTertiary), s.Padding(8))
+								} else if q == "" && customCheck != nil && !customCheck() {
+									ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tk.Split), s.Margin(4, 0))
+									ui.Text(empty).Style(s.FontSize(12), s.TextColor(tk.TextTertiary), s.Padding(4, 8))
+								}
+							})
+						})
+					}).Style(s.Width(s.Fill), s.MaxHeight(240))
 				})
 			})
-			if emptyText != nil {
-				ui.Show(func() bool { return len(matches()) == 0 }, func() {
-					cb.Empty(func() {
-						ui.Text(emptyText()).Style(s.FontSize(12), s.TextColor(tk.TextTertiary), s.Padding(8, 12))
-					})
-				})
-			}
-		})
-	}, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4, MatchWidth: true})
+		}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 4, SwallowOutside: true})
+	})
 }
 
-// allModelSelectOptions builds dropdown options from every provider's model list.
-func (w *Window) allModelSelectOptions(includeSystemKey i18n.Key, visionOnly bool) []field.SelectOption {
-	_ = w.providersRev.Get()
-	var opts []field.SelectOption
+// allModelSelectOptions builds dropdown options from configured LLM models.
+func (w *Window) allModelSelectOptions(includeSystemKey i18n.Key, visionOnly bool) []selectItem {
+	if w.modelsRev != nil {
+		_ = w.modelsRev.Get()
+	}
+	var opts []selectItem
 	if includeSystemKey != "" {
-		opts = append(opts, field.SelectOption{
-			Value: app.EngineSystem,
-			Label: w.tr(includeSystemKey),
+		lbl := w.tr(includeSystemKey)
+		opts = append(opts, selectItem{
+			Value:   app.EngineSystem,
+			Label:   lbl,
+			Tooltip: lbl,
 		})
 	}
-	for _, p := range w.providerDrafts {
-		_ = p.modelsRev.Get()
-		pName := strings.TrimSpace(p.name.Get())
-		if pName == "" {
-			pName = p.id
+	for _, d := range w.modelDrafts {
+		if d.kind.Get() != app.ModelKindLLM {
+			continue
 		}
-		for _, m := range p.models {
-			if visionOnly && !m.Vision {
-				continue
-			}
-			label := fmt.Sprintf("%s / %s", pName, m.ID)
-			opts = append(opts, field.SelectOption{
-				Value: app.ModelRef(p.id, m.ID),
-				Label: label,
-			})
+		if visionOnly && !d.vision.Get() {
+			continue
 		}
-	}
-	// If visionOnly yielded no models (besides optional system), fall back to listing all models.
-	if visionOnly {
-		minCount := 0
-		if includeSystemKey != "" {
-			minCount = 1
-		}
-		if len(opts) == minCount {
-			for _, p := range w.providerDrafts {
-				pName := strings.TrimSpace(p.name.Get())
-				if pName == "" {
-					pName = p.id
-				}
-				for _, m := range p.models {
-					opts = append(opts, field.SelectOption{
-						Value: app.ModelRef(p.id, m.ID),
-						Label: fmt.Sprintf("%s / %s", pName, m.ID),
-					})
-				}
-			}
-		}
+		opts = append(opts, w.modelSelectItem(d))
 	}
 	return opts
+}
+
+func (w *Window) hasCustomLLMModels(visionOnly bool) bool {
+	if w.modelsRev != nil {
+		_ = w.modelsRev.Get()
+	}
+	for _, d := range w.modelDrafts {
+		if d.kind.Get() != app.ModelKindLLM {
+			continue
+		}
+		if visionOnly && !d.vision.Get() {
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 func (w *Window) generalSection() {
@@ -1835,295 +1984,6 @@ func (w *Window) generalSection() {
 	})
 }
 
-func (w *Window) providersSection() {
-	// Unified Providers & Models list (starts empty until the user adds providers).
-	ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.End)).Children(func() {
-			w.ghostAction(lucide.Plus(), i18n.SettingsProviderAdd, true, 0, func() {
-				w.providerDrafts = append(w.providerDrafts, w.newProviderDraft())
-				w.providersErr.Set("")
-				w.win.Update(func() { w.providersRev.Set(w.providersRev.Peek() + 1) })
-			})
-		})
-
-		ui.DynamicOn(w.providersRev.Get, func(_ int) {
-			if len(w.providerDrafts) == 0 {
-				w.settingsCard(func() {
-					tk := theme.TokensOf()
-					ui.Column().Style(s.Width(s.Fill), s.Padding(32, 24), s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.Icon(lucide.Sparkles()).Style(s.FontSize(22), s.TextColor(tk.TextTertiary))
-						ui.Text(func() string { return w.tr(i18n.SettingsProvidersEmptyTitle) }).Style(
-							s.FontSize(14), s.FontWeight(600), s.TextColor(tk.Text), s.Margin(4, 0, 0, 0),
-						)
-						ui.Text(func() string { return w.tr(i18n.SettingsProvidersEmpty) }).Style(
-							s.FontSize(12), s.TextColor(tk.TextSecondary),
-						)
-						ui.Box().Style(s.Margin(8, 0, 0, 0)).Children(func() {
-							w.accentButton(lucide.Plus(), i18n.SettingsProviderAdd, func() {
-								w.providerDrafts = append(w.providerDrafts, w.newProviderDraft())
-								w.providersErr.Set("")
-								w.win.Update(func() { w.providersRev.Set(w.providersRev.Peek() + 1) })
-							})
-						})
-					})
-				})
-				return
-			}
-			for _, draft := range w.providerDrafts {
-				w.providerCard(draft)
-			}
-		})
-
-		w.cardFooter(i18n.SettingsProviderHint)
-		ui.Show(func() bool { return w.providersErr.Get() != "" }, func() {
-			ui.Text(w.providersErr).Style(s.FontSize(12), s.TextColor(theme.TokensOf().TextSecondary))
-		})
-	})
-}
-
-func (w *Window) providerCard(draft *providerDraft) {
-	w.settingsCard(func() {
-		clampRunes(draft.name, maxProviderNameLen)
-		clampRunes(draft.baseURL, maxBaseURLLen)
-		clearKeyOnEndpointChange(draft.baseURL, draft.apiKey)
-		clampRunes(draft.newModelID, maxModelIDLen)
-
-		// Row 1: Provider Name + API Type dropdown + quiet delete icon.
-		ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Align(s.Center), s.Gap(12)).Children(func() {
-			ui.Box().Style(s.Grow(1), s.MinWidth(140)).Children(func() {
-				ui.Dynamic(func() {
-					_ = w.tr(i18n.SettingsProviderName)
-					field.Input(draft.name, field.InputProps{
-						Placeholder: w.trNow(i18n.SettingsProviderNamePlaceholder),
-						Size:        theme.Small,
-					}).Style(s.Width(s.Fill))
-				})
-			})
-			w.segmentedSelect(draft.providerType, []selectOption{
-				{app.ProviderOpenAI, i18n.SettingsProviderOpenAI},
-				{app.ProviderResponses, i18n.SettingsProviderResponses},
-			}, 0)
-			action.ActionIcon(lucide.Trash2(), action.ActionIconProps{
-				Size:  theme.Small,
-				Title: w.trNow(i18n.SettingsProviderDelete),
-			}).OnClick(func() {
-				next := make([]*providerDraft, 0, len(w.providerDrafts)-1)
-				for _, d := range w.providerDrafts {
-					if d != draft {
-						next = append(next, d)
-					}
-				}
-				w.providerDrafts = next
-				w.providersErr.Set("")
-				w.win.Update(func() { w.providersRev.Set(w.providersRev.Peek() + 1) })
-			})
-		})
-		w.cardDivider()
-
-		// Row 2: Base URL (aligned tcFormLabelWidth label).
-		ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Align(s.Center), s.Gap(16)).Children(func() {
-			ui.Text(func() string { return w.tr(i18n.SettingsBaseURL) }).Style(
-				s.FontSize(13), s.FontWeight(500), s.TextColor(theme.TokensOf().Text), s.Width(tcFormLabelWidth), s.NoShrink(true), s.SingleLine(true),
-			)
-			ui.Box().Style(s.Grow(1), s.MinWidth(200)).Children(func() {
-				ui.Dynamic(func() {
-					_ = w.tr(i18n.SettingsBaseURL)
-					field.Input(draft.baseURL, field.InputProps{
-						Placeholder: app.DefaultBaseURL,
-						Size:        theme.Small,
-					}).Style(s.Width(s.Fill))
-				})
-			})
-		})
-		w.cardDivider()
-
-		// Credentials are masked in the editor and encrypted when saving config.json.
-		ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Align(s.Center), s.Gap(16)).Children(func() {
-			ui.Text(func() string { return w.tr(i18n.SettingsEngineKey) }).Style(
-				s.FontSize(13), s.FontWeight(500), s.TextColor(theme.TokensOf().Text), s.Width(tcFormLabelWidth), s.NoShrink(true), s.SingleLine(true),
-			)
-			ui.Box().Style(s.Grow(1), s.MinWidth(180)).Children(func() {
-				ui.Dynamic(func() {
-					ph := w.tr(i18n.SettingsEngineKeyPlaceholder)
-					field.InputPassword(draft.apiKey, field.InputProps{
-						Placeholder: ph,
-						Prefix:      lucide.KeyRound(),
-						Size:        theme.Small,
-					}).Style(s.Width(s.Fill))
-				})
-			})
-		})
-		w.cardDivider()
-
-		// Row 4: Models — compact single-row dropdown selector + borderless Fetch action.
-		ui.Column().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(8)).Children(func() {
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(16)).Children(func() {
-				ui.Text(func() string { return w.tr(i18n.SettingsProviderModels) }).Style(
-					s.FontSize(13), s.FontWeight(500), s.TextColor(theme.TokensOf().Text), s.Width(tcFormLabelWidth), s.NoShrink(true), s.SingleLine(true),
-				)
-				ui.Box().Style(s.Grow(1), s.MinWidth(160)).Children(func() {
-					tk := theme.TokensOf()
-					trigger := ui.ButtonBase().Style(
-						s.Width(s.Fill), s.Height(tcControlHeight), s.Padding(0, 8, 0, 12), s.Radius(tk.BorderRadiusSM),
-						s.Background(tk.BgContainer), s.BorderWidth(1), s.BorderColor(tk.Border),
-						s.Align(s.Center), s.Gap(8), s.Cursor(s.CursorPointer),
-						s.Hover(s.BorderColor(tk.Primary)),
-					)
-					trigger.Children(func() {
-						ui.Dynamic(func() {
-							_ = draft.modelsRev.Get()
-							tk := theme.TokensOf()
-							count := len(draft.models)
-							switch count {
-							case 0:
-								ui.Text(func() string { return w.tr(i18n.SettingsModelsSelectPlaceholder) }).Style(
-									s.Grow(1), s.FontSize(12), s.TextColor(tk.TextPlaceholder), s.SingleLine(true),
-								)
-							case 1:
-								lbl := draft.models[0].DisplayName
-								if lbl == "" {
-									lbl = draft.models[0].ID
-								}
-								ui.Text(lbl).Style(s.Grow(1), s.FontSize(12), s.TextColor(tk.Text), s.SingleLine(true))
-							default:
-								ui.Text(fmt.Sprintf(w.tr(i18n.SettingsModelsSelectedCount), count)).Style(
-									s.Grow(1), s.FontSize(12), s.TextColor(tk.Text), s.SingleLine(true),
-								)
-							}
-							ui.Icon(lucide.ChevronDown()).Style(s.FontSize(13), s.TextColor(tk.TextTertiary), s.NoShrink(true))
-						})
-					})
-
-					overlay.Popover(trigger, draft.modelsOpen, overlay.PopoverProps{
-						Placement: overlay.Bottom,
-						Style:     s.Of(s.Width(340), s.Padding(12)),
-					}, func() {
-						ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-							// Search filter inside popover.
-							field.SearchBar(draft.modelSearch, field.SearchBarProps{
-								Placeholder: w.trNow(i18n.SettingsModelsSearchPlaceholder),
-								Size:        theme.Small,
-								Variant:     field.InputFilled,
-							})
-
-							// Scrollable model checklist.
-							layout.ScrollArea(layout.ScrollAreaProps{Fade: true}, func() {
-								ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
-									ui.Dynamic(func() {
-										_ = draft.modelsRev.Get()
-										q := strings.ToLower(strings.TrimSpace(draft.modelSearch.Get()))
-										tk := theme.TokensOf()
-										selectedSet := make(map[string]bool, len(draft.models))
-										for _, sm := range draft.models {
-											selectedSet[sm.ID] = true
-										}
-										if len(draft.catalog) == 0 {
-											ui.Text(func() string { return w.tr(i18n.SettingsNoModels) }).Style(
-												s.FontSize(12), s.TextColor(tk.TextTertiary), s.Padding(12, 8),
-											)
-											return
-										}
-										for _, m := range draft.catalog {
-											m := m
-											lbl := m.DisplayName
-											if lbl == "" {
-												lbl = m.ID
-											}
-											if q != "" && !strings.Contains(strings.ToLower(m.ID), q) && !strings.Contains(strings.ToLower(lbl), q) {
-												continue
-											}
-											checked := selectedSet[m.ID]
-											row := ui.ButtonBase().Style(
-												s.Width(s.Fill), s.Padding(8), s.Radius(6),
-												s.Align(s.Center), s.Justify(s.Start), s.Gap(8),
-												s.Cursor(s.CursorPointer),
-												s.Hover(s.Background(tk.FillTertiary)),
-											).OnClick(func() {
-												w.toggleProviderModel(draft, m)
-											})
-											row.Children(func() {
-												boxBg := s.Transparent
-												boxBorder := tk.Border
-												if checked {
-													boxBg = tk.Primary
-													boxBorder = tk.Primary
-												}
-												ui.Box().Style(
-													s.Width(15), s.Height(15), s.Radius(4),
-													s.Background(boxBg), s.BorderWidth(1), s.BorderColor(boxBorder),
-													s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-												).Children(func() {
-													if checked {
-														ui.Icon(lucide.Check()).Style(s.FontSize(10), s.TextColor(s.RGB(255, 255, 255)))
-													}
-												})
-												ui.Text(lbl).Style(s.Grow(1), s.FontSize(12), s.TextColor(tk.Text), s.SingleLine(true))
-												if m.Vision {
-													ui.Icon(lucide.Eye()).Style(s.FontSize(12), s.TextColor(tk.TextTertiary), s.NoShrink(true))
-												}
-												if m.Reasoning {
-													ui.Icon(lucide.Sparkles()).Style(s.FontSize(11), s.TextColor(tk.TextTertiary), s.NoShrink(true))
-												}
-											})
-										}
-									})
-								})
-							}).Style(s.Width(s.Fill), s.MaxHeight(220))
-
-							// Manual model ID add row at bottom of popover.
-							ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(theme.TokensOf().Split))
-							ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-								ui.Box().Style(s.Grow(1), s.MinWidth(120)).Children(func() {
-									field.Input(draft.newModelID, field.InputProps{
-										Placeholder: w.trNow(i18n.SettingsProviderModelPlaceholder),
-										Size:        theme.Small,
-										OnSubmit:    func(string) { w.addManualModel(draft) },
-									}).Style(s.Width(s.Fill))
-								})
-								w.ghostAction(lucide.Plus(), i18n.SettingsProviderModelAdd, true, 0, func() {
-									w.addManualModel(draft)
-								})
-							})
-						})
-					})
-				})
-
-				tk := theme.TokensOf()
-				b := ui.ButtonBase().Style(
-					s.Height(tcControlHeight), s.Padding(0, 8), s.Radius(6), s.Gap(4),
-					s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-					s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.TextColor(tk.TextSecondary),
-					s.Hover(s.Background(tk.FillTertiary), s.TextColor(tk.Text)),
-					s.Pressed(s.Background(tk.FillSecondary)),
-				)
-				b.Disabled(draft.fetching).OnClick(func() { w.fetchProviderModels(draft) })
-				b.Children(func() {
-					ui.Show(func() bool { return draft.fetchLoader.Get() != loader.StateIdle }, func() {
-						loader.View(draft.fetchLoader, loader.Props{
-							Size:    15,
-							Surface: buttonSurfaceRGB,
-						})
-					})
-					ui.Show(func() bool { return draft.fetchLoader.Get() == loader.StateIdle }, func() {
-						ui.Icon(lucide.RefreshCw()).Style(s.FontSize(13))
-					})
-					ui.Text(func() string {
-						if draft.fetching.Get() {
-							return w.tr(i18n.SettingsDetecting)
-						}
-						return w.tr(i18n.SettingsDetectModels)
-					}).Style(s.FontSize(12), s.FontWeight(500), s.SingleLine(true))
-				})
-			})
-			ui.Show(func() bool { return draft.fetchStatus.Get() != "" }, func() {
-				ui.Text(draft.fetchStatus).Style(s.FontSize(11.5), s.TextColor(theme.TokensOf().TextSecondary), s.Padding(0, 0, 0, tcFormLabelWidth+16))
-			})
-		})
-		w.cardDivider()
-		w.providerTest(draft)
-	})
-}
-
 var translationLanguages = []selectOption{
 	{app.LanguageZhCN, i18n.SettingsTargetZhCN},
 	{app.LanguageZhTW, i18n.SettingsTargetZhTW},
@@ -2164,12 +2024,13 @@ func (w *Window) ocrSection() {
 				})
 				w.searchableSelect(
 					w.ocrEngine,
-					func() []field.SelectOption {
+					func() []selectItem {
 						return w.allModelSelectOptions(i18n.SettingsOCRSystem, true)
 					},
 					func() string { return w.tr(i18n.SettingsOCREngine) },
-					func() string { return w.tr(i18n.SettingsNoModels) },
+					func() string { return w.tr(i18n.SettingsModelsEmpty) },
 					s.Px(240),
+					func() bool { return w.hasCustomLLMModels(true) },
 				)
 			})
 		})
@@ -2300,217 +2161,6 @@ func shortcutLabelKey(fieldID app.ShortcutField) i18n.Key {
 	default:
 		return i18n.SettingsShortcuts
 	}
-}
-
-func (w *Window) resetProviderDrafts(providers []app.AIProvider) {
-	drafts := make([]*providerDraft, 0, len(providers))
-	for _, p := range providers {
-		modelsCopy := append([]app.ProviderModel(nil), p.Models...)
-		drafts = append(drafts, &providerDraft{
-			id:           p.ID,
-			keyRef:       p.KeyRef,
-			name:         ui.NewSignal(p.Name),
-			providerType: ui.NewSignal(p.Type),
-			baseURL:      ui.NewSignal(p.BaseURL),
-			apiKey:       ui.NewSignal(p.APIKey),
-			models:       modelsCopy,
-			catalog:      append([]app.ProviderModel(nil), modelsCopy...),
-			modelsRev:    ui.NewSignal(0),
-			modelsOpen:   ui.NewSignal(false),
-			modelSearch:  ui.NewSignal(""),
-			newModelID:   ui.NewSignal(""),
-			fetching:     ui.NewSignal(false),
-			fetchLoader:  ui.NewSignal(loader.StateIdle),
-			fetchStatus:  ui.NewSignal(""),
-		})
-	}
-	w.providerDrafts = drafts
-	if w.providersRev != nil {
-		w.providersRev.Set(w.providersRev.Peek() + 1)
-	}
-}
-
-func (w *Window) nextProviderID() string {
-	used := make(map[string]bool)
-	// A removed provider can still be referenced by an unavailable translation row.
-	if w.translationModels != nil {
-		for _, row := range w.translationModels.Peek() {
-			id, _, _ := app.ParseModelRef(row.ref)
-			used[id] = true
-		}
-	}
-	for _, draft := range w.providerDrafts {
-		used[draft.id] = true
-	}
-	for {
-		w.providerSeq++
-		id := fmt.Sprintf("provider-%d", w.providerSeq)
-		if !used[id] {
-			return id
-		}
-	}
-}
-
-func (w *Window) newProviderDraft() *providerDraft {
-	id := w.nextProviderID()
-	return &providerDraft{
-		id:           id,
-		name:         ui.NewSignal(""),
-		providerType: ui.NewSignal(app.ProviderOpenAI),
-		baseURL:      ui.NewSignal(app.DefaultBaseURL),
-		apiKey:       ui.NewSignal(""),
-		models:       nil,
-		catalog:      nil,
-		modelsRev:    ui.NewSignal(0),
-		modelsOpen:   ui.NewSignal(false),
-		modelSearch:  ui.NewSignal(""),
-		newModelID:   ui.NewSignal(""),
-		fetching:     ui.NewSignal(false),
-		fetchLoader:  ui.NewSignal(loader.StateIdle),
-		fetchStatus:  ui.NewSignal(""),
-	}
-}
-
-func (w *Window) toggleProviderModel(draft *providerDraft, m app.ProviderModel) {
-	if draft == nil {
-		return
-	}
-	found := -1
-	for i, existing := range draft.models {
-		if existing.ID == m.ID {
-			found = i
-			break
-		}
-	}
-	if found >= 0 {
-		draft.models = append(draft.models[:found], draft.models[found+1:]...)
-	} else {
-		draft.models = append(draft.models, m)
-	}
-	w.win.Update(func() {
-		draft.modelsRev.Set(draft.modelsRev.Peek() + 1)
-	})
-}
-
-func (w *Window) addManualModel(draft *providerDraft) {
-	if draft == nil {
-		return
-	}
-	id := strings.TrimSpace(draft.newModelID.Peek())
-	if id == "" {
-		return
-	}
-	pm := app.ProviderModel{ID: id}
-	inCatalog := false
-	for _, c := range draft.catalog {
-		if c.ID == id {
-			inCatalog = true
-			pm = c
-			break
-		}
-	}
-	if !inCatalog {
-		draft.catalog = append(draft.catalog, pm)
-	}
-	inSelected := false
-	for _, existing := range draft.models {
-		if existing.ID == id {
-			inSelected = true
-			break
-		}
-	}
-	if !inSelected {
-		draft.models = append(draft.models, pm)
-	}
-	w.win.Update(func() {
-		draft.newModelID.Set("")
-		draft.modelsRev.Set(draft.modelsRev.Peek() + 1)
-	})
-}
-
-func (w *Window) fetchProviderModels(draft *providerDraft) {
-	if draft == nil {
-		return
-	}
-	discover := w.cb.DiscoverProviderModels
-	if discover == nil && w.cb.DiscoverModels != nil {
-		discover = func(ctx context.Context, baseURL, _ string) ([]ai.Model, error) {
-			return w.cb.DiscoverModels(ctx, baseURL)
-		}
-	}
-	if discover == nil {
-		return
-	}
-	w.cancelRunning()
-	ctx, cancel := context.WithTimeout(w.ctx, 6*time.Second)
-	w.trackCancel(cancel)
-	baseURL := strings.TrimSpace(draft.baseURL.Peek())
-	apiKey := strings.TrimSpace(draft.apiKey.Peek())
-	w.win.Update(func() {
-		draft.fetching.Set(true)
-		draft.fetchLoader.Set(loader.StateWorking)
-		draft.fetchStatus.Set("")
-		w.saveStatus.Set("")
-		w.saveIsError.Set(false)
-	})
-	go func() {
-		defer cancel()
-		started := time.Now()
-		models, err := discover(ctx, baseURL, apiKey)
-		if ctx.Err() != nil {
-			w.win.Update(func() {
-				draft.fetching.Set(false)
-				draft.fetchLoader.Set(loader.StateIdle)
-			})
-			return
-		}
-		if elapsed := time.Since(started); elapsed < 250*time.Millisecond {
-			time.Sleep(250*time.Millisecond - elapsed)
-		}
-		w.win.Update(func() {
-			draft.fetching.Set(false)
-			if err != nil {
-				draft.fetchLoader.Set(loader.StateIdle)
-				draft.fetchStatus.Set(w.trNow(i18n.SettingsDetectFailed))
-				return
-			}
-			if len(models) == 0 {
-				draft.fetchLoader.Set(loader.StateDone)
-				draft.fetchStatus.Set(w.trNow(i18n.SettingsNoModels))
-				return
-			}
-			catByID := make(map[string]int, len(draft.catalog))
-			for idx, m := range draft.catalog {
-				catByID[m.ID] = idx
-			}
-			selByID := make(map[string]int, len(draft.models))
-			for idx, m := range draft.models {
-				selByID[m.ID] = idx
-			}
-			for _, m := range models {
-				pm := app.ProviderModel{
-					ID:          m.Name,
-					DisplayName: m.DisplayName,
-					Vision:      m.Vision,
-					Reasoning:   m.Reasoning,
-					ToolCall:    m.ToolCall,
-				}
-				if idx, ok := catByID[m.Name]; ok {
-					draft.catalog[idx] = pm
-				} else {
-					catByID[m.Name] = len(draft.catalog)
-					draft.catalog = append(draft.catalog, pm)
-				}
-				if idx, ok := selByID[m.Name]; ok {
-					draft.models[idx] = pm
-				}
-			}
-			draft.fetchLoader.Set(loader.StateDone)
-			draft.fetchStatus.Set(fmt.Sprintf(w.trNow(i18n.SettingsDetectedCount), len(models)))
-			draft.modelsRev.Set(draft.modelsRev.Peek() + 1)
-			draft.modelsOpen.Set(true)
-		})
-	}()
 }
 
 func (w *Window) resetActionDrafts(custom []ai.Action) {
@@ -3127,47 +2777,36 @@ func (w *Window) save(silent bool) {
 		return
 	}
 
-	providers := make([]app.AIProvider, 0, len(w.providerDrafts))
-	for _, draft := range w.providerDrafts {
+	models := make([]app.ModelConfig, 0, len(w.modelDrafts))
+	for _, draft := range w.modelDrafts {
 		name := strings.TrimSpace(draft.name.Peek())
 		if name == "" {
 			if silent {
 				return
 			}
-			w.win.Update(func() {
-				w.providersErr.Set(w.trNow(i18n.SettingsProviderErrorName))
+			w.runUI(func() {
+				w.modelsErr.Set(w.trNow(i18n.SettingsProviderErrorName))
 				w.setStatus(w.trNow(i18n.SettingsProviderErrorName), true)
 			})
 			return
 		}
-		pType := strings.TrimSpace(draft.providerType.Peek())
-		if pType != app.ProviderResponses {
-			pType = app.ProviderOpenAI
-		}
-		providers = append(providers, app.AIProvider{
-			ID:      draft.id,
-			KeyRef:  draft.keyRef,
-			Name:    name,
-			Type:    pType,
-			BaseURL: strings.TrimSpace(draft.baseURL.Peek()),
-			APIKey:  strings.TrimSpace(draft.apiKey.Peek()),
-			Models:  append([]app.ProviderModel(nil), draft.models...),
-		})
+		models = append(models, draft.config())
 	}
 
 	var baseURL, providerType, primaryModel string
-	if len(providers) > 0 {
-		baseURL = providers[0].BaseURL
-		providerType = providers[0].Type
-		if len(providers[0].Models) > 0 {
-			primaryModel = providers[0].Models[0].ID
+	for _, m := range models {
+		if m.IsLLM() {
+			baseURL = m.BaseURL
+			providerType = m.Protocol
+			primaryModel = m.Model
+			break
 		}
 	}
 	cfg := app.Config{
 		BaseURL:            baseURL,
 		Provider:           providerType,
 		Model:              primaryModel,
-		Providers:          providers,
+		Models:             models,
 		DefaultTextModel:   strings.TrimSpace(w.defaultTextModel.Peek()),
 		DefaultVisionModel: strings.TrimSpace(w.defaultVisionModel.Peek()),
 		TranslationModels:  w.selectedTranslationModels(),
@@ -3291,7 +2930,7 @@ func (w *Window) save(silent bool) {
 		}
 		w.shortcutErr.Set("")
 		w.actionsErr.Set("")
-		w.providersErr.Set("")
+		w.modelsErr.Set("")
 		w.setStatus(w.trNow(i18n.SettingsSaved), false)
 		w.win.SetTitle(w.trNow(i18n.SettingsTitle))
 	})

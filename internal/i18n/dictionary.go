@@ -95,16 +95,6 @@ const (
 	SettingsUpload             Key = "settings.upload"
 	SettingsUploadEnable       Key = "settings.upload.enable"
 	SettingsUploadDesc         Key = "settings.upload.description"
-	SettingsUploadScript       Key = "settings.upload.script"
-	SettingsUploadExample      Key = "settings.upload.example"
-	SettingsUploadCheck        Key = "settings.upload.check"
-	SettingsUploadHint         Key = "settings.upload.hint"
-	SettingsUploadChecked      Key = "settings.upload.checked"
-	SettingsUploadInvalid      Key = "settings.upload.invalid"
-	SettingsUploadRunError     Key = "settings.upload.runError"
-	SettingsUploadRequestError Key = "settings.upload.requestError"
-	SettingsUploadProvider     Key = "settings.upload.provider"
-	SettingsUploadCustom       Key = "settings.upload.custom"
 	SettingsUploadEndpoint     Key = "settings.upload.endpoint"
 	SettingsUploadEndpointHint Key = "settings.upload.endpointHint"
 	SettingsUploadBucket       Key = "settings.upload.bucket"
@@ -606,6 +596,30 @@ const (
 	SettingsProviderHint                Key = "settings.provider.hint"
 	SettingsProvidersEmpty              Key = "settings.providers.empty"
 	SettingsProvidersEmptyTitle         Key = "settings.providers.empty.title"
+	SettingsModelKind                   Key = "settings.model.kind"
+	SettingsModelKindAll                Key = "settings.model.kind.all"
+	SettingsModelKindLLM                Key = "settings.model.kind.llm"
+	SettingsModelKindTTS                Key = "settings.model.kind.tts"
+	SettingsModelProtocol               Key = "settings.model.protocol"
+	SettingsModelCopy                   Key = "settings.model.copy"
+	SettingsModelCopySuffix             Key = "settings.model.copy.suffix"
+	SettingsModelAddLLM                 Key = "settings.model.add.llm"
+	SettingsModelAddTTS                 Key = "settings.model.add.tts"
+	SettingsModelManage                 Key = "settings.model.manage"
+	SettingsModelEdit                   Key = "settings.model.edit"
+	SettingsModelID                     Key = "settings.model.id"
+	SettingsModelErrorID                Key = "settings.model.error.id"
+	SettingsModelColName                Key = "settings.model.col.name"
+	SettingsModelColKind                Key = "settings.model.col.kind"
+	SettingsModelColProvider            Key = "settings.model.col.provider"
+	SettingsModelColID                  Key = "settings.model.col.id"
+	SettingsModelColDefault             Key = "settings.model.col.default"
+	SettingsModelEditBtn                Key = "settings.model.btn.edit"
+	SettingsModelCopyBtn                Key = "settings.model.btn.copy"
+	SettingsModelSetDefault             Key = "settings.model.btn.setDefault"
+	SettingsModelConfirm                Key = "settings.model.btn.confirm"
+	SettingsModelAPIFormat              Key = "settings.model.apiFormat"
+	SettingsModelDeleteConfirm          Key = "settings.model.deleteConfirm"
 	SettingsTranslateHeroDesc           Key = "settings.translate.heroDesc"
 	SettingsOCRHeroDesc                 Key = "settings.ocr.heroDesc"
 	SettingsActionsEmpty                Key = "settings.actions.empty"
@@ -617,6 +631,7 @@ const (
 	SettingsModelsSelectPlaceholder     Key = "settings.models.selectPlaceholder"
 	SettingsModelsSelectedCount         Key = "settings.models.selectedCount"
 	SettingsModelsSearchPlaceholder     Key = "settings.models.searchPlaceholder"
+	SettingsModelsEmpty                 Key = "settings.models.empty"
 	SettingsTranslate                   Key = "settings.translate"
 	SettingsTranslateEngine             Key = "settings.translate.engine"
 	SettingsTranslateEngineDesc         Key = "settings.translate.engine.desc"
@@ -636,13 +651,18 @@ const (
 	SettingsCaptureHints                Key = "settings.capture.hints"
 	SettingsSpeech                      Key = "settings.speech"
 	SettingsSpeechService               Key = "settings.speech.service"
+	SettingsSpeechDescSystem            Key = "settings.speech.desc.system"
+	SettingsSpeechDescEdge              Key = "settings.speech.desc.edge"
 	SettingsSpeechHint                  Key = "settings.speech.hint"
-	SettingsSpeechCustom                Key = "settings.speech.custom"
-	SettingsSpeechScript                Key = "settings.speech.script"
 	SettingsSpeechInvalid               Key = "settings.speech.invalid"
 	SettingsSpeechVoice                 Key = "settings.speech.voice"
+	SettingsSpeechVoiceID               Key = "settings.speech.voiceId"
+	SettingsSpeechPreviewRate           Key = "settings.speech.previewRate"
 	SettingsSpeechModel                 Key = "settings.speech.model"
 	SettingsSpeechVolc                  Key = "settings.speech.volc"
+	SettingsSpeechStreamFormat          Key = "settings.speech.streamFormat"
+	SettingsSpeechStreamSSE             Key = "settings.speech.streamFormat.sse"
+	SettingsSpeechStreamRawPCM          Key = "settings.speech.streamFormat.audio"
 	SettingsSpeechSelect                Key = "settings.speech.select"
 	SettingsSpeechSelectVoice           Key = "settings.speech.selectVoice"
 	SettingsSpeechAppIDPlaceholder      Key = "settings.speech.appId.placeholder"
@@ -695,9 +715,7 @@ var allKeys = []Key{
 	TrayPreferences, TrayPermissions, TrayClosePins, TrayQuit,
 	ToastOCRCopied, TrayStatusNoText, TrayStatusImageCopied, TrayStatusImageSaved, TrayStatusActionFailed,
 	ToastImageUploaded, ToastUploadFailed, ToastUploadTimeout, ToastUploadOnly, ToastCopyUploadFailed, ToastCopyUploadTimeout, ActionUpload,
-	SettingsUpload, SettingsUploadEnable, SettingsUploadDesc, SettingsUploadScript, SettingsUploadExample, SettingsUploadCheck, SettingsUploadHint,
-	SettingsUploadChecked, SettingsUploadInvalid, SettingsUploadRunError, SettingsUploadRequestError,
-	SettingsUploadProvider, SettingsUploadCustom, SettingsUploadEndpoint, SettingsUploadEndpointHint,
+	SettingsUpload, SettingsUploadEnable, SettingsUploadDesc, SettingsUploadEndpoint, SettingsUploadEndpointHint,
 	SettingsUploadBucket, SettingsUploadBucketName, SettingsUploadPrefix, SettingsUploadPrefixHint, SettingsUploadOptional,
 	SettingsUploadRegion, SettingsUploadRegionHint, SettingsUploadPath, SettingsUploadS3Invalid, SettingsUploadS3Required,
 	ToolSelect, ToolRect, ToolEllipse, ToolArrow, ToolLine, ToolPolyline, ToolBrush, ToolText, ToolMosaic, ToolAutoMosaic, ToolMagnifier, ToolWatermark, ToolBlur, ToolErase, ToolBackdrop,
@@ -787,17 +805,22 @@ var allKeys = []Key{
 	SettingsProviders, SettingsProviderAdd, SettingsProviderDelete, SettingsProviderName, SettingsProviderNamePlaceholder,
 	SettingsProviderModels, SettingsProviderModelAdd, SettingsProviderModelPlaceholder, SettingsProviderModelVision,
 	SettingsProviderErrorName, SettingsProviderHint, SettingsProvidersEmpty, SettingsProvidersEmptyTitle,
+	SettingsModelKind, SettingsModelKindAll, SettingsModelKindLLM, SettingsModelKindTTS, SettingsModelProtocol,
+	SettingsModelCopy, SettingsModelCopySuffix, SettingsModelAddLLM, SettingsModelAddTTS, SettingsModelManage, SettingsModelEdit,
+	SettingsModelID, SettingsModelErrorID,
+	SettingsModelColName, SettingsModelColKind, SettingsModelColProvider, SettingsModelColID, SettingsModelColDefault,
+	SettingsModelEditBtn, SettingsModelCopyBtn, SettingsModelSetDefault, SettingsModelConfirm, SettingsModelAPIFormat, SettingsModelDeleteConfirm,
 	SettingsTranslate, SettingsTranslateEngine, SettingsTranslateEngineDesc, SettingsTranslateSystem, SettingsTranslateHint, SettingsTranslateHeroDesc,
 	SettingsOCR, SettingsOCREngine, SettingsOCREngineDesc, SettingsOCRSystem, SettingsOCRHint, SettingsOCRHeroDesc,
 	SettingsCapture, SettingsPin, SettingsOutput,
 	SettingsCaptureDisplay, SettingsCaptureBorder, SettingsCaptureMask, SettingsCaptureAnchors, SettingsCaptureCrosshair, SettingsCaptureHints,
-	SettingsSpeech, SettingsSpeechService, SettingsSpeechHint, SettingsSpeechCustom, SettingsSpeechScript, SettingsSpeechInvalid, SettingsSpeechVoice, SettingsSpeechModel, SettingsSpeechVolc, SettingsVoiceZH, SettingsVoiceEN, SettingsRate, SettingsPitch, SettingsVolume,
+	SettingsSpeech, SettingsSpeechService, SettingsSpeechDescSystem, SettingsSpeechDescEdge, SettingsSpeechHint, SettingsSpeechInvalid, SettingsSpeechVoice, SettingsSpeechVoiceID, SettingsSpeechPreviewRate, SettingsSpeechModel, SettingsSpeechVolc, SettingsSpeechStreamFormat, SettingsSpeechStreamSSE, SettingsSpeechStreamRawPCM, SettingsVoiceZH, SettingsVoiceEN, SettingsRate, SettingsPitch, SettingsVolume,
 	SettingsSpeechSelect, SettingsSpeechSelectVoice, SettingsSpeechAppIDPlaceholder, SettingsSpeechTokenPlaceholder,
 	SettingsTemplateInvalid, SettingsTemplates, SettingsTemplateName, SettingsTemplateGradient, SettingsTemplateColors,
 	SettingsTemplatePadding, SettingsTemplateRadius, SettingsTemplateBlur, SettingsTemplateOffset, SettingsTemplateShadow, SettingsTemplateReset,
 	SettingsActionsEmpty, SettingsShortcutsReset,
 	SettingsAppearance, SettingsAppearanceSystem, SettingsAppearanceLight, SettingsAppearanceDark,
-	SettingsModelsSelectPlaceholder, SettingsModelsSelectedCount, SettingsModelsSearchPlaceholder,
+	SettingsModelsSelectPlaceholder, SettingsModelsSelectedCount, SettingsModelsSearchPlaceholder, SettingsModelsEmpty,
 	ErrorSelectionCanceled, ErrorSelectionTimedOut, ErrorSelectionFailed, ErrorSelectionPermission, ErrorTranslateEmpty, ErrorTranslateFailed,
 }
 
@@ -888,17 +911,7 @@ var dictionaries = map[Locale]map[Key]string{
 		ActionUpload:               "复制并上传",
 		SettingsUpload:             "图片上传",
 		SettingsUploadEnable:       "启用图片上传",
-		SettingsUploadDesc:         "在截图工具栏显示「复制并上传」。普通复制不会上传图片。",
-		SettingsUploadScript:       "上传脚本 · JavaScript",
-		SettingsUploadExample:      "填入示例",
-		SettingsUploadCheck:        "检查脚本",
-		SettingsUploadHint:         "检查使用模拟数据，不会发送图片。上传地址、请求格式和成功条件由脚本决定。",
-		SettingsUploadChecked:      "脚本检查通过 · %s",
-		SettingsUploadInvalid:      "请检查图片上传脚本，需导出 upload(image) 函数。",
-		SettingsUploadRunError:     "模拟执行失败。请检查脚本并返回 { ok: true } 或 { ok: false }。",
-		SettingsUploadRequestError: "请用 http.request 发送一张图片，检查地址和请求格式。",
-		SettingsUploadProvider:     "上传渠道",
-		SettingsUploadCustom:       "自定义（moejs）",
+		SettingsUploadDesc:         "在截图工具栏显示「复制并上传」，上传到 S3 兼容存储。普通复制不会上传图片。",
 		SettingsUploadEndpoint:     "接口地址",
 		SettingsUploadEndpointHint: "AWS S3 留空；R2、B2、MinIO 请填 S3 API 地址。",
 		SettingsUploadBucket:       "存储桶",
@@ -1359,7 +1372,7 @@ var dictionaries = map[Locale]map[Key]string{
 		BackupSelectAll:                     "全选",
 		BackupDeselectAll:                   "取消全选",
 		BackupExclusions:                    "不包含",
-		BackupExcludedItems:                 "API 密钥、自定义朗读脚本、图片上传配置、系统权限和截图内容",
+		BackupExcludedItems:                 "API 密钥、图片上传配置、系统权限和截图内容",
 		BackupImport:                        "导入",
 		BackupFile:                          "备份文件",
 		BackupImportHint:                    "选择 .kairo 文件，确认导入范围后点击「保存」生效。",
@@ -1385,19 +1398,43 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsAboutUpdateDev:              "当前为开发版，最新正式版 %s",
 		SettingsAboutUpdateFailed:           "检查更新失败，请检查网络后重试",
 		SettingsAboutDownload:               "前往下载",
-		SettingsProviders:                   "AI 模型",
-		SettingsProviderAdd:                 "新增提供商",
-		SettingsProviderDelete:              "删除提供商",
-		SettingsProviderName:                "提供商名称",
-		SettingsProviderNamePlaceholder:     "例如：OpenAI / DeepSeek",
+		SettingsProviders:                   "模型",
+		SettingsProviderAdd:                 "新增模型",
+		SettingsProviderDelete:              "删除模型",
+		SettingsProviderName:                "显示名称",
+		SettingsProviderNamePlaceholder:     "可选，留空默认显示模型 ID",
 		SettingsProviderModels:              "模型列表",
 		SettingsProviderModelAdd:            "添加模型",
 		SettingsProviderModelPlaceholder:    "输入模型 ID，如 gpt-4o-mini",
 		SettingsProviderModelVision:         "支持视觉",
-		SettingsProviderErrorName:           "提供商名称不能为空",
-		SettingsProviderHint:                "添加的提供商与模型可供翻译、OCR 及动作统一选择。",
-		SettingsProvidersEmpty:              "添加 OpenAI 或 Responses 端点与模型，供翻译、OCR 及动作使用。",
-		SettingsProvidersEmptyTitle:         "尚未配置 AI 提供商",
+		SettingsProviderErrorName:           "模型名称不能为空",
+		SettingsProviderHint:                "统一管理 LLM 与 TTS 模型，翻译、OCR、语音朗读与 AI 动作将按类型自动筛选。",
+		SettingsProvidersEmpty:              "添加 LLM 或 TTS 模型，供翻译、OCR、语音朗读及动作使用。",
+		SettingsProvidersEmptyTitle:         "尚未配置模型",
+		SettingsModelKind:                   "模型类型",
+		SettingsModelKindAll:                "全部",
+		SettingsModelKindLLM:                "LLM",
+		SettingsModelKindTTS:                "TTS",
+		SettingsModelProtocol:               "协议",
+		SettingsModelCopy:                   "拷贝模型",
+		SettingsModelCopySuffix:             "副本",
+		SettingsModelAddLLM:                 "LLM 模型",
+		SettingsModelAddTTS:                 "TTS 模型",
+		SettingsModelManage:                 "管理模型",
+		SettingsModelEdit:                   "编辑模型",
+		SettingsModelID:                     "模型 ID",
+		SettingsModelErrorID:                "模型 ID 不能为空",
+		SettingsModelColName:                "模型",
+		SettingsModelColKind:                "类型",
+		SettingsModelColProvider:            "服务商",
+		SettingsModelColID:                  "模型 ID",
+		SettingsModelColDefault:             "默认",
+		SettingsModelEditBtn:                "编辑",
+		SettingsModelCopyBtn:                "拷贝",
+		SettingsModelSetDefault:             "设为默认",
+		SettingsModelConfirm:                "确定",
+		SettingsModelAPIFormat:              "接口形式",
+		SettingsModelDeleteConfirm:          "确定要删除「%s」吗？该模型将从模型列表中移除。",
 		SettingsTranslate:                   "翻译",
 		SettingsTranslateHeroDesc:           "翻译选中的文字或截图中的内容。",
 		SettingsTranslateEngine:             "翻译服务",
@@ -1419,13 +1456,18 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsCaptureHints:                "放大镜快捷键提示",
 		SettingsSpeech:                      "语音朗读",
 		SettingsSpeechService:               "朗读服务",
-		SettingsSpeechHint:                  "在线服务会收到朗读文本。合成失败时自动切换到 macOS 系统语音。API 密钥加密保存在本地配置中。",
-		SettingsSpeechCustom:                "自定义（moejs）",
-		SettingsSpeechScript:                "导出 buildRequest(task)，返回 headers 和 body。audioPath 指定 JSON 或 SSE 中的 Base64 音频字段，留空可接收二进制音频。单声道 PCM16LE 流可加 pcmRate（如 24000）。",
-		SettingsSpeechInvalid:               "请检查朗读服务地址、模型、音色、应用 ID 或自定义脚本。",
+		SettingsSpeechDescSystem:            "使用 macOS 本机离线语音朗读。",
+		SettingsSpeechDescEdge:              "微软在线神经网络语音，无需配置 API Key。",
+		SettingsSpeechHint:                  "在线 TTS 模型可在「模型」中统一管理。合成失败时自动切换到 macOS 系统语音。",
+		SettingsSpeechInvalid:               "请检查朗读服务地址、模型、音色或应用 ID。",
 		SettingsSpeechVoice:                 "音色",
+		SettingsSpeechVoiceID:               "音色 ID",
+		SettingsSpeechPreviewRate:           "试听倍速",
 		SettingsSpeechModel:                 "语音模型",
 		SettingsSpeechVolc:                  "火山引擎",
+		SettingsSpeechStreamFormat:          "流式方式",
+		SettingsSpeechStreamSSE:             "SSE 流（Base64 PCM）",
+		SettingsSpeechStreamRawPCM:          "原始 PCM 流",
 		SettingsSpeechSelect:                "选择朗读服务",
 		SettingsSpeechSelectVoice:           "选择音色",
 		SettingsSpeechAppIDPlaceholder:      "输入火山引擎应用的 App ID",
@@ -1457,6 +1499,7 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsModelsSelectPlaceholder:     "选择模型",
 		SettingsModelsSelectedCount:         "已选 %d 个模型",
 		SettingsModelsSearchPlaceholder:     "搜索模型…",
+		SettingsModelsEmpty:                 "暂无模型",
 
 		ErrorSelectionCanceled:   "已取消选取",
 		ErrorSelectionTimedOut:   "读取选中文本超时",
@@ -1546,17 +1589,7 @@ var dictionaries = map[Locale]map[Key]string{
 		ActionUpload:               "Copy and Upload",
 		SettingsUpload:             "Image Upload",
 		SettingsUploadEnable:       "Enable image upload",
-		SettingsUploadDesc:         "Show Copy and Upload in the capture toolbar. Copy alone never uploads.",
-		SettingsUploadScript:       "Upload Script · JavaScript",
-		SettingsUploadExample:      "Insert Example",
-		SettingsUploadCheck:        "Check Script",
-		SettingsUploadHint:         "Checks use mock data and send nothing. Your script defines the destination, request format, and success criteria.",
-		SettingsUploadChecked:      "Script check passed · %s",
-		SettingsUploadInvalid:      "Check the image upload script. It must export an upload(image) function.",
-		SettingsUploadRunError:     "Simulation failed. Check the script and return { ok: true } or { ok: false }.",
-		SettingsUploadRequestError: "Send one image with http.request. Check the address and request format.",
-		SettingsUploadProvider:     "Upload Provider",
-		SettingsUploadCustom:       "Custom (moejs)",
+		SettingsUploadDesc:         "Show Copy and Upload in the capture toolbar for S3-compatible storage. Copy alone never uploads.",
 		SettingsUploadEndpoint:     "Endpoint",
 		SettingsUploadEndpointHint: "Leave blank for AWS S3. For R2, B2 or MinIO, enter the S3 API endpoint.",
 		SettingsUploadBucket:       "Bucket",
@@ -2017,7 +2050,7 @@ var dictionaries = map[Locale]map[Key]string{
 		BackupSelectAll:                     "Select all",
 		BackupDeselectAll:                   "Deselect all",
 		BackupExclusions:                    "Not included",
-		BackupExcludedItems:                 "API keys, custom speech scripts, image upload settings, system permissions and screenshots",
+		BackupExcludedItems:                 "API keys, image upload settings, system permissions and screenshots",
 		BackupImport:                        "Import",
 		BackupFile:                          "Backup file",
 		BackupImportHint:                    "Choose a .kairo file, review the groups, then click Save to apply.",
@@ -2043,19 +2076,43 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsAboutUpdateDev:              "Development build — latest release: %s",
 		SettingsAboutUpdateFailed:           "Update check failed. Check your connection and try again.",
 		SettingsAboutDownload:               "Download",
-		SettingsProviders:                   "AI Models",
-		SettingsProviderAdd:                 "Add Provider",
-		SettingsProviderDelete:              "Delete Provider",
-		SettingsProviderName:                "Provider Name",
-		SettingsProviderNamePlaceholder:     "e.g. OpenAI / DeepSeek",
+		SettingsProviders:                   "Models",
+		SettingsProviderAdd:                 "Add Model",
+		SettingsProviderDelete:              "Delete Model",
+		SettingsProviderName:                "Display Name",
+		SettingsProviderNamePlaceholder:     "Optional, defaults to Model ID",
 		SettingsProviderModels:              "Models",
 		SettingsProviderModelAdd:            "Add Model",
 		SettingsProviderModelPlaceholder:    "Model ID, e.g. gpt-4o-mini",
 		SettingsProviderModelVision:         "Vision",
-		SettingsProviderErrorName:           "Provider name is required",
-		SettingsProviderHint:                "Providers and models added here are shared across Translate, OCR, and Actions.",
-		SettingsProvidersEmpty:              "Add OpenAI or Responses endpoints and models for Translate, OCR, and Actions.",
-		SettingsProvidersEmptyTitle:         "No AI Providers Configured",
+		SettingsProviderErrorName:           "Model name is required",
+		SettingsProviderHint:                "Manage LLM and TTS models in one place. Translate, OCR, Speech, and Actions filter by model type.",
+		SettingsProvidersEmpty:              "Add LLM or TTS models for Translate, OCR, Speech, and Actions.",
+		SettingsProvidersEmptyTitle:         "No Models Configured",
+		SettingsModelKind:                   "Model Type",
+		SettingsModelKindAll:                "All",
+		SettingsModelKindLLM:                "LLM",
+		SettingsModelKindTTS:                "TTS",
+		SettingsModelProtocol:               "Protocol",
+		SettingsModelCopy:                   "Duplicate Model",
+		SettingsModelCopySuffix:             "Copy",
+		SettingsModelAddLLM:                 "LLM Model",
+		SettingsModelAddTTS:                 "TTS Model",
+		SettingsModelManage:                 "Manage Models",
+		SettingsModelEdit:                   "Edit Model",
+		SettingsModelID:                     "Model ID",
+		SettingsModelErrorID:                "Model ID is required",
+		SettingsModelColName:                "Model",
+		SettingsModelColKind:                "Type",
+		SettingsModelColProvider:            "Provider",
+		SettingsModelColID:                  "Model ID",
+		SettingsModelColDefault:             "Default",
+		SettingsModelEditBtn:                "Edit",
+		SettingsModelCopyBtn:                "Duplicate",
+		SettingsModelSetDefault:             "Set Default",
+		SettingsModelConfirm:                "Save",
+		SettingsModelAPIFormat:              "API Format",
+		SettingsModelDeleteConfirm:          "Are you sure you want to delete \"%s\"? It will be removed from your model list.",
 		SettingsTranslate:                   "Translate",
 		SettingsTranslateHeroDesc:           "Translate selected text or a screen region.",
 		SettingsTranslateEngine:             "Translation Services",
@@ -2077,13 +2134,18 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsCaptureHints:                "Magnifier shortcut hints",
 		SettingsSpeech:                      "Text to Speech",
 		SettingsSpeechService:               "Service",
-		SettingsSpeechHint:                  "Online services receive the spoken text. Kairo falls back to macOS speech on failure. API keys are encrypted in the local configuration.",
-		SettingsSpeechCustom:                "Custom (moejs)",
-		SettingsSpeechScript:                "Export buildRequest(task) returning headers and body. Set audioPath for Base64 in JSON or SSE, or leave it empty for binary audio. For mono PCM16LE streams, add pcmRate (e.g. 24000).",
-		SettingsSpeechInvalid:               "Check the speech endpoint, model, voice, app ID or custom script.",
+		SettingsSpeechDescSystem:            "Offline speech synthesis using macOS system voices.",
+		SettingsSpeechDescEdge:              "Microsoft online neural voices, no API key required.",
+		SettingsSpeechHint:                  "Manage online TTS models in Models. Kairo falls back to macOS speech on failure.",
+		SettingsSpeechInvalid:               "Check the speech endpoint, model, voice or app ID.",
 		SettingsSpeechVoice:                 "Voice",
+		SettingsSpeechVoiceID:               "Voice ID",
+		SettingsSpeechPreviewRate:           "Preview speed",
 		SettingsSpeechModel:                 "Speech model",
 		SettingsSpeechVolc:                  "Volcengine",
+		SettingsSpeechStreamFormat:          "Stream Format",
+		SettingsSpeechStreamSSE:             "SSE Stream (Base64 PCM)",
+		SettingsSpeechStreamRawPCM:          "Raw PCM Stream",
 		SettingsSpeechSelect:                "Select a speech provider",
 		SettingsSpeechSelectVoice:           "Select a voice",
 		SettingsSpeechAppIDPlaceholder:      "Enter your Volcengine App ID",
@@ -2115,6 +2177,7 @@ var dictionaries = map[Locale]map[Key]string{
 		SettingsModelsSelectPlaceholder:     "Select models",
 		SettingsModelsSelectedCount:         "%d selected",
 		SettingsModelsSearchPlaceholder:     "Search models…",
+		SettingsModelsEmpty:                 "No models available",
 
 		ErrorSelectionCanceled:   "selection canceled",
 		ErrorSelectionTimedOut:   "Reading selected text timed out",

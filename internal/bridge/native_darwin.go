@@ -37,6 +37,7 @@ type nativePreferredScrollerStyleFunc func() int32
 type nativeListWindowsFunc func(outError unsafe.Pointer) unsafe.Pointer
 type nativeClipboardReadPNGFunc func(outWidth, outHeight, outError unsafe.Pointer) unsafe.Pointer
 type nativeTTSSpeakFunc func(text, language unsafe.Pointer) int32
+type nativeTTSSpeakRateFunc func(text, language unsafe.Pointer, speed float32) int32
 type nativeTTSStopFunc func() int32
 type nativeOpenURLFunc func(url unsafe.Pointer) int32
 type nativeKeychainSetFunc func(account, value unsafe.Pointer) int32
@@ -90,10 +91,12 @@ type nativeLibrary struct {
 	listWindows            nativeListWindowsFunc
 	clipboardReadPNG       nativeClipboardReadPNGFunc
 	ttsSpeak               nativeTTSSpeakFunc
+	ttsSpeakRate           nativeTTSSpeakRateFunc
 	ttsStop                nativeTTSStopFunc
 	ttsSpeaking            func() int32
 	speechCreate           func() uintptr
 	speechWrite            func(uintptr, unsafe.Pointer, int32, int32) int32
+	speechSetSpeed         func(uintptr, float32)
 	speechPending          func(uintptr) int32
 	speechClose            func(uintptr)
 	openURL                nativeOpenURLFunc
@@ -220,8 +223,10 @@ func bindNativeSymbols(lib *nativeLibrary, handle uintptr) (err error) {
 	registerOptional(&lib.openFile, "kairo_open_file")
 	registerOptional(&lib.ocrBarcodes, "kairo_ocr_barcodes")
 	registerOptional(&lib.ocrWarmup, "kairo_ocr_warmup")
+	registerOptional(&lib.ttsSpeakRate, "kairo_tts_speak_rate")
 	registerOptional(&lib.speechCreate, "kairo_speech_create")
 	registerOptional(&lib.speechWrite, "kairo_speech_write")
+	registerOptional(&lib.speechSetSpeed, "kairo_speech_set_speed")
 	registerOptional(&lib.speechPending, "kairo_speech_pending")
 	registerOptional(&lib.speechClose, "kairo_speech_close")
 	return nil
@@ -1270,6 +1275,11 @@ func ClipboardReadText(ctx context.Context) (string, error) {
 // TTSSpeak starts offline system speech synthesis for text in languageTag.
 // It never logs the spoken text.
 func TTSSpeak(ctx context.Context, text, languageTag string) error {
+	return TTSSpeakWithRate(ctx, text, languageTag, 1.0)
+}
+
+// TTSSpeakWithRate starts offline system speech synthesis at speed (0.5..2.0).
+func TTSSpeakWithRate(ctx context.Context, text, languageTag string, speed float64) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -1284,7 +1294,12 @@ func TTSSpeak(ctx context.Context, text, languageTag string) error {
 	copy(textBuf, text)
 	langBuf := make([]byte, len(languageTag)+1)
 	copy(langBuf, languageTag)
-	rc := lib.ttsSpeak(unsafe.Pointer(&textBuf[0]), unsafe.Pointer(&langBuf[0]))
+	var rc int32
+	if lib.ttsSpeakRate != nil {
+		rc = lib.ttsSpeakRate(unsafe.Pointer(&textBuf[0]), unsafe.Pointer(&langBuf[0]), float32(speed))
+	} else {
+		rc = lib.ttsSpeak(unsafe.Pointer(&textBuf[0]), unsafe.Pointer(&langBuf[0]))
+	}
 	runtime.KeepAlive(textBuf)
 	runtime.KeepAlive(langBuf)
 	if rc != 0 {

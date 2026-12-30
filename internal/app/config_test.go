@@ -11,10 +11,10 @@ import (
 func TestCaptureAndSpeechPreferencesRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	cfg := DefaultConfig()
-	if cfg.TTS.Provider != "system" {
+	if cfg.TTS.ModelRef != "system" {
 		t.Fatal("online speech must be opt-in")
 	}
-	cfg.TTS = normalizeTTS(TTSConfig{Provider: "edge", VoiceZH: ChineseVoices[1], VoiceEN: EnglishVoices[1], Rate: 25, Pitch: -5, Volume: 15})
+	cfg.TTS = normalizeTTS(TTSConfig{ModelRef: "edge", VoiceZH: ChineseVoices[1], VoiceEN: EnglishVoices[1], Rate: 25, Pitch: -5, Volume: 15}, nil)
 	cfg.Capture.Templates[1].Name = "自定义橙色"
 	cfg.Capture.Templates[1].ShadowBlur = 0
 	cfg.Capture.Templates[1].Padding = 0
@@ -35,7 +35,8 @@ func TestRetiredCaptionPreferencesAreIgnoredOnUpgrade(t *testing.T) {
 	previous := `{
 		"captions":{"asr":{"provider":"apple","appleLocale":"ja-JP"},"style":{"mode":"both"}},
 		"shortcuts":{"captions":"Alt+J","captionPause":"Alt+P","captionLock":"Alt+L","captionMode":"Alt+M","grabTranslate":"Alt+D"},
-		"translateTarget":"zh-CN","tts":{"provider":"system"}
+		"translateTarget":"zh-CN","tts":{"provider":"system"},
+		"upload":{"enabled":true,"provider":"custom"}
 	}`
 	if err := os.WriteFile(path, []byte(previous), 0600); err != nil {
 		t.Fatal(err)
@@ -44,8 +45,8 @@ func TestRetiredCaptionPreferencesAreIgnoredOnUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Shortcuts.GrabTranslate != "Alt+D" || cfg.TranslateTarget != LanguageZhCN || cfg.TTS.Provider != "system" {
-		t.Fatal("upgrading changed selection translation or speech settings")
+	if cfg.Shortcuts.GrabTranslate != "Alt+D" || cfg.TranslateTarget != LanguageZhCN || cfg.TTS.ModelRef != "system" || cfg.Upload.Enabled {
+		t.Fatal("upgrading changed selection translation, speech, or failed to disable legacy custom upload")
 	}
 	if err := SaveConfigTo(path, cfg); err != nil {
 		t.Fatal(err)
@@ -61,28 +62,40 @@ func TestRetiredCaptionPreferencesAreIgnoredOnUpgrade(t *testing.T) {
 
 func TestGeminiDefaultMigration(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	old := `{"tts":{"gemini":{"endpoint":"https://generativelanguage.googleapis.com/v1beta","model":"gemini-2.5-flash-preview-tts","voice":"Puck"}}}`
+	old := `{"tts":{"provider":"gemini","gemini":{"endpoint":"https://generativelanguage.googleapis.com/v1beta","model":"gemini-2.5-flash-preview-tts","voice":"Puck"}}}`
 	if err := os.WriteFile(path, []byte(old), 0600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := LoadConfigFrom(path)
-	if err != nil || cfg.TTS.Gemini.Model != "gemini-3.8-flash-tts" || cfg.TTS.Gemini.Voice != "Puck" {
-		t.Fatal("old Gemini preset did not migrate")
+	if err != nil {
+		t.Fatal(err)
 	}
-	cfg.TTS.Gemini.Model = "gemini-2.5-flash-preview-tts"
+	m, ok := ResolveTTSModel(cfg, cfg.TTS.ModelRef)
+	if !ok || m.Model != "gemini-3.8-flash-tts" || m.Voice != "Puck" {
+		t.Fatalf("old Gemini preset did not migrate: %+v %+v", cfg.TTS, cfg.Models)
+	}
+	for i := range cfg.Models {
+		if cfg.Models[i].ID == m.ID {
+			cfg.Models[i].Model = "gemini-2.5-flash-preview-tts"
+		}
+	}
 	if err := SaveConfigTo(path, cfg); err != nil {
 		t.Fatal(err)
 	}
 	got, err := LoadConfigFrom(path)
-	if err != nil || got.TTS.Gemini.Model != cfg.TTS.Gemini.Model {
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotModel, ok := ResolveTTSModel(got, got.TTS.ModelRef)
+	if !ok || gotModel.Model != "gemini-2.5-flash-preview-tts" {
 		t.Fatal("explicit model choice overwritten on reload")
 	}
 }
 
 func TestDefaultConfig(t *testing.T) {
 	cfg := DefaultConfig()
-	if len(cfg.Providers) != 0 {
-		t.Fatalf("default providers = %#v, want empty", cfg.Providers)
+	if len(cfg.Models) != 0 {
+		t.Fatalf("default models = %#v, want empty", cfg.Models)
 	}
 	if cfg.TranslateEngine != "" || cfg.OCREngine != EngineSystem {
 		t.Fatalf("default engines = translate:%q ocr:%q, want '' / system", cfg.TranslateEngine, cfg.OCREngine)
@@ -199,7 +212,7 @@ func TestConfigPinFollowSpacesAndNewShortcuts(t *testing.T) {
 	if !legacy.PinFollowSpaces || legacy.Shortcuts.PinFromClipboard != "Alt+3" || legacy.Shortcuts != def.Shortcuts {
 		t.Fatalf("legacy config did not default new fields: %#v", legacy)
 	}
-	if legacy.LaunchAtLogin || len(legacy.Providers) != 0 || legacy.TranslateEngine != "" || legacy.OCREngine != EngineSystem {
+	if legacy.LaunchAtLogin || len(legacy.Models) != 0 || legacy.TranslateEngine != "" || legacy.OCREngine != EngineSystem {
 		t.Fatalf("legacy config did not default v0.3 fields: %#v", legacy)
 	}
 }
@@ -209,8 +222,8 @@ func TestConfigV03EnginesAndSecretRedCheck(t *testing.T) {
 	if def.LaunchAtLogin {
 		t.Fatal("DefaultConfig LaunchAtLogin must be false")
 	}
-	if len(def.Providers) != 0 || len(def.TranslationEngines) != 0 {
-		t.Fatalf("default providers/engines should be empty: %#v / %#v", def.Providers, def.TranslationEngines)
+	if len(def.Models) != 0 || len(def.TranslationEngines) != 0 {
+		t.Fatalf("default models/engines should be empty: %#v / %#v", def.Models, def.TranslationEngines)
 	}
 	const secret = "sk-super-secret-redcheck-value"
 	cfg := def

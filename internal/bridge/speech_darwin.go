@@ -11,9 +11,23 @@ import (
 type SpeechPlayer struct {
 	lib    *nativeLibrary
 	handle uintptr
+	speed  float64
 }
 
 var errSpeechPlayer = errors.New("speech playback failed")
+
+// SetSpeed configures client-side pitch-preserved playback speed (0.5..2.0).
+func (p *SpeechPlayer) SetSpeed(speed float64) {
+	if speed < 0.5 {
+		speed = 0.5
+	} else if speed > 2.0 {
+		speed = 2.0
+	}
+	p.speed = speed
+	if p.handle != 0 && p.lib != nil && p.lib.speechSetSpeed != nil {
+		p.lib.speechSetSpeed(p.handle, float32(speed))
+	}
+}
 
 func (p *SpeechPlayer) Write(data []byte, rate int) error {
 	if len(data) == 0 || len(data) > 32<<20 || rate < 0 || rate > 192000 {
@@ -30,6 +44,9 @@ func (p *SpeechPlayer) Write(data []byte, rate int) error {
 		p.lib, p.handle = lib, lib.speechCreate()
 		if p.handle == 0 {
 			return errSpeechPlayer
+		}
+		if p.speed > 0 && lib.speechSetSpeed != nil {
+			lib.speechSetSpeed(p.handle, float32(p.speed))
 		}
 	}
 	rc := p.lib.speechWrite(p.handle, unsafe.Pointer(&data[0]), int32(len(data)), int32(rate))

@@ -187,8 +187,8 @@ func start() {
 		DiscoverModels: func(ctx context.Context, baseURL string) ([]ai.Model, error) {
 			return coord.DiscoverModels(ctx, baseURL)
 		},
-		DiscoverProviderModels: func(ctx context.Context, baseURL, apiKey string) ([]ai.Model, error) {
-			return coord.DiscoverModelsForProvider(ctx, baseURL, apiKey)
+		DiscoverProviderModels: func(ctx context.Context, baseURL, protocol, apiKey string) ([]ai.Model, error) {
+			return coord.DiscoverModelsForProtocol(ctx, baseURL, protocol, apiKey)
 		},
 		RefreshPermissions: func(ctx context.Context) (bridge.PermissionState, error) {
 			return bridge.PermissionStatus(ctx)

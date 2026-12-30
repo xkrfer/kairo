@@ -9,10 +9,10 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
+	"github.com/xkrfer/kairo/internal/app"
 	"github.com/xkrfer/kairo/internal/bridge"
 	"github.com/xkrfer/kairo/internal/i18n"
 	"github.com/xkrfer/kairo/internal/intel/tts"
@@ -22,43 +22,20 @@ import (
 // Build the request on the UI thread, before starting any background work.
 type checkRequest func(context.Context, func(bridge.PlaybackState)) error
 
-func (w *Window) providerTest(d *providerDraft) {
-	model := ui.NewSignal("")
-	ui.Watch(d.modelsRev.Get, func(_, _ int) {
-		for _, m := range d.models {
-			if model.Peek() == m.ID {
-				return
-			}
-		}
-		if len(d.models) == 0 {
-			model.Set("")
-			return
-		}
-		model.Set(d.models[0].ID)
-	})
+func (w *Window) modelLLMTest(d *modelDraft) {
 	ui.Column().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(8)).Children(func() {
-		ui.Show(func() bool { d.modelsRev.Get(); return len(d.models) > 1 }, func() {
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(16)).Children(func() {
-				ui.Text(func() string { return w.tr(i18n.SettingsCheckModel) }).Style(s.Width(tcFormLabelWidth), s.NoShrink(true), s.FontSize(13), s.FontWeight(500), s.TextColor(theme.TokensOf().Text))
-				ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Basis(0)).Children(func() {
-					w.searchableSelect(model, func() []field.SelectOption {
-						d.modelsRev.Get()
-						var opts []field.SelectOption
-						for _, m := range d.models {
-							opts = append(opts, field.SelectOption{Label: m.ID, Value: m.ID})
-						}
-						return opts
-					}, func() string { return w.tr(i18n.SettingsCheckModel) }, func() string { return w.tr(i18n.SettingsNoModels) }, s.Fill)
-				})
-			})
-		})
-		w.checkRow(false, func() { d.baseURL.Get(); d.apiKey.Get(); d.providerType.Get(); model.Get() }, func() string {
-			if model.Get() == "" {
+		w.checkRow(false, func() {
+			d.baseURL.Get()
+			d.apiKey.Get()
+			d.protocol.Get()
+			d.model.Get()
+		}, func() string {
+			if strings.TrimSpace(d.model.Get()) == "" {
 				return w.tr(i18n.SettingsCheckListHint)
 			}
 			return w.tr(i18n.SettingsCheckModelHint)
 		}, func() (checkRequest, i18n.Key) {
-			url, kind, id, key := strings.TrimSpace(d.baseURL.Peek()), d.providerType.Peek(), model.Peek(), strings.TrimSpace(d.apiKey.Peek())
+			url, kind, id, key := strings.TrimSpace(d.baseURL.Peek()), d.protocol.Peek(), strings.TrimSpace(d.model.Peek()), strings.TrimSpace(d.apiKey.Peek())
 			if url == "" || w.cb.TestProvider == nil {
 				return nil, i18n.SettingsDetectFailed
 			}
@@ -69,34 +46,81 @@ func (w *Window) providerTest(d *providerDraft) {
 	})
 }
 
-func (w *Window) speechTest(provider string) {
+func (w *Window) modelTTSTest(d *modelDraft) {
+	ui.Box().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX)).Children(func() {
+		w.checkRow(true, func() {
+			d.protocol.Get()
+			d.baseURL.Get()
+			d.model.Get()
+			d.voice.Get()
+			d.streamFormat.Get()
+			d.appID.Get()
+			d.apiKey.Get()
+			if d.previewRate != nil {
+				d.previewRate.Get()
+			}
+		}, func() string { return w.tr(i18n.SettingsSpeechSample) }, func() (checkRequest, i18n.Key) {
+			m := d.config()
+			if w.cb.TestSpeech == nil || !m.ValidTTS() {
+				return nil, i18n.SettingsSpeechInvalid
+			}
+			// Model modal preview uses its own independent preview speed, never mutating global speech speed.
+			cfg := app.TTSConfig{ModelRef: m.ID}
+			if d.previewRate != nil {
+				cfg.Rate = d.previewRate.Peek()
+			}
+			text := w.trNow(i18n.SettingsSpeechSample)
+			return func(ctx context.Context, playback func(bridge.PlaybackState)) error {
+				return w.cb.TestSpeech(ctx, cfg, &m, text, playback)
+			}, ""
+		})
+	})
+}
+
+func (w *Window) speechTest(modelRef string) {
 	d := w.speech
-	w.settingsCard(func() {
-		ui.Box().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX)).Children(func() {
-			w.checkRow(true, func() {
-				d.zh.Get()
-				d.en.Get()
-				d.rate.Get()
-				d.pitch.Get()
-				d.volume.Get()
-				if svc, ok := d.services[provider]; ok {
-					svc.endpoint.Get()
-					svc.model.Get()
-					svc.voice.Get()
-					svc.appID.Get()
-					svc.script.Get()
-					svc.secret.Get()
-				}
-			}, func() string { return w.tr(i18n.SettingsSpeechSample) }, func() (checkRequest, i18n.Key) {
-				cfg := d.config()
-				if w.cb.TestSpeech == nil || (provider != tts.System && provider != tts.Edge && !cfg.Service().Valid(provider)) {
+	ui.Box().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX)).Children(func() {
+		w.checkRow(true, func() {
+			d.modelRef.Get()
+			d.zh.Get()
+			d.en.Get()
+			d.rate.Get()
+			d.pitch.Get()
+			d.volume.Get()
+			if w.modelsRev != nil {
+				w.modelsRev.Get()
+			}
+			if md := w.findModelDraft(modelRef); md != nil {
+				md.kind.Get()
+				md.protocol.Get()
+				md.baseURL.Get()
+				md.model.Get()
+				md.voice.Get()
+				md.streamFormat.Get()
+				md.appID.Get()
+				md.apiKey.Get()
+			}
+		}, func() string { return w.tr(i18n.SettingsSpeechSample) }, func() (checkRequest, i18n.Key) {
+			cfg := d.config()
+			if w.cb.TestSpeech == nil {
+				return nil, i18n.SettingsSpeechInvalid
+			}
+			var modelPtr *app.ModelConfig
+			if modelRef != tts.System && modelRef != tts.Edge {
+				md := w.findModelDraft(modelRef)
+				if md == nil {
 					return nil, i18n.SettingsSpeechInvalid
 				}
-				text := w.trNow(i18n.SettingsSpeechSample)
-				return func(ctx context.Context, playback func(bridge.PlaybackState)) error {
-					return w.cb.TestSpeech(ctx, cfg, text, playback)
-				}, ""
-			})
+				m := md.config()
+				if !m.ValidTTS() {
+					return nil, i18n.SettingsSpeechInvalid
+				}
+				modelPtr = &m
+			}
+			text := w.trNow(i18n.SettingsSpeechSample)
+			return func(ctx context.Context, playback func(bridge.PlaybackState)) error {
+				return w.cb.TestSpeech(ctx, cfg, modelPtr, text, playback)
+			}, ""
 		})
 	})
 }
@@ -222,7 +246,7 @@ func (w *Window) checkRow(speech bool, dependencies func(), hint func() string, 
 	})
 }
 
-// Never display an arbitrary provider response, URL, script, HTTP status code, or secret.
+// Never display an arbitrary provider response, URL, HTTP status code, or secret.
 func (w *Window) checkError(err error, speech bool) string {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return w.trNow(i18n.SettingsCheckTimeout)

@@ -18,52 +18,62 @@ func TestBackupRoundTripKeepsCredentialsLocal(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Language = LanguageEN
 	cfg.Capture.Templates[0].Name = "My preset"
-	cfg.Providers = []AIProvider{{ID: "one", Name: "Provider", BaseURL: "https://one.example", APIKey: "source-private", Models: []ProviderModel{{ID: "vision", Vision: true}}}}
+	cfg.Models = []ModelConfig{
+		{ID: "one/vision", Name: "Provider", Kind: ModelKindLLM, Protocol: ProviderOpenAI, BaseURL: "https://one.example", APIKey: "source-private", Model: "vision", Vision: true},
+		{ID: "tts-openai", Name: "OpenAI TTS", Kind: ModelKindTTS, Protocol: "openai", BaseURL: "https://api.openai.com", APIKey: "speech-private", Model: "gpt-4o-mini-tts", Voice: "alloy"},
+	}
 	cfg.OCREngine = "one/vision"
-	cfg.TTS.OpenAI.APIKey = "speech-private"
-	cfg.TTS.Custom.Script = "private-script"
-	cfg.Upload = UploadConfig{Enabled: true, Script: "private-upload-script"}
+	cfg.TTS.ModelRef = "tts-openai"
+	cfg.Upload = UploadConfig{Enabled: true}
 	cfg.Upload.S3.Bucket = "private-upload-bucket"
+	cfg.Upload.S3.AccessKey = "private-upload-access"
+	cfg.Upload.S3.SecretKey = "private-upload-secret"
 	actions := []ai.Action{{ID: "custom-1", Name: "Review", Prompt: "Explain", SupportsText: true}}
 	if err := NewBackup(cfg, actions).Save(path); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Providers[0].APIKey == "" {
-		t.Fatal("export changed the live provider")
+	if cfg.Models[0].APIKey == "" {
+		t.Fatal("export changed the live model")
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, private := range []string{"source-private", "speech-private", "private-script", "private-upload-script", "private-upload-bucket", `"upload"`, "encryptedCredentials"} {
+	for _, private := range []string{"source-private", "speech-private", "private-upload-access", "private-upload-secret", "private-upload-bucket", `"upload"`, "encryptedCredentials"} {
 		if bytes.Contains(data, []byte(private)) {
 			t.Fatal("private data present in backup")
 		}
 	}
 	local := DefaultConfig()
-	local.Providers = []AIProvider{{ID: "one", BaseURL: "https://one.example", APIKey: "local"}}
-	local.TTS.OpenAI.APIKey = "local-speech"
+	local.Models = []ModelConfig{
+		{ID: "one/vision", Name: "Provider", Kind: ModelKindLLM, Protocol: ProviderOpenAI, BaseURL: "https://one.example", APIKey: "local", Model: "vision"},
+		{ID: "tts-openai", Name: "OpenAI TTS", Kind: ModelKindTTS, Protocol: "openai", BaseURL: "https://api.openai.com", APIKey: "local-speech", Model: "gpt-4o-mini-tts", Voice: "alloy"},
+	}
 	b, err := LoadBackup(path, local)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b.Models.Providers[0].APIKey != "local" || b.Speech.OpenAI.APIKey != "local-speech" || b.Speech.Custom != local.TTS.Custom {
+	if b.Models.Models[0].APIKey != "local" || b.Models.Models[1].APIKey != "local-speech" {
 		t.Fatal("local service settings were lost")
 	}
 	if b.Models.OCREngine != cfg.OCREngine || b.General.Language != cfg.Language || !reflect.DeepEqual(*b.Capture, cfg.Capture) || !reflect.DeepEqual(*b.Actions, actions) {
 		t.Fatal("backup did not round-trip")
 	}
-	local.Providers[0].BaseURL = "https://other.example"
-	local.TTS.OpenAI.Endpoint = "https://other.example"
+	local.Models[0].BaseURL = "https://other.example"
+	local.Models[1].BaseURL = "https://other.example"
 	b, err = LoadBackup(path, local)
-	if err != nil || b.Models.Providers[0].APIKey != "" || b.Speech.OpenAI.APIKey != "" {
+	if err != nil || b.Models.Models[0].APIKey != "" || b.Models.Models[1].APIKey != "" {
 		t.Fatal("keys crossed endpoint boundaries", err)
 	}
 }
 
 func TestOneShotOCRDoesNotChangeDefaults(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Providers = []AIProvider{{ID: "demo", Name: "Demo", BaseURL: "https://example.invalid", Models: []ProviderModel{{ID: "vision", Vision: true}, {ID: "plain"}}}}
+	cfg.Models = []ModelConfig{
+		{ID: "demo/vision", Name: "Demo", Kind: ModelKindLLM, Protocol: ProviderOpenAI, BaseURL: "https://example.invalid", Model: "vision", Vision: true},
+		{ID: "demo/plain", Name: "Demo", Kind: ModelKindLLM, Protocol: ProviderOpenAI, BaseURL: "https://example.invalid", Model: "plain"},
+		{ID: "demo/tts", Name: "Demo TTS", Kind: ModelKindTTS, Protocol: "openai", BaseURL: "https://example.invalid", Model: "gpt-4o-mini-tts", Voice: "alloy"},
+	}
 	c := &Coordinator{cfg: cfg, aiHTTP: &http.Client{}, bundle: i18n.NewManager("en", nil), history: capture.NewHistory(1)}
 	opts := c.ocrEngines()
 	if len(opts) != 2 || !opts[0].Local || opts[1].ID != "demo/vision" {

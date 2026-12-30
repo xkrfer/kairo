@@ -144,17 +144,13 @@ func ClipboardDir() (string, error) {
 // endpoint in the JSON must never route a saved credential to another host.
 func (cfg *Config) credentialSlots() map[string]*string {
 	slots := make(map[string]*string)
-	slots["upload:script"] = &cfg.Upload.Script
 	s3ID := fmt.Sprintf("upload:s3:%x", sha256.Sum256([]byte(cfg.Upload.S3.Endpoint)))
 	slots[s3ID+":access"] = &cfg.Upload.S3.AccessKey
 	slots[s3ID+":secret"] = &cfg.Upload.S3.SecretKey
-	for i := range cfg.Providers {
-		p := &cfg.Providers[i]
-		id, _ := json.Marshal([2]string{p.ID, p.BaseURL})
-		slots["llm:"+string(id)] = &p.APIKey
-	}
-	for id, svc := range cfg.TTS.services() {
-		slots[svc.KeyRef(id)] = &svc.APIKey
+	for i := range cfg.Models {
+		m := &cfg.Models[i]
+		id, _ := json.Marshal([2]string{m.ID, m.BaseURL})
+		slots["model:"+string(id)] = &m.APIKey
 	}
 	return slots
 }
@@ -184,6 +180,14 @@ func (cfg *Config) sealCredentials(path string) (string, error) {
 func (cfg *Config) applyCredentials(values map[string]string) {
 	for id, slot := range cfg.credentialSlots() {
 		*slot = values[id]
+	}
+}
+
+func (cfg *Config) applyCredentialsPreservingMigrated(values map[string]string) {
+	for id, slot := range cfg.credentialSlots() {
+		if v, ok := values[id]; ok {
+			*slot = v
+		}
 	}
 }
 

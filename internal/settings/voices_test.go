@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/xkrfer/kairo/internal/app"
 	"github.com/xkrfer/kairo/internal/intel/tts"
 )
 
@@ -31,8 +30,10 @@ func TestVoiceCatalog(t *testing.T) {
 }
 
 func TestVoicePicker(t *testing.T) {
-	d := newSpeechDraft(app.DefaultConfig().TTS).services[tts.Volc]
-	v := ui.NewTester(func() { serviceRow("Speaker", func() { voicePicker(tts.Volc, d, "Voice ID", "") }) }, 600, 360)
+	def := tts.DefaultService(tts.Volc)
+	modelSig := ui.NewSignal(def.Model)
+	voiceSig := ui.NewSignal(def.Voice)
+	v := ui.NewTester(func() { serviceRow("Speaker", func() { voicePicker(tts.Volc, modelSig, voiceSig, "Voice ID", "") }) }, 600, 360)
 	defer v.Close()
 	if err := v.Click("Voice ID"); err != nil {
 		t.Fatal(err)
@@ -40,7 +41,7 @@ func TestVoicePicker(t *testing.T) {
 	if err := v.Click("团子 2.0"); err != nil {
 		t.Fatal(err)
 	}
-	if d.service().Voice != "zh_female_tuanzi_uranus_bigtts" {
+	if voiceSig.Peek() != "zh_female_tuanzi_uranus_bigtts" {
 		t.Fatal("selection must store the ID")
 	}
 	v.Key(ui.Cmd, ui.KeyA)
@@ -49,13 +50,13 @@ func TestVoicePicker(t *testing.T) {
 		t.Fatal("name filter failed")
 	}
 	v.Key(0, ui.KeyEnter)
-	if d.service().Voice != "zh_male_m191_uranus_bigtts" {
+	if voiceSig.Peek() != "zh_male_m191_uranus_bigtts" {
 		t.Fatal("keyboard selection failed")
 	}
 	v.Key(ui.Cmd, ui.KeyA)
 	v.Type("my-voice-id")
 	v.ClickAt(ui.Point{X: 20, Y: 290})
-	if d.service().Voice != "my-voice-id" {
+	if voiceSig.Peek() != "my-voice-id" {
 		t.Fatal("custom ID lost on blur")
 	}
 }

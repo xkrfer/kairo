@@ -365,7 +365,20 @@ public func kairo_tts_speak(
         return -1
     }
     let languageTag = language.map { String(cString: $0) } ?? ""
-    return ttsSpeak(String(cString: text), language: languageTag)
+    return ttsSpeak(String(cString: text), language: languageTag, speed: 1.0)
+}
+
+@_cdecl("kairo_tts_speak_rate")
+public func kairo_tts_speak_rate(
+    _ text: UnsafePointer<CChar>?,
+    _ language: UnsafePointer<CChar>?,
+    _ speed: Float
+) -> Int32 {
+    guard let text = text else {
+        return -1
+    }
+    let languageTag = language.map { String(cString: $0) } ?? ""
+    return ttsSpeak(String(cString: text), language: languageTag, speed: speed)
 }
 
 @_cdecl("kairo_tts_stop")

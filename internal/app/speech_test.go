@@ -149,10 +149,10 @@ func TestNativeOnlineSpeechStartsBeforeEOF(t *testing.T) {
 	defer srv.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	cfg := normalizeTTS(TTSConfig{Provider: tts.OpenAI})
-	cfg.OpenAI.Endpoint = srv.URL
+	model := ModelConfig{ID: "tts-1", Kind: ModelKindTTS, Protocol: tts.OpenAI, BaseURL: srv.URL, Model: "gpt-4o-mini-tts", Voice: "alloy"}
+	cfg := normalizeTTS(TTSConfig{ModelRef: model.ID}, []ModelConfig{model})
 	started := false
-	_, err := cfg.playOnline(ctx, "test", "en-US", func(state bridge.PlaybackState) {
+	_, err := playOnlineSpeech(ctx, cfg, model, true, "test", "en-US", func(state bridge.PlaybackState) {
 		if state == bridge.PlaybackPlaying {
 			started = true
 			cancel()

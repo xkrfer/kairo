@@ -1,17 +1,17 @@
 // Package tts implements the HTTP speech providers. API keys never enter the
-// serialized settings or the JavaScript runtime.
+// serialized settings.
 package tts
 
 import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -19,34 +19,67 @@ import (
 )
 
 const (
-	System      = "system"
-	Edge        = "edge"
-	OpenAI      = "openai"
-	Gemini      = "gemini"
-	Volc        = "volcengine"
-	Custom      = "custom"
-	maxResponse = 32 << 20
+	System            = "system"
+	Edge              = "edge"
+	OpenAI            = "openai"
+	Gemini            = "gemini"
+	Volc              = "volcengine"
+	MOSS              = "moss"
+	StreamFormatAudio = "audio"
+	StreamFormatSSE   = "sse"
+	maxResponse       = 32 << 20
 )
 
 type Service struct {
-	APIKey   string `json:"-"`
-	Endpoint string `json:"endpoint"`
-	Model    string `json:"model"`
-	Voice    string `json:"voice"`
-	AppID    string `json:"appID,omitempty"`
-	Script   string `json:"script,omitempty"`
+	APIKey       string `json:"-"`
+	Endpoint     string `json:"endpoint"`
+	Model        string `json:"model"`
+	Voice        string `json:"voice"`
+	AppID        string `json:"appID,omitempty"`
+	StreamFormat string `json:"streamFormat,omitempty"`
+}
+
+var apiVersionSuffix = regexp.MustCompile(`/v[0-9]+$`)
+
+func audioSpeechEndpoint(base, defaultBase string) string {
+	base = strings.TrimRight(strings.TrimSpace(base), "/")
+	if base == "" {
+		base = defaultBase
+	}
+	if strings.HasSuffix(base, "/audio/speech") {
+		return base
+	}
+	if u, err := url.Parse(base); err == nil && apiVersionSuffix.MatchString(u.EscapedPath()) {
+		return base + "/audio/speech"
+	}
+	return base + "/v1/audio/speech"
+}
+
+// OpenAIEndpoint resolves a root, versioned, or full OpenAI audio speech URL.
+func OpenAIEndpoint(base string) string {
+	return audioSpeechEndpoint(base, "https://api.openai.com")
+}
+
+// MOSSEndpoint resolves a root, versioned, or full MOSS audio speech URL.
+func MOSSEndpoint(base string) string {
+	return audioSpeechEndpoint(base, "https://api.moss.cn")
 }
 
 func DefaultService(provider string) Service {
 	switch provider {
 	case OpenAI:
-		return Service{Endpoint: "https://api.openai.com/v1/audio/speech", Model: "gpt-4o-mini-tts", Voice: "alloy"}
+		return Service{Endpoint: "https://api.openai.com", Model: "gpt-4o-mini-tts", Voice: "alloy"}
 	case Gemini:
 		return Service{Endpoint: "https://generativelanguage.googleapis.com/v1beta", Model: "gemini-3.8-flash-tts", Voice: "Kore"}
 	case Volc:
 		return Service{Endpoint: "https://openspeech.bytedance.com/api/v3/tts/unidirectional", Model: "seed-tts-2.0", Voice: "zh_female_vv_uranus_bigtts"}
-	case Custom:
-		return Service{Script: ExampleScript, Model: "tts-1", Voice: "alloy"}
+	case MOSS:
+		return Service{
+			Endpoint:     "https://api.moss.cn",
+			Model:        "moss-tts-2.0-flash-preview",
+			Voice:        "94aa4989-c7e9-5007-ae42-ab401823e6c9",
+			StreamFormat: StreamFormatSSE,
+		}
 	}
 	return Service{}
 }
@@ -63,9 +96,6 @@ func (s Service) Valid(provider string) bool {
 	local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"
 	if u.Scheme != "https" && (!local || u.Scheme != "http") {
 		return false
-	}
-	if provider == Custom {
-		return validScript(s.Script)
 	}
 	return s.Model != "" && s.Voice != "" && (provider != Volc || s.AppID != "")
 }
@@ -110,6 +140,22 @@ func Stream(ctx context.Context, provider string, svc Service, secret string, ta
 	return err
 }
 
+func mossLanguage(model, lang string) string {
+	// moss-tts-1.0-pro does not accept the language parameter.
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(model)), "moss-tts-1.0") {
+		return ""
+	}
+	l := strings.ToLower(strings.TrimSpace(lang))
+	switch {
+	case strings.HasPrefix(l, "zh"):
+		return "Chinese"
+	case strings.HasPrefix(l, "en"):
+		return "English"
+	default:
+		return ""
+	}
+}
+
 func request(ctx context.Context, provider string, svc Service, secret string, task Task, emit func(Audio) error, legacy bool) error {
 	endpoint := strings.TrimSpace(svc.Endpoint)
 	format := "pcm"
@@ -118,13 +164,15 @@ func request(ctx context.Context, provider string, svc Service, secret string, t
 	}
 	headers := make(http.Header)
 	var body any
-	var custom requestSpec
 	switch provider {
 	case OpenAI:
-		if strings.HasSuffix(strings.TrimRight(endpoint, "/"), "/v1") {
-			endpoint = strings.TrimRight(endpoint, "/") + "/audio/speech"
+		endpoint = OpenAIEndpoint(endpoint)
+		reqBody := map[string]any{"input": task.Text, "model": svc.Model, "voice": svc.Voice, "response_format": format, "speed": 1 + float64(task.Rate)/100}
+		if !legacy && strings.EqualFold(strings.TrimSpace(svc.StreamFormat), StreamFormatSSE) {
+			reqBody["stream_format"] = StreamFormatSSE
+			headers.Set("Accept", "text/event-stream")
 		}
-		body = map[string]any{"input": task.Text, "model": svc.Model, "voice": svc.Voice, "response_format": format, "speed": 1 + float64(task.Rate)/100}
+		body = reqBody
 		if secret != "" {
 			headers.Set("Authorization", "Bearer "+secret)
 		}
@@ -146,16 +194,35 @@ func request(ctx context.Context, provider string, svc Service, secret string, t
 		headers.Set("X-Api-Resource-Id", svc.Model)
 		headers.Set("X-Api-Request-Id", uuid.NewString())
 		body = map[string]any{"user": map[string]string{"uid": "kairo"}, "req_params": map[string]any{"text": task.Text, "speaker": svc.Voice, "audio_params": map[string]any{"format": format, "sample_rate": 24000, "speech_rate": task.Rate}}}
-	case Custom:
-		var err error
-		custom, err = buildCustom(ctx, svc.Script, task)
-		if err != nil {
-			return errProvider
+	case MOSS:
+		endpoint = MOSSEndpoint(endpoint)
+		if secret != "" {
+			headers.Set("Authorization", "Bearer "+secret)
 		}
-		body = custom.Body
-		for k, v := range custom.Headers {
-			headers.Set(k, strings.ReplaceAll(v, "${API_KEY}", secret))
+		reqBody := map[string]any{
+			"model":    svc.Model,
+			"input":    task.Text,
+			"voice_id": svc.Voice,
 		}
+		if lang := mossLanguage(svc.Model, task.Language); lang != "" {
+			reqBody["language"] = lang
+		}
+		if legacy {
+			reqBody["response_format"] = "mp3"
+			reqBody["delivery_method"] = "audio"
+		} else {
+			sf := strings.ToLower(strings.TrimSpace(svc.StreamFormat))
+			if sf != StreamFormatAudio {
+				sf = StreamFormatSSE
+			}
+			reqBody["stream"] = true
+			reqBody["response_format"] = "pcm"
+			reqBody["stream_format"] = sf
+			if sf == StreamFormatSSE {
+				headers.Set("Accept", "text/event-stream")
+			}
+		}
+		body = reqBody
 	default:
 		return errProvider
 	}
@@ -179,7 +246,7 @@ func request(ctx context.Context, provider string, svc Service, secret string, t
 		// Never retry after delivering any audio or on auth/rate-limit errors.
 		switch res.StatusCode {
 		case 400, 404, 405, 415, 422, 501:
-			if !legacy && provider != Custom && ctx.Err() == nil {
+			if !legacy && ctx.Err() == nil {
 				return request(ctx, provider, svc, secret, task, emit, true)
 			}
 		}
@@ -189,31 +256,5 @@ func request(ctx context.Context, provider string, svc Service, secret string, t
 	if res.ContentLength > maxResponse {
 		return errProvider
 	}
-	return readAudio(res.Body, res.Header.Get("Content-Type"), provider, custom, legacy, emit)
-}
-
-func audioField(data []byte, path string) ([]byte, error) {
-	var v any
-	if json.Unmarshal(data, &v) != nil {
-		return nil, errProvider
-	}
-	for _, part := range strings.Split(path, ".") {
-		switch obj := v.(type) {
-		case map[string]any:
-			v = obj[part]
-		case []any:
-			if part != "0" || len(obj) == 0 {
-				return nil, errProvider
-			}
-			v = obj[0]
-		default:
-			return nil, errProvider
-		}
-	}
-	encoded, _ := v.(string)
-	audio, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil || len(audio) == 0 {
-		return nil, errProvider
-	}
-	return audio, nil
+	return readAudioHeaders(res.Body, res.Header, provider, legacy, emit)
 }

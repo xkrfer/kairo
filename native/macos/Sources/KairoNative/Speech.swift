@@ -5,7 +5,7 @@ private var speechSynthesizer: AVSpeechSynthesizer?
 
 /// Speaks text with the offline system speech synthesizer. Must run on the main
 /// thread; never logs the spoken text.
-func ttsSpeak(_ text: String, language: String) -> Int32 {
+func ttsSpeak(_ text: String, language: String, speed: Float = 1.0) -> Int32 {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return -1 }
     return onMain {
@@ -20,6 +20,17 @@ func ttsSpeak(_ text: String, language: String) -> Int32 {
         let tag = language.trimmingCharacters(in: .whitespacesAndNewlines)
         if !tag.isEmpty, let voice = AVSpeechSynthesisVoice(language: tag) {
             utterance.voice = voice
+        }
+        let clamped = max(0.5, min(2.0, speed))
+        if abs(clamped - 1.0) > 0.01 {
+            let def = AVSpeechUtteranceDefaultSpeechRate
+            if clamped < 1.0 {
+                let t = (clamped - 0.5) / 0.5
+                utterance.rate = 0.35 + t * (def - 0.35)
+            } else {
+                let t = (clamped - 1.0) / 1.0
+                utterance.rate = def + t * (0.72 - def)
+            }
         }
         synth.speak(utterance)
         return 0

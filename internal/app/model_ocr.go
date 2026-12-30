@@ -18,7 +18,7 @@ const maxModelOCREdge = 2048
 // Resolve the model against the request snapshot. Never fall back to a
 // different provider or replay the image to a redirect target.
 func (c *Coordinator) modelOCR(ctx context.Context, cfg Config, img *image.NRGBA, progress func(string)) (string, i18n.Key) {
-	provider, model, ok := ResolveModelRef(cfg, cfg.OCREngine)
+	model, ok := ResolveLLMModel(cfg, cfg.OCREngine)
 	if !ok {
 		return "", i18n.PanelOCRFailed
 	}
@@ -35,7 +35,7 @@ func (c *Coordinator) modelOCR(ctx context.Context, cfg Config, img *image.NRGBA
 	}
 	requestClient := &http.Client{Transport: c.aiHTTP.Transport, Timeout: 2 * time.Minute,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	client := ai.NewClientWithKey(provider.BaseURL, provider.Type, model.ID, provider.APIKey, requestClient)
+	client := ai.NewClientWithKey(model.BaseURL, model.Protocol, model.Model, model.APIKey, requestClient)
 	var out strings.Builder
 	err = client.StreamComplete(ctx, []ai.Message{
 		{Role: "system", Content: system},

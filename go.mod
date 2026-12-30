@@ -3,11 +3,10 @@ module github.com/xkrfer/kairo
 go 1.27.4
 
 require (
-	github.com/MoeForge/moejs v0.2.0-alpha.7
 	github.com/aws/aws-sdk-go-v2 v1.51.0
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.1
 	github.com/ebitengine/purego v0.11.3
-	github.com/egoist/mygo v1.0.0-beta.15
+	github.com/egoist/mygo v1.0.0-beta.19
 	github.com/google/uuid v1.6.0
 	github.com/lobehub/lobe-mygo v0.0.0-20261204063053-301314e86855
 	github.com/wujunwei928/edge-tts-go v0.0.3-0.20261104144930-df1e1524239b
@@ -15,7 +14,6 @@ require (
 )
 
 require (
-	github.com/MoeForge/moego v0.1.0-alpha.3 // indirect
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.8.0 // indirect
 	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.18 // indirect
 	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.18 // indirect

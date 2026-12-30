@@ -294,19 +294,19 @@ func (c *Coordinator) SetNotificationStore(store *notification.Store) {
 // AIHTTP returns the shared streaming HTTP client.
 func (c *Coordinator) AIHTTP() *http.Client { return c.aiHTTP }
 
-// Old translation engines can share a provider's key only at the same endpoint.
+// Old translation engines can share a model's key only at the same endpoint.
 func (cfg Config) endpointKey(baseURL, ref string) string {
 	endpoint := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	var found string
 	count := 0
-	for _, p := range cfg.Providers {
-		if endpoint == "" || p.BaseURL != endpoint {
+	for _, m := range cfg.Models {
+		if !m.IsLLM() || endpoint == "" || m.BaseURL != endpoint {
 			continue
 		}
-		if ref != "" && p.KeyRef == ref {
-			return p.APIKey
+		if ref != "" && (m.ID == ref || "provider."+m.ID == ref) {
+			return m.APIKey
 		}
-		found = p.APIKey
+		found = m.APIKey
 		count++
 	}
 	if count == 1 {
@@ -325,10 +325,15 @@ func (c *Coordinator) DiscoverModelsForProvider(ctx context.Context, baseURL, ap
 	return ai.DiscoverModelsWithKey(ctx, baseURL, strings.TrimSpace(apiKey), c.aiHTTP)
 }
 
+// DiscoverModelsForProtocol queries /v1/models (or /models) for the given protocol.
+func (c *Coordinator) DiscoverModelsForProtocol(ctx context.Context, baseURL, protocol, apiKey string) ([]ai.Model, error) {
+	return ai.DiscoverModelsForProtocol(ctx, baseURL, protocol, strings.TrimSpace(apiKey), c.aiHTTP)
+}
+
 // TestProvider uses a snapshot of unsaved preferences, never an active key.
 func (c *Coordinator) TestProvider(ctx context.Context, baseURL, provider, model, apiKey string) error {
 	if model == "" {
-		models, err := c.DiscoverModelsForProvider(ctx, baseURL, apiKey)
+		models, err := c.DiscoverModelsForProtocol(ctx, baseURL, provider, apiKey)
 		if err != nil {
 			return err
 		}
@@ -352,8 +357,8 @@ func (c *Coordinator) newAIClientForRef(cfg Config, ref string, preferVision boo
 			targetRef = cfg.DefaultTextModel
 		}
 	}
-	if p, m, ok := ResolveModelRef(cfg, targetRef); ok {
-		return ai.NewClientWithKey(p.BaseURL, p.Type, m.ID, p.APIKey, c.aiHTTP)
+	if m, ok := ResolveLLMModel(cfg, targetRef); ok {
+		return ai.NewClientWithKey(m.BaseURL, m.Protocol, m.Model, m.APIKey, c.aiHTTP)
 	}
 	model := cfg.Model
 	if preferVision && strings.TrimSpace(cfg.VisionModel) != "" {
@@ -1031,18 +1036,11 @@ func (c *Coordinator) ocrEngines() []intel.OCREngine {
 	cfg := c.Config()
 	tr := c.bundle.TNow
 	choices := []intel.OCREngine{{ID: EngineSystem, Label: tr(i18n.SettingsOCRSystem), Local: true}}
-	for _, provider := range cfg.Providers {
-		for _, model := range provider.Models {
-			ref := ModelRef(provider.ID, model.ID)
-			if !model.Vision && ref != cfg.OCREngine {
-				continue
-			}
-			name := provider.Name
-			if name == "" {
-				name = provider.ID
-			}
-			choices = append(choices, intel.OCREngine{ID: ref, Label: name + " / " + model.ID, Endpoint: provider.BaseURL})
+	for _, m := range cfg.Models {
+		if !m.IsLLM() || (!m.Vision && m.ID != cfg.OCREngine) {
+			continue
 		}
+		choices = append(choices, intel.OCREngine{ID: m.ID, Label: m.FullLabel(), Endpoint: m.BaseURL})
 	}
 	return choices
 }
@@ -1348,13 +1346,16 @@ func (c *Coordinator) translationPlan(cfg Config, req intel.TranslationRequest) 
 				provider = translate.AppleProvider{Dictionary: row.ModelRef == SystemDictionary, Source: req.SourceLang}
 			}
 		default:
-			p, m, ok := cfg.translationModel(row.ModelRef)
+			m, ok := cfg.translationModel(row.ModelRef)
 			if !ok {
 				continue
 			}
-			option.Provider, option.Name, option.ModelID = p.Name, m.Label(), m.ID
+			option.Provider, option.Name, option.ModelID = m.DisplayName(), m.Model, m.Model
+			if option.Provider == option.Name {
+				option.Provider = defaultEngineName(m.Protocol)
+			}
 			if selected {
-				llm := translate.NewLLMProviderWithKey(p.BaseURL, p.Type, m.ID, p.APIKey, c.aiHTTP)
+				llm := translate.NewLLMProviderWithKey(m.BaseURL, m.Protocol, m.Model, m.APIKey, c.aiHTTP)
 				llm.Source = req.SourceLang
 				provider = llm
 				if dictionary {
@@ -1371,25 +1372,24 @@ func (c *Coordinator) translationPlan(cfg Config, req intel.TranslationRequest) 
 	return provider, card
 }
 
-func (cfg Config) translationModel(ref string) (AIProvider, ProviderModel, bool) {
-	if pid, mid, ok := ParseModelRef(ref); ok {
-		for _, p := range cfg.Providers {
-			if p.ID == pid {
-				for _, m := range p.Models {
-					if m.ID == mid {
-						return p, m, true
-					}
-				}
-			}
-		}
-	} else {
-		for _, e := range cfg.TranslationEngines {
-			if e.LegacyRef() == ref {
-				return AIProvider{Name: e.Name, Type: e.Type, BaseURL: e.BaseURL, APIKey: cfg.endpointKey(e.BaseURL, e.KeyRef)}, ProviderModel{ID: e.Model}, true
-			}
+func (cfg Config) translationModel(ref string) (ModelConfig, bool) {
+	if m, ok := ResolveLLMModel(cfg, ref); ok {
+		return m, true
+	}
+	for _, e := range cfg.TranslationEngines {
+		if e.LegacyRef() == ref {
+			return ModelConfig{
+				ID:       e.LegacyRef(),
+				Name:     e.Name,
+				Kind:     ModelKindLLM,
+				Protocol: e.Type,
+				BaseURL:  e.BaseURL,
+				APIKey:   cfg.endpointKey(e.BaseURL, e.KeyRef),
+				Model:    e.Model,
+			}, true
 		}
 	}
-	return AIProvider{}, ProviderModel{}, false
+	return ModelConfig{}, false
 }
 
 func (c *Coordinator) runTranslation(ctx context.Context, gen uint64, text string, sourceLang, requested translate.Language, modelRef, engineLabel string, provider translate.TranslateProvider) {

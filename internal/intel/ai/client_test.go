@@ -252,6 +252,10 @@ func TestEndpointResolution(t *testing.T) {
 		{"https://api.openai.com", "responses", "https://api.openai.com/v1/responses"},
 		{"https://api.openai.com/v1", "responses", "https://api.openai.com/v1/responses"},
 		{"https://api.openai.com/v1/responses", "responses", "https://api.openai.com/v1/responses"},
+		{"https://api.anthropic.com", "anthropic", "https://api.anthropic.com/v1/messages"},
+		{"https://api.anthropic.com/v1", "anthropic", "https://api.anthropic.com/v1/messages"},
+		{"https://api.anthropic.com/v1/messages", "anthropic", "https://api.anthropic.com/v1/messages"},
+		{"", "anthropic", "https://api.anthropic.com/v1/messages"},
 	}
 	for _, tc := range cases {
 		c := NewClient(tc.base, tc.provider, "m", nil)
@@ -272,5 +276,52 @@ func TestDefaultHTTPClientHasTimeoutsButNoStreamDeadline(t *testing.T) {
 	}
 	if tr.ResponseHeaderTimeout <= 0 || tr.TLSHandshakeTimeout <= 0 {
 		t.Fatalf("missing transport timeouts: %#v", tr)
+	}
+}
+
+func TestAnthropicSSEStream(t *testing.T) {
+	var gotPath, gotKey, gotVersion string
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotKey = r.Header.Get("x-api-key")
+		gotVersion = r.Header.Get("anthropic-version")
+		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+			t.Errorf("decode: %v", err)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("event: message_start\ndata: {\"type\":\"message_start\"}\n\n"))
+		_, _ = w.Write([]byte("event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Hel\"}}\n\n"))
+		_, _ = w.Write([]byte("event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"lo\"}}\n\n"))
+		_, _ = w.Write([]byte("event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\n"))
+		_, _ = w.Write([]byte("event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"))
+	}))
+	defer srv.Close()
+
+	client := NewClientWithKey(srv.URL, ProviderAnthropic, "claude-sonnet-4-5", "sk-ant-test", srv.Client())
+	var out strings.Builder
+	err := client.StreamComplete(context.Background(), []Message{
+		{Role: "system", Content: "be concise"},
+		{Role: "user", Content: "hi", Images: []string{"aW1n"}},
+	}, func(delta string) error {
+		out.WriteString(delta)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "/v1/messages" || gotKey != "sk-ant-test" || gotVersion != AnthropicVersion {
+		t.Fatalf("request = %s key=%q ver=%q", gotPath, gotKey, gotVersion)
+	}
+	if out.String() != "Hello" {
+		t.Fatalf("stream = %q", out.String())
+	}
+	if gotBody["model"] != "claude-sonnet-4-5" || gotBody["system"] != "be concise" || gotBody["stream"] != true {
+		t.Fatalf("body = %#v", gotBody)
+	}
+	msgs := gotBody["messages"].([]any)
+	blocks := msgs[0].(map[string]any)["content"].([]any)
+	if len(blocks) != 2 || blocks[0].(map[string]any)["type"] != "image" || blocks[1].(map[string]any)["type"] != "text" {
+		t.Fatalf("blocks = %#v", blocks)
 	}
 }

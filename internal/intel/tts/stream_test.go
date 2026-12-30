@@ -20,9 +20,11 @@ func TestAudioBeforeResponseCompletes(t *testing.T) {
 	for _, tc := range []struct{ provider, kind, body string }{
 		{OpenAI, "application/octet-stream", string(pcm)},
 		{OpenAI, "text/event-stream", `: ping` + "\n\nevent: speech.audio.delta\ndata: {\"type\":\"speech.audio.delta\",\ndata: \"delta\":\"" + encoded + "\"}\n\n"},
+		{OpenAI, "text/event-stream", "data: {\"type\":\"speech.audio.delta\",\"audio\":\"" + encoded + "\"}\n\ndata: {\"type\":\"speech.audio.done\"}\n\n"},
 		{Gemini, "text/event-stream", `data: {"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"audio/L16;rate=24000","data":"` + encoded + `"}}]}}]}` + "\n\n"},
 		{Volc, "application/json", `{"code":0,"data":"` + encoded + `"}` + "\n"},
-		{Custom, "text/event-stream", `data: {"result":{"audio":"` + encoded + `"}}` + "\n\n"},
+		{MOSS, "text/event-stream", "data: {\"type\":\"speech.created\"}\n\ndata: {\"type\":\"speech.audio.delta\",\"audio\":\"" + encoded + "\"}\n\ndata: {\"type\":\"speech.audio.done\"}\n\n"},
+		{MOSS, "application/octet-stream", string(pcm)},
 	} {
 		t.Run(tc.provider+"/"+tc.kind, func(t *testing.T) {
 			played := make(chan struct{})
@@ -41,7 +43,6 @@ func TestAudioBeforeResponseCompletes(t *testing.T) {
 			svc := DefaultService(tc.provider)
 			svc.AppID = "app"
 			svc.Endpoint = srv.URL
-			svc.Script = `export function buildRequest(){ return {body:{}, audioPath:"result.audio", pcmRate:24000}; }`
 			var got []byte
 			err := Stream(t.Context(), tc.provider, svc, "", Task{Text: "x"}, func(a Audio) error {
 				if len(got) == 0 {
@@ -61,7 +62,7 @@ func TestAudioBeforeResponseCompletes(t *testing.T) {
 }
 
 func TestLegacyRequests(t *testing.T) {
-	for _, provider := range []string{OpenAI, Gemini, Volc} {
+	for _, provider := range []string{OpenAI, Gemini, Volc, MOSS} {
 		t.Run(provider, func(t *testing.T) {
 			var calls atomic.Int32
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -84,6 +85,12 @@ func TestLegacyRequests(t *testing.T) {
 						t.Error("missing MP3 retry")
 					}
 					_, _ = fmt.Fprint(w, `{"code":0,"data":"YWI="}`)
+				case MOSS:
+					if body["response_format"] != "mp3" || body["delivery_method"] != "audio" {
+						t.Error("missing MOSS MP3 retry")
+					}
+					w.Header().Set("Content-Type", "audio/mpeg")
+					_, _ = fmt.Fprint(w, "ab")
 				default:
 					if body["response_format"] != "mp3" {
 						t.Error("missing MP3 retry")
@@ -124,17 +131,18 @@ func TestStreamCancelWhileWaitingForPCM(t *testing.T) {
 
 func TestAudioCompatibility(t *testing.T) {
 	for _, tc := range []struct {
-		provider, kind, body, path, want string
-		rate                             int
+		provider, kind, body, want string
+		rate                       int
 	}{
-		{Custom, "application/json", `{"result":{"audio":"YWJj"}}`, "result.audio", "abc", 0},
-		{OpenAI, "audio/mpeg", "encoded", "", "encoded", 0},
-		{OpenAI, "application/octet-stream", "RIFF...", "", "RIFF...", 0},
-		{Custom, "audio/pcm;rate=16000", "abcd", "", "abcd", 16000},
-		{Custom, "text/event-stream", "data: {\"delta\":\"YQ==\"}\n\ndata: {\"delta\":\"Yg==\"}\n\ndata: {\"type\":\"speech.audio.done\"}\n\n", "delta", "ab", 0},
+		{OpenAI, "audio/mpeg", "encoded", "encoded", 0},
+		{OpenAI, "application/octet-stream", "RIFF...", "RIFF...", 0},
+		{OpenAI, "audio/pcm;rate=16000", "abcd", "abcd", 16000},
+		{OpenAI, "audio/pcm;rate=48000;channels=2", "\x10\x00\x30\x00", "\x20\x00", 48000},
+		{MOSS, "text/event-stream", "data: {\"type\":\"speech.created\",\"format\":\"pcm\",\"sample_rate\":48000,\"channels\":2,\"bit_depth\":16}\n\ndata: {\"type\":\"speech.audio.delta\",\"audio\":\"EAAwAA==\"}\n\ndata: {\"type\":\"speech.audio.done\"}\n\n", "\x20\x00", 48000},
+		{OpenAI, "text/event-stream", "data: {\"data\":{\"audio\":\"YWJjZA==\",\"sample_rate\":22050}}\n\n", "abcd", 22050},
 	} {
 		var got Audio
-		err := readAudio(strings.NewReader(tc.body), tc.kind, tc.provider, requestSpec{AudioPath: tc.path}, false, func(a Audio) error { got = a; return nil })
+		err := readAudio(strings.NewReader(tc.body), tc.kind, tc.provider, false, func(a Audio) error { got = a; return nil })
 		if err != nil || string(got.Data) != tc.want || got.Rate != tc.rate {
 			t.Fatal(tc.kind, got, err)
 		}
@@ -143,14 +151,17 @@ func TestAudioCompatibility(t *testing.T) {
 
 func TestStreamRejectsInvalidAudio(t *testing.T) {
 	for _, tc := range []struct{ kind, body string }{
-		{"audio/pcm", "abc"}, {"audio/pcm;channels=2", "abcd"},
+		{"audio/pcm", "abc"}, {"audio/pcm;channels=3", "abcd"}, {"audio/pcm;channels=2", "abc"},
 		{"text/event-stream", "data: {\"data\":\"YWI=\"}\n\nevent: error\n"},
 		{"text/event-stream", `data: {"code":123}`},
 		{"text/event-stream", `data: {"delta":"bad"}`},
+		{"text/event-stream", `data: {"audio":"bad"}`},
+		{"text/event-stream", `data: {"type":"speech.failed"}`},
+		{"text/event-stream", `data: {"type":"speech.created","bit_depth":32}`},
 		{"text/event-stream", `data: {"data":`},
 		{"application/json", `{"error":{"code":"failed"}}`},
 	} {
-		err := readAudio(strings.NewReader(tc.body), tc.kind, OpenAI, requestSpec{}, false, func(Audio) error { t.Fatal("played invalid response"); return nil })
+		err := readAudio(strings.NewReader(tc.body), tc.kind, OpenAI, false, func(Audio) error { t.Fatal("played invalid response"); return nil })
 		if err == nil {
 			t.Fatal(tc.kind, tc.body)
 		}

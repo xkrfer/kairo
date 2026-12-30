@@ -38,7 +38,7 @@
 - **Capture and annotate.** Select a window or drag out a region. Add arrows, editable text, and numbered steps, then copy, save, or pin the result. Use a background template to add padding, rounded corners, and a shadow.
 - **Capture long pages.** Extend a capture in either direction on one axis, or let Kairo scroll for you.
 - **Record an area.** Capture system audio and narration, pause, annotate, cut, crop and change speed. Copy or save the result as MP4 or GIF.
-- **Upload images.** Copy the annotated image and upload it to S3-compatible storage or a custom JavaScript destination in the background.
+- **Upload images.** Copy the annotated image and upload it to S3-compatible storage in the background.
 - **Keep a reference on screen.** Pin a screenshot or clipboard image above other windows. Zoom, rotate, or adjust opacity anytime.
 - **Extract text offline.** Apple Vision reads text, QR codes, and barcodes on your Mac. Copy text directly to the clipboard or append successive selections.
 - **Translate and read aloud.** Translate a screenshot or selected text. Compare the original and the streaming translation, copy either side, or listen to it. Single English words open a dictionary-style result.
@@ -49,7 +49,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="snapshots/en/speech-dark.png">
-    <img src="snapshots/en/speech.png" width="92%" alt="Speech preferences with OpenAI selected and fields for the service URL, model, voice, and API key">
+    <img src="snapshots/en/speech.png" width="92%" alt="Speech preferences with OpenAI TTS selected, speed slider, and voice preview">
   </picture>
 </p>
 <p align="center"><sub>Speech preferences with OpenAI selected. The previews use sample content and follow GitHub’s light or dark theme.</sub></p>
@@ -108,9 +108,9 @@ Press **⌥ 1** and drag over a region. Choose **OCR** to extract text, locally 
 
 Use **More Tools** to hide the watermark for this capture or spotlight multiple areas. Duplicate a selected annotation with ⌘ D or copy and paste it inside the canvas with ⌘ C / ⌘ V. In a capture, editor or pin, ⌘ S opens Save As. Hold ⌥ to drag a PNG from a pin's upper-right corner. Enable the quick action card in Output preferences to edit, pin or reveal a saved file in Finder.
 
-**Image upload:** In **Preferences → Output & Upload → Image Upload**, enable uploads, configure S3 or a custom JavaScript uploader, and save. Leave the endpoint blank for AWS S3, or enter the S3 API endpoint for R2, B2 or MinIO. Set the bucket, optional prefix, region (`auto` for R2), access key and secret. Choose **Copy and Upload** in the capture toolbar. Copy alone never uploads.
+**Image upload:** In **Preferences → Image Upload**, enable uploads, configure S3-compatible storage, and save. Leave the endpoint blank for AWS S3, or enter the S3 API endpoint for R2, B2 or MinIO. Set the bucket, optional prefix, region (`auto` for R2), access key and secret. Choose **Copy and Upload** in the capture toolbar. Copy alone never uploads.
 
-**Back up settings:** In **Preferences → General → Backup**, select groups and click **Export** to write your saved settings to a `.kairo` file. To restore, click **Choose**, confirm the groups, review the settings and click **Save**. Backups exclude API keys, custom speech scripts, and image upload settings. On a new Mac, re-enter keys and check your output folders.
+**Back up settings:** In **Preferences → Backup**, select groups and click **Export** to write your saved settings to a `.kairo` file. To restore, click **Choose**, confirm the groups, review the settings and click **Save**. Backups exclude API keys and image upload settings. On a new Mac, re-enter keys and check your output folders.
 
 **Pin shortcuts:** `F` centers and fits the pin to the screen, and `O` toggles 55% opacity for comparison. Use `R` to rotate, `H` to flip horizontally, `E` to edit, `T` for OCR, `Y` to translate, and `⌘ S` to save.
 
@@ -139,13 +139,11 @@ In **Preferences → Shortcuts**, optionally bind recapture, scrolling capture, 
 
 Choose **Type to Translate** from the menu bar or edit the original text from a translation result. Return starts a new line; ⌘ Return submits.
 
-1. In **Preferences → Language Tools → Translate**, choose services and a target language. New installations use Apple offline translation. Download both languages in **System Settings → General → Language & Region → Translation Languages**. Add the system dictionary for single English words. **Auto** translates Chinese to English and other input to Chinese.
-2. Configure OpenAI-compatible models in **AI Models** and add them in **Translate**. Kairo uses one model at a time, starting with the first enabled model that supports the input. When several are available, click anywhere in the **Provider / Model** header above the translation to switch services and translate again. Changing the target language keeps the selected model. Switching back to a previous language reuses completed results in the same session. **Replace selection** is available for editable selections that support macOS Accessibility. If verification fails, copy the translation instead.
-3. In **Language Tools → Text to Speech**, choose macOS, Edge TTS, OpenAI, Gemini, Volcengine, or a custom JavaScript provider. Kairo falls back to macOS speech if online synthesis fails.
+1. In **Preferences → Translate**, choose services and a target language. New installations use Apple offline translation. Download both languages in **System Settings → General → Language & Region → Translation Languages**. Add the system dictionary for single English words. **Auto** translates Chinese to English and other input to Chinese.
+2. Configure LLM and TTS models together in **Preferences → Models** (each entry supports duplicating to reuse endpoints and API keys), then filter and add LLM models in **Translate** or select TTS models in **Text to Speech**. Kairo uses one translation model at a time, starting with the first enabled model that supports the input. When several are available, click anywhere in the **Provider / Model** header above the translation to switch services and translate again. Changing the target language keeps the selected model. Switching back to a previous language reuses completed results in the same session. **Replace selection** is available for editable selections that support macOS Accessibility. If verification fails, copy the translation instead.
+3. In **Preferences → Text to Speech**, choose macOS, Edge TTS, or any configured OpenAI, Gemini, or Volcengine TTS model. Kairo falls back to macOS speech if online synthesis fails.
 
 Kairo plays online speech in memory and prefetches the next segment of long passages. It requests PCM from OpenAI, tries SSE first for Gemini, and decodes Volcengine audio as it arrives. Edge TTS and file-only providers start playback once each segment is complete.
-
-For custom providers, `buildRequest(task)` can return `pcmRate: 24000` alongside `headers` and `body` for 24 kHz mono PCM16LE. Leave `audioPath` empty for binary streams. For SSE events such as `data: {"result":{"audio":"…"}}`, set `audioPath: "result.audio"` to decode Base64. Omit `pcmRate` for complete MP3 or WAV files.
 
 ### Privacy and storage
 
@@ -204,7 +202,6 @@ The menu bar and shortcuts start in [`cmd/kairo`](cmd/kairo). The [capture overl
 ## Credits
 
 - [MyGo](https://github.com/egoist/mygo) and [Lobe MyGo](https://github.com/Dormxb/lobe-mygo) — native UI and components
-- [moejs](https://github.com/MoeForge/moejs) — JavaScript runtime for custom speech requests and image uploads
 - [edge-tts-go](https://github.com/wujunwei928/edge-tts-go) — Edge speech synthesis
 
 Thanks to the creators of [PixPin](https://pixpin.com), [MSnip](https://github.com/xy-tuoren/MSnip), [Snipaste](https://www.snipaste.com), and [Shottr](https://shottr.cc) for inspiring how Kairo handles screenshot selection, toolbars, annotation, and pinning.

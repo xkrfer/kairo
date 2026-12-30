@@ -20,7 +20,10 @@ import (
 
 func TestTranslationMigrationAndExplicitEmpty(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Providers = []AIProvider{{ID: "p", Models: []ProviderModel{{ID: "default"}, {ID: "org/model"}}}}
+	cfg.Models = []ModelConfig{
+		{ID: "p/default", Name: "p", Kind: ModelKindLLM, Protocol: ProviderOpenAI, Model: "default"},
+		{ID: "p/org/model", Name: "p", Kind: ModelKindLLM, Protocol: ProviderOpenAI, Model: "org/model"},
+	}
 	cfg.TranslateEngine = "p/org/model"
 	cfg.TranslationEngines = []TranslationEngine{{ID: "old", Enabled: true, Model: "legacy"}}
 	cfg = NormalizeConfig(cfg)
@@ -116,7 +119,7 @@ func TestTranslationSourceCorrection(t *testing.T) {
 	defer srv.Close()
 	c := &Coordinator{bundle: i18n.NewManager("zh-CN", nil), aiHTTP: srv.Client()}
 	cfg := DefaultConfig()
-	cfg.Providers = []AIProvider{{ID: "p", BaseURL: srv.URL, Models: []ProviderModel{{ID: "m"}}}}
+	cfg.Models = []ModelConfig{{ID: "p/m", Name: "p", Kind: ModelKindLLM, Protocol: ProviderOpenAI, BaseURL: srv.URL, Model: "m"}}
 	cfg.TranslationModels = []TranslationModel{{SystemDictionary, true}, {"p/m", true}, {AppleTranslation, true}}
 	req := intel.TranslationRequest{Text: "Gift", ModelRef: SystemDictionary, SourceLang: translate.LanguageDE}
 	provider, card := c.translationPlan(cfg, req)
@@ -163,13 +166,16 @@ func TestTranslationRoutesOnlySelectedModel(t *testing.T) {
 			_, _ = fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%q}}]}\n\ndata: [DONE]\n\n", answer)
 		}))
 		defer srv.Close()
-		cfg.Providers = append(cfg.Providers, AIProvider{ID: id, Name: id, BaseURL: srv.URL, APIKey: id, Models: []ProviderModel{{ID: "org/same", DisplayName: "Model"}, {ID: "off"}}})
+		cfg.Models = append(cfg.Models,
+			ModelConfig{ID: id + "/org/same", Name: id, Kind: ModelKindLLM, Protocol: ProviderOpenAI, BaseURL: srv.URL, APIKey: id, Model: "org/same"},
+			ModelConfig{ID: id + "/off", Name: id, Kind: ModelKindLLM, Protocol: ProviderOpenAI, BaseURL: srv.URL, APIKey: id, Model: "off"},
+		)
 	}
 	cfg.TranslationModels = []TranslationModel{{"b/org/same", true}, {"a/off", false}, {"a/org/same", true}, {"b/org/same", true}}
 	cfg = NormalizeConfig(cfg)
 	c := &Coordinator{bundle: i18n.NewManager("zh-CN", nil), aiHTTP: http.DefaultClient}
 	provider, card := c.translationPlan(cfg, intel.TranslationRequest{Text: "apple"})
-	if len(card.Options) != 2 || card.Provider != "b" || card.Options[1].Provider != "a" || card.Name != "Model" {
+	if len(card.Options) != 2 || card.Provider != "b" || card.Options[1].Provider != "a" || card.Name != "org/same" {
 		t.Fatalf("unexpected selection: %+v", card)
 	}
 	result, err := provider.Translate(t.Context(), "apple", translate.LanguageAuto, nil)

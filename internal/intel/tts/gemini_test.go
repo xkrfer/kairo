@@ -19,7 +19,7 @@ func TestGeminiPCMEdgesAndMultipart(t *testing.T) {
 	}
 	input, _ := json.Marshal(map[string]any{"candidates": []any{map[string]any{"content": map[string]any{"parts": []any{part(pcm[:1600]), part(pcm[1600:])}}}}})
 	var got []byte
-	err := readAudio(bytes.NewReader(input), "application/json", Gemini, requestSpec{}, false, func(a Audio) error {
+	err := readAudio(bytes.NewReader(input), "application/json", Gemini, false, func(a Audio) error {
 		if a.Rate != 16000 {
 			t.Fatal("bad sample rate")
 		}

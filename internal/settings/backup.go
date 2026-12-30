@@ -233,8 +233,8 @@ func (w *Window) stageBackup(b app.Backup) {
 		w.resetOutputDraft(*b.Output)
 	}
 	if m := b.Models; m != nil {
-		w.resetProviderDrafts(m.Providers)
-		w.providersErr.Set("")
+		w.resetModelDrafts(m.Models)
+		w.modelsErr.Set("")
 		w.defaultTextModel.Set(m.DefaultTextModel)
 		w.defaultVisionModel.Set(m.DefaultVisionModel)
 		w.translationModels.Set(translationDrafts(m.TranslationModels))

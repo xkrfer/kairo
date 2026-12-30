@@ -17,42 +17,188 @@ import (
 	"github.com/xkrfer/kairo/internal/intel/tts"
 )
 
+type legacyTTSCustom struct {
+	Endpoint string `json:"endpoint,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Voice    string `json:"voice,omitempty"`
+}
+
+// TTSConfig stores speech playback preferences and the selected service or
+// configured TTS model reference. Legacy provider fields are accepted only when
+// loading or importing older configurations and are never re-exported.
 type TTSConfig struct {
-	DefaultsVersion int         `json:"defaultsVersion"`
-	Provider        string      `json:"provider,omitempty"`
-	EdgeEnabled     bool        `json:"edgeEnabled,omitempty"` // legacy
-	OpenAI          tts.Service `json:"openai"`
-	Gemini          tts.Service `json:"gemini"`
-	Volc            tts.Service `json:"volcengine"`
-	Custom          tts.Service `json:"custom"`
-	VoiceZH         string      `json:"voiceZH"`
-	VoiceEN         string      `json:"voiceEN"`
-	Rate            int         `json:"rate"`
-	Pitch           int         `json:"pitch"`
-	Volume          int         `json:"volume"`
+	ModelRef string `json:"modelRef,omitempty"`
+	VoiceZH  string `json:"voiceZH"`
+	VoiceEN  string `json:"voiceEN"`
+	Rate     int    `json:"rate"`
+	Pitch    int    `json:"pitch"`
+	Volume   int    `json:"volume"`
+
+	// Legacy fields for backward-compatible config/backup import only.
+	LegacyDefaultsVersion int              `json:"defaultsVersion,omitempty"`
+	LegacyProvider        string           `json:"provider,omitempty"`
+	LegacyEdgeEnabled     bool             `json:"edgeEnabled,omitempty"`
+	LegacyOpenAI          *tts.Service     `json:"openai,omitempty"`
+	LegacyGemini          *tts.Service     `json:"gemini,omitempty"`
+	LegacyVolc            *tts.Service     `json:"volcengine,omitempty"`
+	LegacyCustom          *legacyTTSCustom `json:"custom,omitempty"`
 }
 
 var ChineseVoices = []string{"zh-CN-XiaoxiaoNeural", "zh-CN-YunxiNeural", "zh-CN-XiaoyiNeural", "zh-CN-YunyangNeural", "zh-TW-HsiaoChenNeural"}
 var EnglishVoices = []string{"en-US-JennyNeural", "en-US-GuyNeural", "en-US-AriaNeural", "en-GB-SoniaNeural", "en-GB-RyanNeural"}
 
-func (t *TTSConfig) services() map[string]*tts.Service {
-	return map[string]*tts.Service{tts.OpenAI: &t.OpenAI, tts.Gemini: &t.Gemini, tts.Volc: &t.Volc, tts.Custom: &t.Custom}
+func defaultTTSModelName(protocol string) string {
+	switch protocol {
+	case tts.Gemini:
+		return "Gemini TTS"
+	case tts.Volc:
+		return "Volcengine TTS"
+	case tts.MOSS:
+		return "MOSS TTS"
+	default:
+		return "OpenAI TTS"
+	}
 }
 
-func normalizeTTS(t TTSConfig) TTSConfig {
-	t.DefaultsVersion = max(1, t.DefaultsVersion)
-	if t.Provider == "" && t.EdgeEnabled {
-		t.Provider = tts.Edge
+func isLegacyDefaultTTS(protocol string, svc tts.Service) bool {
+	def := tts.DefaultService(protocol)
+	if svc == def {
+		return true
 	}
-	t.EdgeEnabled = false
-	switch t.Provider {
-	case tts.Edge, tts.OpenAI, tts.Gemini, tts.Volc, tts.Custom:
+	// Earlier builds persisted the full /v1/audio/speech OpenAI endpoint and
+	// gemini-2.5-flash-preview-tts model by default.
+	if protocol == tts.OpenAI && svc.Endpoint == "https://api.openai.com/v1/audio/speech" && svc.Model == def.Model && svc.Voice == def.Voice && svc.AppID == "" {
+		return true
+	}
+	if protocol == tts.Gemini && svc.Endpoint == def.Endpoint && svc.Model == "gemini-2.5-flash-preview-tts" && svc.Voice == def.Voice && svc.AppID == "" {
+		return true
+	}
+	return false
+}
+
+// migrateLegacyTTS converts pre-unified TTSConfig provider blocks into unified
+// TTS ModelConfig entries and sets ModelRef accordingly.
+func migrateLegacyTTS(t TTSConfig, existing []ModelConfig, credValues map[string]string) (TTSConfig, []ModelConfig) {
+	models := append([]ModelConfig(nil), existing...)
+	if strings.TrimSpace(t.ModelRef) != "" {
+		t.clearLegacy()
+		return t, models
+	}
+
+	legacyProvider := strings.ToLower(strings.TrimSpace(t.LegacyProvider))
+	if legacyProvider == "" && t.LegacyEdgeEnabled {
+		legacyProvider = tts.Edge
+	}
+
+	geminiDef := tts.DefaultService(tts.Gemini)
+	if t.LegacyGemini != nil && t.LegacyDefaultsVersion == 0 &&
+		strings.TrimSpace(t.LegacyGemini.Endpoint) == geminiDef.Endpoint &&
+		strings.TrimSpace(t.LegacyGemini.Model) == "gemini-2.5-flash-preview-tts" {
+		cp := *t.LegacyGemini
+		cp.Model = geminiDef.Model
+		t.LegacyGemini = &cp
+	}
+
+	type legacyEntry struct {
+		protocol string
+		svc      *tts.Service
+	}
+	entries := []legacyEntry{
+		{tts.OpenAI, t.LegacyOpenAI},
+		{tts.Gemini, t.LegacyGemini},
+		{tts.Volc, t.LegacyVolc},
+	}
+
+	usedIDs := make(map[string]bool, len(models))
+	for _, m := range models {
+		usedIDs[m.ID] = true
+	}
+
+	migratedID := make(map[string]string)
+	for _, entry := range entries {
+		if entry.svc == nil && legacyProvider != entry.protocol {
+			continue
+		}
+		var svc tts.Service
+		if entry.svc != nil {
+			svc = *entry.svc
+		}
+		if svc == (tts.Service{}) {
+			svc = tts.DefaultService(entry.protocol)
+		}
+		key := strings.TrimSpace(svc.APIKey)
+		if key == "" && credValues != nil {
+			key = strings.TrimSpace(credValues[svc.KeyRef(entry.protocol)])
+			if key == "" && entry.protocol == tts.OpenAI {
+				// Earlier builds stored the OpenAI default with /v1/audio/speech.
+				alt := svc
+				alt.Endpoint = "https://api.openai.com/v1/audio/speech"
+				key = strings.TrimSpace(credValues[alt.KeyRef(entry.protocol)])
+			}
+		}
+		selected := legacyProvider == entry.protocol
+		customized := !isLegacyDefaultTTS(entry.protocol, svc)
+		if !selected && key == "" && !customized {
+			continue
+		}
+		id := "tts-" + entry.protocol
+		for suffix := 2; usedIDs[id]; suffix++ {
+			id = fmt.Sprintf("tts-%s-%d", entry.protocol, suffix)
+		}
+		usedIDs[id] = true
+		migratedID[entry.protocol] = id
+		models = append(models, ModelConfig{
+			ID:       id,
+			Name:     defaultTTSModelName(entry.protocol),
+			Kind:     ModelKindTTS,
+			Protocol: entry.protocol,
+			BaseURL:  strings.TrimRight(strings.TrimSpace(svc.Endpoint), "/"),
+			APIKey:   key,
+			AppID:    strings.TrimSpace(svc.AppID),
+			Model:    strings.TrimSpace(svc.Model),
+			Voice:    strings.TrimSpace(svc.Voice),
+		})
+	}
+
+	switch legacyProvider {
+	case tts.Edge:
+		t.ModelRef = tts.Edge
+	case tts.OpenAI, tts.Gemini, tts.Volc:
+		if id := migratedID[legacyProvider]; id != "" {
+			t.ModelRef = id
+		} else {
+			t.ModelRef = tts.System
+		}
 	default:
-		t.Provider = tts.System
+		t.ModelRef = tts.System
 	}
-	for provider, svc := range t.services() {
-		if *svc == (tts.Service{}) {
-			*svc = tts.DefaultService(provider)
+	t.clearLegacy()
+	return t, models
+}
+
+func (t *TTSConfig) clearLegacy() {
+	t.LegacyDefaultsVersion = 0
+	t.LegacyProvider = ""
+	t.LegacyEdgeEnabled = false
+	t.LegacyOpenAI = nil
+	t.LegacyGemini = nil
+	t.LegacyVolc = nil
+	t.LegacyCustom = nil
+}
+
+func normalizeTTS(t TTSConfig, models []ModelConfig) TTSConfig {
+	t.clearLegacy()
+	ref := strings.TrimSpace(t.ModelRef)
+	switch ref {
+	case "", tts.System:
+		t.ModelRef = tts.System
+	case tts.Edge:
+		t.ModelRef = tts.Edge
+	default:
+		if _, ok := findTTSModel(models, ref); ok {
+			t.ModelRef = ref
+		} else {
+			t.ModelRef = tts.System
 		}
 	}
 	if !slices.Contains(ChineseVoices, t.VoiceZH) {
@@ -67,18 +213,17 @@ func normalizeTTS(t TTSConfig) TTSConfig {
 	return t
 }
 
-func (t TTSConfig) Service() tts.Service {
-	switch t.Provider {
-	case tts.OpenAI:
-		return t.OpenAI
-	case tts.Gemini:
-		return t.Gemini
-	case tts.Volc:
-		return t.Volc
-	case tts.Custom:
-		return t.Custom
+func findTTSModel(models []ModelConfig, id string) (ModelConfig, bool) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return ModelConfig{}, false
 	}
-	return tts.Service{}
+	for _, m := range models {
+		if m.ID == id && m.IsTTS() {
+			return m, true
+		}
+	}
+	return ModelConfig{}, false
 }
 
 func (c *Coordinator) speakText(text string, playback func(bridge.PlaybackState)) {
@@ -87,9 +232,11 @@ func (c *Coordinator) speakText(text string, playback func(bridge.PlaybackState)
 		return
 	}
 	c.StopSpeaking()
-	cfg := c.Config().TTS
+	full := c.Config()
+	cfg := full.TTS
+	model, hasModel := ResolveTTSModel(full, cfg.ModelRef)
 	lang := speechLanguage(text)
-	c.recordSpeechHistory(text, lang, cfg)
+	c.recordSpeechHistory(text, lang, cfg, model, hasModel)
 	ctx, cancel := context.WithCancel(c.ctx)
 	gen := c.speechGen
 	c.speechCancel = func() {
@@ -100,13 +247,15 @@ func (c *Coordinator) speakText(text string, playback func(bridge.PlaybackState)
 		defer cancel()
 		remaining := text
 		var err error
-		if cfg.Provider != tts.System {
-			remaining, err = cfg.playOnline(ctx, text, lang, playback)
+		online := cfg.ModelRef != tts.System
+		if online {
+			remaining, err = playOnlineSpeech(ctx, cfg, model, hasModel, text, lang, playback)
 		}
-		if (cfg.Provider == tts.System || err != nil) && ctx.Err() == nil {
+		if (!online || err != nil) && ctx.Err() == nil {
+			speed := 1.0 + float64(cfg.Rate)/100.0
 			mygo.RunOnMain(func() {
-				err = bridge.TTSSpeak(ctx, remaining, lang)
-				if err == nil && cfg.Provider != tts.System {
+				err = bridge.TTSSpeakWithRate(ctx, remaining, lang, speed)
+				if err == nil && online {
 					c.reportStatusKey(i18n.PanelSpeechFallback)
 				}
 			})
@@ -136,10 +285,15 @@ func speechLanguage(text string) string {
 	return "en-US"
 }
 
-func (cfg TTSConfig) playOnline(ctx context.Context, text, lang string, playback func(bridge.PlaybackState)) (string, error) {
-	svc := cfg.Service()
-	return playSpeech(ctx, text, playback, &bridge.SpeechPlayer{}, func(ctx context.Context, chunk string, emit func(tts.Audio) error) error {
-		if cfg.Provider == tts.Edge {
+func playOnlineSpeech(ctx context.Context, cfg TTSConfig, model ModelConfig, hasModel bool, text, lang string, playback func(bridge.PlaybackState)) (string, error) {
+	player := &bridge.SpeechPlayer{}
+	// Gemini and MOSS TTS have no server-side speed parameter; apply
+	// pitch-preserved client-side time-stretching in AVAudioEngine.
+	if cfg.ModelRef != tts.Edge && hasModel && (model.Protocol == tts.Gemini || model.Protocol == tts.MOSS) {
+		player.SetSpeed(1.0 + float64(cfg.Rate)/100.0)
+	}
+	return playSpeech(ctx, text, playback, player, func(ctx context.Context, chunk string, emit func(tts.Audio) error) error {
+		if cfg.ModelRef == tts.Edge {
 			voice := cfg.VoiceEN
 			if lang == "zh-CN" {
 				voice = cfg.VoiceZH
@@ -150,13 +304,17 @@ func (cfg TTSConfig) playOnline(ctx context.Context, text, lang string, playback
 			}
 			return emit(tts.Audio{Data: data})
 		}
-		return tts.Stream(ctx, cfg.Provider, svc, svc.APIKey, tts.Task{Text: chunk, Language: lang, Rate: cfg.Rate, Pitch: cfg.Pitch, Volume: cfg.Volume}, emit)
+		if !hasModel || !model.ValidTTS() {
+			return errors.New("speech model unavailable")
+		}
+		svc := model.TTSService()
+		return tts.Stream(ctx, model.Protocol, svc, model.APIKey, tts.Task{Text: chunk, Language: lang, Rate: cfg.Rate, Pitch: cfg.Pitch, Volume: cfg.Volume}, emit)
 	})
 }
 
 // TestSpeech uses the current draft. Never fall back: a preview must play
 // the selected provider or report its failure.
-func (c *Coordinator) TestSpeech(ctx context.Context, cfg TTSConfig, text string, playback func(bridge.PlaybackState)) error {
+func (c *Coordinator) TestSpeech(ctx context.Context, cfg TTSConfig, model *ModelConfig, text string, playback func(bridge.PlaybackState)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -165,6 +323,7 @@ func (c *Coordinator) TestSpeech(ctx context.Context, cfg TTSConfig, text string
 	lang := speechLanguage(text)
 	var gen uint64
 	var startErr error
+	isSystem := cfg.ModelRef == "" || cfg.ModelRef == tts.System
 	mygo.RunOnMain(func() {
 		if ctx.Err() != nil || c.ctx.Err() != nil {
 			cancel()
@@ -173,8 +332,8 @@ func (c *Coordinator) TestSpeech(ctx context.Context, cfg TTSConfig, text string
 		c.StopSpeaking()
 		gen = c.speechGen
 		c.speechCancel = cancel
-		if cfg.Provider == tts.System {
-			startErr = bridge.TTSSpeak(ctx, text, lang)
+		if isSystem {
+			startErr = bridge.TTSSpeakWithRate(ctx, text, lang, 1.0+float64(cfg.Rate)/100.0)
 		}
 	})
 	if gen == 0 {
@@ -185,15 +344,21 @@ func (c *Coordinator) TestSpeech(ctx context.Context, cfg TTSConfig, text string
 			return
 		}
 		c.speechCancel = nil
-		if cfg.Provider == tts.System && ctx.Err() != nil {
+		if isSystem && ctx.Err() != nil {
 			_ = bridge.TTSStop(context.Background())
 		}
 	})
 	if startErr != nil {
 		return startErr
 	}
-	if cfg.Provider != tts.System {
-		_, err := cfg.playOnline(ctx, text, lang, playback)
+	if !isSystem {
+		var resolved ModelConfig
+		hasModel := false
+		if model != nil {
+			resolved = *model
+			hasModel = true
+		}
+		_, err := playOnlineSpeech(ctx, cfg, resolved, hasModel, text, lang, playback)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

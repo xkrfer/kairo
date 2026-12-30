@@ -2,45 +2,50 @@ package settings
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/action"
-	"github.com/lobehub/lobe-mygo/pkg/field"
+	"github.com/lobehub/lobe-mygo/pkg/choice"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	"github.com/xkrfer/kairo/internal/app"
 	"github.com/xkrfer/kairo/internal/i18n"
 	"github.com/xkrfer/kairo/internal/intel/tts"
-	"github.com/xkrfer/kairo/internal/layout"
+	"github.com/xkrfer/kairo/internal/spacing"
 )
 
-type serviceDraft struct {
-	endpoint, model, voice, appID, script, secret *ui.Signal[string]
-}
-
-func (d serviceDraft) service() tts.Service {
-	return tts.Service{Endpoint: strings.TrimSpace(d.endpoint.Peek()), Model: strings.TrimSpace(d.model.Peek()), Voice: strings.TrimSpace(d.voice.Peek()), AppID: strings.TrimSpace(d.appID.Peek()), Script: d.script.Peek(), APIKey: strings.TrimSpace(d.secret.Peek())}
-}
-
 type speechDraft struct {
-	provider            *ui.Signal[string]
-	services            map[string]serviceDraft
+	modelRef            *ui.Signal[string]
 	zh, en              *ui.Signal[string]
 	rate, pitch, volume *ui.Signal[int]
 }
 
 func newSpeechDraft(t app.TTSConfig) speechDraft {
-	d := speechDraft{provider: ui.NewSignal(t.Provider), services: make(map[string]serviceDraft), zh: ui.NewSignal(t.VoiceZH), en: ui.NewSignal(t.VoiceEN), rate: ui.NewSignal(t.Rate), pitch: ui.NewSignal(t.Pitch), volume: ui.NewSignal(t.Volume)}
-	for id, svc := range map[string]tts.Service{tts.OpenAI: t.OpenAI, tts.Gemini: t.Gemini, tts.Volc: t.Volc, tts.Custom: t.Custom} {
-		d.services[id] = serviceDraft{endpoint: ui.NewSignal(svc.Endpoint), model: ui.NewSignal(svc.Model), voice: ui.NewSignal(svc.Voice), appID: ui.NewSignal(svc.AppID), script: ui.NewSignal(svc.Script), secret: ui.NewSignal(svc.APIKey)}
+	ref := strings.TrimSpace(t.ModelRef)
+	if ref == "" {
+		ref = tts.System
 	}
-	return d
+	return speechDraft{
+		modelRef: ui.NewSignal(ref),
+		zh:       ui.NewSignal(t.VoiceZH),
+		en:       ui.NewSignal(t.VoiceEN),
+		rate:     ui.NewSignal(t.Rate),
+		pitch:    ui.NewSignal(t.Pitch),
+		volume:   ui.NewSignal(t.Volume),
+	}
 }
 
 func (d speechDraft) config() app.TTSConfig {
-	return app.TTSConfig{Provider: d.provider.Peek(), OpenAI: d.services[tts.OpenAI].service(), Gemini: d.services[tts.Gemini].service(), Volc: d.services[tts.Volc].service(), Custom: d.services[tts.Custom].service(), VoiceZH: d.zh.Peek(), VoiceEN: d.en.Peek(), Rate: d.rate.Peek(), Pitch: d.pitch.Peek(), Volume: d.volume.Peek()}
+	return app.TTSConfig{
+		ModelRef: strings.TrimSpace(d.modelRef.Peek()),
+		VoiceZH:  d.zh.Peek(),
+		VoiceEN:  d.en.Peek(),
+		Rate:     d.rate.Peek(),
+		Pitch:    d.pitch.Peek(),
+		Volume:   d.volume.Peek(),
+	}
 }
 
 func clearKeyOnEndpointChange(endpoint, secret *ui.Signal[string]) {
@@ -55,17 +60,79 @@ func clearKeyOnEndpointChange(endpoint, secret *ui.Signal[string]) {
 }
 
 func (w *Window) validateSpeech() bool {
-	for id, d := range w.speech.services {
-		if id != w.speech.provider.Peek() && d.secret.Peek() == "" {
-			continue
-		}
-		if !d.service().Valid(id) {
-			w.saveIsError.Set(true)
-			w.saveStatus.Set(w.trNow(i18n.SettingsSpeechInvalid))
-			return false
-		}
+	ref := strings.TrimSpace(w.speech.modelRef.Peek())
+	if ref == "" || ref == tts.System || ref == tts.Edge {
+		return true
+	}
+	md := w.findModelDraft(ref)
+	if md == nil {
+		return true
+	}
+	if !md.config().ValidTTS() {
+		w.saveIsError.Set(true)
+		w.saveStatus.Set(w.trNow(i18n.SettingsSpeechInvalid))
+		return false
 	}
 	return true
+}
+
+func (w *Window) speechModelOptions() []selectItem {
+	if w.modelsRev != nil {
+		_ = w.modelsRev.Get()
+	}
+	opts := []selectItem{
+		{Value: tts.System, Label: "macOS", Tooltip: "macOS"},
+		{Value: tts.Edge, Label: "Edge TTS", Tooltip: "Edge TTS"},
+	}
+	for _, d := range w.modelDrafts {
+		if d.kind.Get() != app.ModelKindTTS {
+			continue
+		}
+		opts = append(opts, w.modelSelectItem(d))
+	}
+	return opts
+}
+
+func (w *Window) hasCustomTTSModels() bool {
+	if w.modelsRev != nil {
+		_ = w.modelsRev.Get()
+	}
+	for _, d := range w.modelDrafts {
+		if d.kind.Get() == app.ModelKindTTS {
+			return true
+		}
+	}
+	return false
+}
+
+func (w *Window) speechRateRow(sig *ui.Signal[int]) {
+	w.speechRateRowWithLabel(i18n.SettingsRate, sig)
+}
+
+func (w *Window) speechRateRowWithLabel(label i18n.Key, sig *ui.Signal[int]) {
+	w.settingRow(label, "", func() {
+		speed := ui.NewSignal(1.0 + float64(sig.Peek())/100.0)
+		ui.Watch(speed.Get, func(v, _ float64) {
+			r := int(math.Round((v - 1.0) * 100))
+			r = min(100, max(-50, r))
+			if sig.Peek() != r {
+				sig.Set(r)
+			}
+		})
+		ui.Watch(sig.Get, func(r, _ int) {
+			v := 1.0 + float64(r)/100.0
+			if math.Abs(speed.Peek()-v) > 0.005 {
+				speed.Set(v)
+			}
+		})
+		ui.Row().Style(s.Width(220), s.Align(s.Center), s.Gap(10), s.NoShrink(true)).Children(func() {
+			choice.Slider(speed, choice.SliderProps{Min: 0.5, Max: 2.0, Step: 0.1}).Style(s.Grow(1))
+			ui.Text(func() string { return formatSpeechRate(sig.Get()) }).Style(
+				s.Width(38), s.TextAlign(s.End), s.FontSize(12.5), s.FontWeight(500),
+				s.TextColor(theme.TokensOf().TextSecondary), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true),
+			)
+		})
+	})
 }
 
 func (w *Window) speechStepper(label i18n.Key, sig *ui.Signal[int], lo, hi int, format func(int) string) {
@@ -98,102 +165,119 @@ func formatSpeechPitch(v int) string {
 	return fmt.Sprintf("%+d Hz", v)
 }
 
+func (w *Window) speechServiceSubtitle(ref string) string {
+	switch ref {
+	case "", tts.System:
+		return w.tr(i18n.SettingsSpeechDescSystem)
+	case tts.Edge:
+		return w.tr(i18n.SettingsSpeechDescEdge)
+	}
+	md := w.findModelDraft(ref)
+	if md == nil || md.kind.Get() != app.ModelKindTTS {
+		return w.tr(i18n.TranslateMissing)
+	}
+	proto := md.protocol.Get()
+	modelID := strings.TrimSpace(md.model.Get())
+	voice := voiceDisplayName(proto, modelID, md.voice.Get())
+	parts := []string{w.protocolLabel(app.ModelKindTTS, proto)}
+	if modelID != "" {
+		parts = append(parts, modelID)
+	}
+	if voice != "" {
+		parts = append(parts, shortVoiceLabel(voice))
+	}
+	return strings.Join(parts, " · ")
+}
+
 func (w *Window) speechSection() {
 	d := w.speech
-	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+	tk := theme.TokensOf()
+	ui.Column().Style(s.Width(s.Fill)).Children(func() {
 		w.settingsCard(func() {
-			serviceRow(w.tr(i18n.SettingsSpeechService), func() {
-				w.compactSelect(d.provider, func() []field.SelectOption {
-					return []field.SelectOption{
-						{Value: tts.System, Label: "macOS"}, {Value: tts.Edge, Label: "Edge TTS"}, {Value: tts.OpenAI, Label: "OpenAI"},
-						{Value: tts.Gemini, Label: "Gemini"}, {Value: tts.Volc, Label: w.tr(i18n.SettingsSpeechVolc)}, {Value: tts.Custom, Label: w.tr(i18n.SettingsSpeechCustom)},
-					}
-				}, func() string { return w.tr(i18n.SettingsSpeechSelect) }, s.Fill)
+			// Header row matching OCR & Translate card layout.
+			ui.Row().Style(s.Width(s.Fill), s.Padding(tcCardPadY, tcCardPadX), s.Gap(12), s.Align(s.Center)).Children(func() {
+				iconBadge(lucide.Volume2(), macBlue, 28, 15, 7)
+				ui.Column().Style(s.Grow(1), s.MinWidth(120), s.Gap(spacing.Inline)).Children(func() {
+					ui.Text(func() string { return w.tr(i18n.SettingsSpeechService) }).Style(
+						s.FontSize(13), s.FontWeight(500), s.TextColor(tk.Text), s.SingleLine(true),
+					)
+					ui.Text(func() string {
+						if w.modelsRev != nil {
+							_ = w.modelsRev.Get()
+						}
+						return w.speechServiceSubtitle(d.modelRef.Get())
+					}).Style(s.FontSize(11.5), s.TextColor(tk.TextSecondary), s.SingleLine(true))
+				})
+				w.searchableSelect(
+					d.modelRef,
+					w.speechModelOptions,
+					func() string { return w.tr(i18n.SettingsSpeechSelect) },
+					func() string { return w.tr(i18n.SettingsModelsEmpty) },
+					s.Px(260),
+					w.hasCustomTTSModels,
+				)
+			})
+
+			ui.Dynamic(func() {
+				if w.modelsRev != nil {
+					_ = w.modelsRev.Get()
+				}
+				ref := d.modelRef.Get()
+				if ref == tts.Edge {
+					w.edgeVoiceRows(d)
+				}
+				w.cardDivider()
+				w.speechRateRow(d.rate)
+				if ref == tts.Edge {
+					w.cardDivider()
+					w.speechStepper(i18n.SettingsPitch, d.pitch, -50, 50, formatSpeechPitch)
+					w.cardDivider()
+					w.speechStepper(i18n.SettingsVolume, d.volume, -90, 100, formatSpeechVolume)
+				}
+				w.cardDivider()
+				w.speechTest(ref)
 			})
 		})
-		w.cardFooter(i18n.SettingsSpeechHint)
-	})
-	ui.DynamicOn(d.provider.Get, func(provider string) {
-		switch provider {
-		case tts.Edge:
-			w.edgeSettings(d)
-		case tts.OpenAI, tts.Gemini, tts.Volc, tts.Custom:
-			w.speechService(provider, d.services[provider])
-		}
-		w.speechTest(provider)
+
+		// Unified footer below the card with quick links to edit or manage TTS models.
+		ui.Row().Style(s.Width(s.Fill), s.Padding(6, tcCardPadX, 0, tcCardPadX), s.Align(s.Center), s.Gap(12)).Children(func() {
+			ui.Text(func() string { return w.tr(i18n.SettingsSpeechHint) }).Style(
+				s.Grow(1), s.MinWidth(0), s.FontSize(11.5), s.LineHeight(1.45), s.TextColor(tk.TextSecondary),
+			)
+			ui.Dynamic(func() {
+				if w.modelsRev != nil {
+					_ = w.modelsRev.Get()
+				}
+				ref := d.modelRef.Get()
+				md := w.findModelDraft(ref)
+				ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
+					if md != nil && md.kind.Get() == app.ModelKindTTS {
+						w.ghostAction(lucide.Pencil(), i18n.SettingsModelEdit, true, 0, func() {
+							w.openModelForEdit(md.id, app.ModelKindTTS)
+						})
+					}
+					w.ghostAction(lucide.SlidersHorizontal(), i18n.SettingsModelManage, true, 0, func() {
+						w.openModelForEdit("", app.ModelKindTTS)
+					})
+				})
+			})
+		})
 	})
 }
 
-func (w *Window) edgeSettings(d speechDraft) {
-	w.settingsCard(func() {
-		voice := func(title i18n.Key, sig *ui.Signal[string], voices []string) {
-			serviceRow(w.tr(title), func() {
-				w.searchableSelect(sig, func() []field.SelectOption {
-					opts := make([]field.SelectOption, len(voices))
-					for i, v := range voices {
-						opts[i] = field.SelectOption{Value: v, Label: v}
-					}
-					return opts
-				}, func() string { return w.tr(i18n.SettingsSpeechSelectVoice) }, func() string { return w.tr(i18n.SettingsNoModels) }, s.Fill)
-			})
-		}
-		voice(i18n.SettingsVoiceZH, d.zh, app.ChineseVoices)
+func (w *Window) edgeVoiceRows(d speechDraft) {
+	voice := func(title i18n.Key, sig *ui.Signal[string], voices []string) {
 		w.cardDivider()
-		voice(i18n.SettingsVoiceEN, d.en, app.EnglishVoices)
-		w.cardDivider()
-		w.speechStepper(i18n.SettingsRate, d.rate, -50, 100, formatSpeechRate)
-		w.cardDivider()
-		w.speechStepper(i18n.SettingsPitch, d.pitch, -50, 50, formatSpeechPitch)
-		w.cardDivider()
-		w.speechStepper(i18n.SettingsVolume, d.volume, -90, 100, formatSpeechVolume)
-	})
-}
-
-func (w *Window) speechService(provider string, d serviceDraft) {
-	clearKeyOnEndpointChange(d.endpoint, d.secret)
-	example := tts.DefaultService(provider)
-	if provider == tts.Custom {
-		example.Endpoint = "https://api.example.com/v1/audio/speech"
-	}
-	w.settingsCard(func() {
-		input := func(label string, sig *ui.Signal[string], placeholder string) {
-			serviceRow(label, func() {
-				field.Input(sig, field.InputProps{Size: theme.Small, Placeholder: placeholder}).Label(label).Style(s.MinWidth(0))
-			})
-			w.cardDivider()
-		}
-		input(w.tr(i18n.SettingsBaseURL), d.endpoint, example.Endpoint)
-		label, placeholder := "API Key", w.tr(i18n.SettingsEngineKeyPlaceholder)
-		if provider == tts.Volc {
-			input("App ID", d.appID, w.tr(i18n.SettingsSpeechAppIDPlaceholder))
-			input("Resource ID", d.model, example.Model)
-			label, placeholder = "Access Token", w.tr(i18n.SettingsSpeechTokenPlaceholder)
-		} else {
-			input(w.tr(i18n.SettingsSpeechModel), d.model, example.Model)
-		}
-		voiceLabel := w.tr(i18n.SettingsSpeechVoice)
-		if provider == tts.Custom {
-			input(voiceLabel, d.voice, example.Voice)
-		} else {
-			serviceRow(voiceLabel, func() { voicePicker(provider, d, voiceLabel, example.Voice) })
-			w.cardDivider()
-		}
-		serviceRow(label, func() {
-			// Reserve room inside the field beside the built-in visibility toggle.
-			field.InputPassword(d.secret, field.InputProps{Size: theme.Small, Placeholder: placeholder}).Label(label).Style(s.Padding(0, 24, 0, 0))
-			ui.Show(func() bool { return d.secret.Get() != "" }, func() {
-				action.ActionIcon(lucide.CircleX(), action.ActionIconProps{
-					BlockSize: 20, GlyphSize: 14, Title: w.tr(i18n.SettingsEngineKeyClear),
-				}).Style(s.Position(s.Absolute), s.Right(29), s.Top(3)).OnClick(func() { d.secret.Set("") })
-			})
+		w.settingRow(title, "", func() {
+			w.searchableSelect(sig, func() []selectItem {
+				opts := make([]selectItem, len(voices))
+				for i, v := range voices {
+					opts[i] = selectItem{Value: v, Label: v, Tooltip: v}
+				}
+				return opts
+			}, func() string { return w.tr(i18n.SettingsSpeechSelectVoice) }, func() string { return w.tr(i18n.SettingsModelsEmpty) }, s.Px(260))
 		})
-		if provider != tts.Gemini {
-			w.cardDivider()
-			w.speechStepper(i18n.SettingsRate, w.speech.rate, -50, 100, formatSpeechRate)
-		}
-	})
-	if provider == tts.Custom {
-		w.cardFooter(i18n.SettingsSpeechScript)
-		layout.Configure(field.TextArea(d.script, field.TextAreaProps{Placeholder: tts.ExampleScript, MinRows: 8, MaxRows: 18}), nil).Style(s.Font("monospace"), s.FontSize(12), s.Width(s.Fill))
 	}
+	voice(i18n.SettingsVoiceZH, d.zh, app.ChineseVoices)
+	voice(i18n.SettingsVoiceEN, d.en, app.EnglishVoices)
 }

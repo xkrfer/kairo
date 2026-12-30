@@ -15,7 +15,7 @@ import (
 )
 
 func s3Destination(endpoint string) Config {
-	return Config{Enabled: true, Provider: S3, Script: "invalid inactive script", S3: S3Config{
+	return Config{Enabled: true, S3: S3Config{
 		Endpoint: endpoint, Bucket: "captures", AccessKey: "test-id", SecretKey: "test-only",
 	}}
 }
@@ -97,7 +97,6 @@ func TestS3Configuration(t *testing.T) {
 	}
 	for _, edit := range []func(*Config){
 		func(c *Config) { c.Enabled = false },
-		func(c *Config) { c.Provider = "unknown" },
 		func(c *Config) { c.S3.SecretKey = "" },
 		func(c *Config) { c.S3.AccessKey = "" },
 		func(c *Config) { c.S3.Bucket = "bucket/folder" },

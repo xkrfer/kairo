@@ -30,16 +30,26 @@ func DiscoverModels(ctx context.Context, baseURL string, client *http.Client) ([
 	return DiscoverModelsWithKey(ctx, baseURL, "", client)
 }
 
-// DiscoverModelsWithKey lists available models and parses model capabilities
-// (modalities.input, architecture.input_modalities, reasoning, tool_call)
-// directly from the API payload.
+// DiscoverModelsWithKey lists available OpenAI-compatible models and parses
+// model capabilities directly from the API payload.
 func DiscoverModelsWithKey(ctx context.Context, baseURL, apiKey string, client *http.Client) ([]Model, error) {
+	return DiscoverModelsForProtocol(ctx, baseURL, ProviderOpenAI, apiKey, client)
+}
+
+// DiscoverModelsForProtocol lists available models for OpenAI-compatible or
+// Anthropic endpoints.
+func DiscoverModelsForProtocol(ctx context.Context, baseURL, protocol, apiKey string, client *http.Client) ([]Model, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	protocol = strings.ToLower(strings.TrimSpace(protocol))
 	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if base == "" {
-		base = DefaultBaseURL
+		if protocol == ProviderAnthropic {
+			base = DefaultAnthropicBaseURL
+		} else {
+			base = DefaultBaseURL
+		}
 	}
 	endpoints := modelDiscoveryEndpoints(base)
 	if client == nil {
@@ -47,7 +57,7 @@ func DiscoverModelsWithKey(ctx context.Context, baseURL, apiKey string, client *
 	}
 	var lastErr error
 	for i, endpoint := range endpoints {
-		models, statusCode, err := fetchModelsFromEndpoint(ctx, endpoint, apiKey, client)
+		models, statusCode, err := fetchModelsFromEndpoint(ctx, endpoint, protocol, apiKey, client)
 		if err == nil {
 			return models, nil
 		}
@@ -70,12 +80,14 @@ func modelDiscoveryEndpoints(base string) []string {
 		return []string{strings.TrimSuffix(base, "/chat/completions") + "/models"}
 	case strings.HasSuffix(base, "/responses"):
 		return []string{strings.TrimSuffix(base, "/responses") + "/models"}
+	case strings.HasSuffix(base, "/messages"):
+		return []string{strings.TrimSuffix(base, "/messages") + "/models"}
 	default:
 		return []string{base + "/v1/models", base + "/models"}
 	}
 }
 
-func fetchModelsFromEndpoint(ctx context.Context, endpoint, apiKey string, client *http.Client) ([]Model, int, error) {
+func fetchModelsFromEndpoint(ctx context.Context, endpoint, protocol, apiKey string, client *http.Client) ([]Model, int, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, discoveryTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, endpoint, nil)
@@ -83,7 +95,12 @@ func fetchModelsFromEndpoint(ctx context.Context, endpoint, apiKey string, clien
 		return nil, 0, errors.New("models: invalid discovery request")
 	}
 	req.Header.Set("Accept", "application/json")
-	if key := strings.TrimSpace(apiKey); key != "" {
+	if protocol == ProviderAnthropic {
+		req.Header.Set("anthropic-version", AnthropicVersion)
+		if key := strings.TrimSpace(apiKey); key != "" {
+			req.Header.Set("x-api-key", key)
+		}
+	} else if key := strings.TrimSpace(apiKey); key != "" {
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
 	resp, err := client.Do(req)
@@ -139,6 +156,9 @@ func fetchModelsFromEndpoint(ctx context.Context, endpoint, apiKey string, clien
 			vision = true
 		}
 		if item.Capabilities != nil && item.Capabilities.Vision {
+			vision = true
+		}
+		if !vision && protocol == ProviderAnthropic && strings.HasPrefix(strings.ToLower(name), "claude-") {
 			vision = true
 		}
 		reasoning := item.Reasoning || (item.Capabilities != nil && item.Capabilities.Reasoning)

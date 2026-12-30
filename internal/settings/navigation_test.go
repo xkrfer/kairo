@@ -22,8 +22,8 @@ func TestSettingsNavigation(t *testing.T) {
 			}
 		}
 	}
-	if pages != 9 {
-		t.Fatalf("got %d sidebar pages", pages)
+	if pages != 15 {
+		t.Fatalf("got %d sidebar pages, want 15", pages)
 	}
 	for idx, ok := range seen {
 		if !ok {
@@ -34,7 +34,7 @@ func TestSettingsNavigation(t *testing.T) {
 	cfg.Language = app.LanguageZhCN
 	w := newWindowState(cfg, Callbacks{})
 	defer w.Close()
-	v := ui.NewTester(w.view, 760, 540)
+	v := ui.NewTester(w.view, 920, 680)
 	defer v.Close()
 	click := func(label string, section int) {
 		t.Helper()
@@ -47,7 +47,6 @@ func TestSettingsNavigation(t *testing.T) {
 		}
 	}
 	click("权限", sectionPermissions)
-	click("备份", sectionBackup)
 	click("截屏", sectionCapture)
 	if !v.HasText("选区边框") || v.HasText("模板名称") {
 		t.Fatal("capture display tab should only show display settings")
@@ -71,27 +70,30 @@ func TestSettingsNavigation(t *testing.T) {
 	click("背景模板", sectionTemplates)
 	w.search.Set("")
 	v.Frame()
-	click("语言工具", sectionOCR)
+	click("文字识别", sectionOCR)
 	click("翻译", sectionTranslate)
 	w.goBack()
 	v.Frame()
 	if w.section.Peek() != sectionOCR {
-		t.Fatal("history did not restore the OCR tab")
+		t.Fatal("history did not restore OCR")
 	}
 	w.goForward()
 	v.Frame()
 	if w.section.Peek() != sectionTranslate {
-		t.Fatal("history did not restore the translation tab")
+		t.Fatal("history did not restore Translate")
 	}
 	w.search.Set("S3")
 	v.Frame()
 	click("图片上传", sectionUpload)
 	w.search.Set("")
 	v.Frame()
-	click("输出与上传", sectionUpload)
 	click("输出", sectionOutput)
-	click("AI 模型与动作", sectionModel)
+	click("模型", sectionModel)
 	click("动作", sectionActions)
+	click("语音朗读", sectionSpeech)
+	w.search.Set("备份")
+	v.Frame()
+	click("备份", sectionBackup)
 }
 
 func TestSettingsTabKeyboardNavigation(t *testing.T) {
@@ -99,17 +101,25 @@ func TestSettingsTabKeyboardNavigation(t *testing.T) {
 	cfg.Language = app.LanguageEN
 	w := newWindowState(cfg, Callbacks{})
 	defer w.Close()
-	w.navigate(sectionTranslate)
+	w.navigate(sectionCapture)
 	v := ui.NewTester(w.view, 920, 680)
 	defer v.Close()
-	if err := v.Click("Text Recognition"); err != nil {
+	if err := v.Click("Capture Display"); err != nil {
 		t.Fatal(err, v.Texts())
 	}
-	for _, want := range []int{sectionTranslate, sectionSpeech} {
-		v.Key(0, ui.KeyRight)
-		v.Frame()
-		if got := w.section.Peek(); got != want {
-			t.Fatalf("right arrow selected %d, want %d", got, want)
-		}
+	v.Key(0, ui.KeyRight)
+	v.Frame()
+	if got := w.section.Peek(); got != sectionTemplates {
+		t.Fatalf("right arrow selected %d, want %d", got, sectionTemplates)
+	}
+	w.navigate(sectionPin)
+	v.Frame()
+	if err := v.Click("Pin"); err != nil {
+		t.Fatal(err, v.Texts())
+	}
+	v.Key(0, ui.KeyRight)
+	v.Frame()
+	if got := w.section.Peek(); got != sectionLivePin {
+		t.Fatalf("right arrow selected %d, want %d", got, sectionLivePin)
 	}
 }

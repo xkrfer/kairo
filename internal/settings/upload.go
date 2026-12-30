@@ -1,8 +1,6 @@
 package settings
 
 import (
-	"context"
-	"errors"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -11,22 +9,17 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	"github.com/xkrfer/kairo/internal/i18n"
-	"github.com/xkrfer/kairo/internal/layout"
 	"github.com/xkrfer/kairo/internal/upload"
 )
 
 type uploadDraft struct {
 	enabled                                          *ui.Signal[bool]
-	provider, script                                 *ui.Signal[string]
 	endpoint, bucket, prefix, region, access, secret *ui.Signal[string]
 }
 
 func newUploadDraft(c upload.Config) uploadDraft {
-	if c.Provider == "" {
-		c.Provider = upload.Custom
-	}
 	return uploadDraft{
-		enabled: ui.NewSignal(c.Enabled), provider: ui.NewSignal(c.Provider), script: ui.NewSignal(c.Script),
+		enabled:  ui.NewSignal(c.Enabled),
 		endpoint: ui.NewSignal(c.S3.Endpoint), bucket: ui.NewSignal(c.S3.Bucket),
 		prefix: ui.NewSignal(c.S3.Prefix), region: ui.NewSignal(c.S3.Region),
 		access: ui.NewSignal(c.S3.AccessKey), secret: ui.NewSignal(c.S3.SecretKey),
@@ -35,7 +28,7 @@ func newUploadDraft(c upload.Config) uploadDraft {
 
 func (d uploadDraft) config() upload.Config {
 	return upload.Config{
-		Enabled: d.enabled.Peek(), Provider: d.provider.Peek(), Script: d.script.Peek(),
+		Enabled: d.enabled.Peek(),
 		S3: upload.S3Config{
 			Endpoint: strings.TrimSpace(d.endpoint.Peek()), Bucket: strings.TrimSpace(d.bucket.Peek()),
 			Prefix: strings.TrimSpace(d.prefix.Peek()), Region: strings.TrimSpace(d.region.Peek()),
@@ -46,20 +39,12 @@ func (d uploadDraft) config() upload.Config {
 
 func (w *Window) validateUpload() bool {
 	c := w.upload.config()
-	if !c.Enabled {
+	if !c.Enabled || c.S3.Valid() {
 		return true
 	}
-	key := i18n.SettingsUploadInvalid
-	if c.Provider == upload.S3 {
-		if c.S3.Valid() {
-			return true
-		}
-		key = i18n.SettingsUploadS3Invalid
-		if c.S3.Bucket == "" || c.S3.AccessKey == "" || c.S3.SecretKey == "" {
-			key = i18n.SettingsUploadS3Required
-		}
-	} else if c.Provider == upload.Custom && upload.Valid(c.Script) {
-		return true
+	key := i18n.SettingsUploadS3Invalid
+	if c.S3.Bucket == "" || c.S3.AccessKey == "" || c.S3.SecretKey == "" {
+		key = i18n.SettingsUploadS3Required
 	}
 	w.saveIsError.Set(true)
 	w.saveStatus.Set(w.trNow(key))
@@ -72,25 +57,8 @@ func (w *Window) uploadSection() {
 		w.settingRow(i18n.SettingsUploadEnable, i18n.SettingsUploadDesc, func() {
 			choice.Switch(d.enabled, choice.SwitchProps{Size: theme.Small}).Label(w.tr(i18n.SettingsUploadEnable))
 		})
-		ui.Show(d.enabled, func() {
-			w.cardDivider()
-			serviceRow(w.tr(i18n.SettingsUploadProvider), func() {
-				w.segmentedTextSelect(d.provider,
-					[]string{upload.Custom, upload.S3},
-					[]string{w.tr(i18n.SettingsUploadCustom), "S3"}, s.Fill)
-			})
-		})
 	})
-	ui.Show(d.enabled, func() {
-		ui.DynamicOn(d.provider.Get, func(provider string) {
-			switch provider {
-			case upload.Custom:
-				w.uploadEditor()
-			case upload.S3:
-				w.s3Settings()
-			}
-		})
-	})
+	ui.Show(d.enabled, w.s3Settings)
 }
 
 func (w *Window) s3Settings() {
@@ -116,65 +84,4 @@ func (w *Window) s3Settings() {
 	ui.Text(func() string {
 		return w.bundle.TFReactive(i18n.SettingsUploadPath, upload.ObjectKey(d.prefix.Get(), "Kairo-<UUID>.png"))
 	}).Style(s.FontSize(12), s.TextColor(theme.TokensOf().TextSecondary))
-}
-
-func (w *Window) uploadEditor() {
-	tk := theme.TokensOf()
-	message := ui.NewSignal("")
-	failed := ui.NewSignal(false)
-	var cancel context.CancelFunc
-	reset := func() {
-		if cancel != nil {
-			cancel()
-			cancel = nil
-		}
-		message.Set("")
-	}
-	ui.OnCleanup(reset)
-	ui.Watch(w.upload.script.Get, func(string, string) { reset() })
-	check := func() {
-		reset()
-		source := w.upload.script.Peek()
-		ctx, stop := context.WithCancel(w.ctx)
-		cancel = stop
-		post := ui.Current().Post
-		go func() {
-			preview, err := upload.Check(ctx, source)
-			post(func() {
-				if ctx.Err() != nil {
-					return
-				}
-				stop()
-				cancel = nil
-				failed.Set(err != nil)
-				switch {
-				case err == nil:
-					message.Set(w.bundle.TF(i18n.SettingsUploadChecked, preview))
-				case errors.Is(err, upload.ErrRequest):
-					message.Set(w.trNow(i18n.SettingsUploadRequestError))
-				case errors.Is(err, context.DeadlineExceeded):
-					message.Set(w.trNow(i18n.SettingsCheckTimeout))
-				default:
-					message.Set(w.trNow(i18n.SettingsUploadRunError))
-				}
-			})
-		}()
-	}
-	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
-			ui.Text(w.tr(i18n.SettingsUploadScript)).Style(s.Grow(1), s.FontSize(12.5), s.FontWeight(600), s.TextColor(tk.TextSecondary))
-			w.smallButton(w.tr(i18n.SettingsUploadExample), func() { w.upload.script.Set(upload.ExampleScript) })
-			w.smallButton(w.tr(i18n.SettingsUploadCheck), check)
-		})
-		layout.Configure(field.TextArea(w.upload.script, field.TextAreaProps{MinRows: 8, MaxRows: 18, Placeholder: upload.ExampleScript}), nil).Label(w.tr(i18n.SettingsUploadScript)).Style(s.Width(s.Fill), s.Font("monospace"), s.FontSize(12))
-		ui.Show(func() bool { return message.Get() != "" }, func() {
-			ui.Text(message).Style(s.FontSize(11.5), s.TextColor(func() s.Color {
-				if failed.Get() {
-					return tk.TextSecondary
-				}
-				return tk.Primary
-			}))
-		})
-		ui.Text(w.tr(i18n.SettingsUploadHint)).Style(s.FontSize(11.5), s.LineHeight(1.45), s.TextColor(tk.TextTertiary))
-	})
 }

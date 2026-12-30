@@ -42,6 +42,8 @@ func voiceOptions(provider, model string) []voiceOption {
 			id, name, _ := strings.Cut(strings.TrimSpace(rest), "\t")
 			out = append(out, voiceOption{id, name})
 		}
+	case tts.MOSS:
+		out = append(out, voiceOption{tts.DefaultService(tts.MOSS).Voice, "MOSS Default"})
 	}
 	for name := range strings.FieldsSeq(names) {
 		out = append(out, voiceOption{name, name})
@@ -49,11 +51,34 @@ func voiceOptions(provider, model string) []voiceOption {
 	return out
 }
 
+func voiceDisplayName(provider, model, voiceID string) string {
+	voiceID = strings.TrimSpace(voiceID)
+	if voiceID == "" {
+		return ""
+	}
+	for _, opt := range voiceOptions(provider, model) {
+		if opt.id == voiceID {
+			return opt.name
+		}
+	}
+	return voiceID
+}
+
+// shortVoiceLabel shortens raw UUID voice IDs (e.g. MOSS) for compact UI rows
+// while leaving human-readable voice names intact.
+func shortVoiceLabel(voice string) string {
+	voice = strings.TrimSpace(voice)
+	if len(voice) == 36 && voice[8] == '-' && voice[13] == '-' && voice[18] == '-' && voice[23] == '-' {
+		return voice[:8] + "…" + voice[len(voice)-4:]
+	}
+	return voice
+}
+
 // Bind directly to the editable ID: choosing a suggestion is optional, and a
 // model change must not discard a custom or newly released voice.
-func voicePicker(provider string, d serviceDraft, label, placeholder string) {
+func voicePicker(provider string, modelSig, voiceSig *ui.Signal[string], label, placeholder string) {
 	tk := theme.TokensOf()
-	cb := ui.ComboboxBase(d.voice)
+	cb := ui.ComboboxBase(voiceSig)
 	cb.Input.Placeholder(placeholder).Label(label).FocusRing(false).Style(
 		s.Width(s.Fill), s.Height(tcControlHeight), s.Padding(0, 32, 0, 8), s.Radius(tk.BorderRadiusSM),
 		s.BorderWidth(1), s.BorderColor(tk.Border), s.Background(tk.BgContainer), s.FontSize(12.5),
@@ -64,7 +89,7 @@ func voicePicker(provider string, d serviceDraft, label, placeholder string) {
 	cb.Popup(func(panel ui.Element) {
 		panel = layout.Configure(panel.Style(s.Padding(4), s.Radius(tk.BorderRadius), s.Overflow(s.Scroll), s.MaxHeight(224), s.Background(tk.BgElevated)), tk)
 		tk.Elevate(panel, theme.BoxShadowSecondary)
-		options := voiceOptions(provider, d.model.Peek())
+		options := voiceOptions(provider, modelSig.Peek())
 		panel.Children(func() {
 			ui.For(func() []voiceOption {
 				q := strings.ToLower(strings.TrimSpace(cb.Filter()))

@@ -146,3 +146,24 @@ func TestDiscoverModelsContextCancel(t *testing.T) {
 		t.Fatalf("cancel took too long: %v", time.Since(start))
 	}
 }
+
+func TestDiscoverAnthropicModels(t *testing.T) {
+	var gotKey, gotVer, gotPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotKey = r.Header.Get("x-api-key")
+		gotVer = r.Header.Get("anthropic-version")
+		_, _ = w.Write([]byte(`{"data":[{"id":"claude-sonnet-4-5","display_name":"Claude Sonnet 4.5"}]}`))
+	}))
+	defer srv.Close()
+	models, err := DiscoverModelsForProtocol(context.Background(), srv.URL, ProviderAnthropic, "sk-ant", srv.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "/v1/models" || gotKey != "sk-ant" || gotVer != AnthropicVersion {
+		t.Fatalf("request = %s key=%q ver=%q", gotPath, gotKey, gotVer)
+	}
+	if len(models) != 1 || models[0].Name != "claude-sonnet-4-5" || models[0].DisplayName != "Claude Sonnet 4.5" || !models[0].Vision {
+		t.Fatalf("models = %#v", models)
+	}
+}
